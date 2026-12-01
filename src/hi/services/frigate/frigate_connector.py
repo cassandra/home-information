@@ -167,8 +167,8 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     def get_sync_description(self, is_initial_connect : bool) -> Optional[ str ]:
         if is_initial_connect:
             return (
-                'Each Frigate camera becomes a HI camera entity with'
-                ' motion and object-presence sensors.'
+                'Each Frigate camera becomes a HI camera item with'
+                ' an object-presence sensor.'
             )
         return None
 

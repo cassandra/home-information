@@ -8,7 +8,7 @@ framework surface; a singleton `FrigateManager` owns shared client
 state and the active `FrigateClient` instance; the synchronizer
 imports each Frigate camera as a HI camera entity with a single
 object-presence sensor; `FrigateMonitor` polls in the background for
-event changes.
+activity.
 
 Frigate communicates over plain HTTP only — there is no MQTT path
 (HI doesn't have MQTT plumbing); the API surface is small enough
@@ -35,8 +35,14 @@ User-facing setup lives in
   canonical OBJECT_PRESENCE mapping (Frigate's raw object class →
   one of `person` / `car` / `animal` / `package` / `other` / `none`).
 - `src/hi/services/frigate/monitors.py` — `FrigateMonitor`.
-  Periodic poll for camera events; emits `SensorResponse` updates
-  for the object-presence sensor.
+  Polls, and emits `SensorResponse` updates for the object-presence
+  sensor.
+- `src/hi/services/frigate/frigate_object_observer.py` -
+  `FrigateObjectObserver`. Determines which alert objects moved since the
+  previous poll.
+- `src/hi/services/frigate/frigate_activity.py` -
+  `FrigateCameraActivityTracker`. Turns a camera's movement into activity
+  changes; no I/O.
 - `src/hi/services/frigate/frigate_controller.py` —
   `FrigateController`. v1 stub: returns "no control mapping" for
   every input. Frigate's only HTTP-reachable operator-toggle
@@ -56,43 +62,92 @@ handling exists.
 Per-request timeouts and the polling cadence are defined in
 `constants.py` (`FrigateTimeouts`).
 
-## Event polling model
+## Activity model
 
-The polling pipeline is the load-bearing complexity of this
-integration. Frigate's `/api/events?after=T` filters strictly on
-`start_time > T`, which means **once the polling cursor advances
-past an event's `start_time`, that event is invisible to cursor
-scans forever — even after it closes**. A ZM-style cursor-hold
-approach (hold the cursor back at the open event's `start_time`)
-is incompatible: with strict `>` semantics, the held cursor
-excludes the very event being held for.
+Frigate's API describes *tracked objects*: one event per object, open from
+first detection until the object is gone, which for a parked car can be
+days. HI's model is a state that changes over time. The integration
+translates one into the other:
 
-The monitor instead runs three phases per cycle:
+```
+Frigate objects (many per camera)
+  -> which are alerts, and which of those moved?   FrigateObjectObserver
+  -> is the camera active, and with what?          FrigateCameraActivityTracker
+  -> OBJECT_PRESENCE state changes                 FrigateMonitor
+```
 
-1. **Cursor scan** (`?after=cursor`): for each event whose
-   `start_time` is past the cursor, emit a START transition. If the
-   event was already closed when first seen (lifetime shorter than
-   the poll interval), also emit an END. Otherwise add the event to
-   `_tracked_events`, keyed by id. Advance cursor to the latest
-   `start_time` observed.
-2. **Per-id refresh** (`GET /api/events/<id>`): for each id in
-   `_tracked_events`, fetch its canonical state.
-   - Closed → emit END, drop from tracking.
-   - 404 (Frigate cleared the event) → force-close, drop.
-   - Aged past `MAX_OPEN_EVENT_AGE_SECS` → force-close, drop.
-   - Still open → refresh snapshot, keep tracking.
-3. **Heartbeat**: emit OBJECT_NONE for cameras with no activity
-   this cycle and no event currently in `_tracked_events`. Without
-   this, a quiet camera's state goes stale.
+- **Frigate decides what matters.** Only objects whose `data.max_severity`
+  is `alert` count. Frigate has by then applied labels, required zones and
+  enabled flags; HI evaluates none of these. Objects with `detection`
+  severity, or none, are ignored.
+- **An activity belongs to a camera**, not to an object. All movement on a
+  camera is one activity until none has been seen for
+  `ACTIVITY_HOLD_SECS`. Its start and end are HI's own and need not match
+  those of any Frigate event or review item.
+- **Stationary objects contribute nothing.** An object's timeline
+  (`/api/timeline`) says whether it is moving or stationary. A parked car
+  ends its activity when Frigate declares it stationary, and starts a new
+  one when it moves again.
+- **The state value is the highest-priority object type seen so far** in
+  the activity: person, package, animal, car, other. It never falls within
+  an activity, so that a rule does not fire for an object that was there
+  already.
 
-The cursor never moves backward; the tracked-event set is the only
-state that can grow during a cycle. API budget per cycle is `1 + N`
-calls where `N` is the count of currently-open events (typically 0
-or 1 in normal home use).
+The design discussion, with replay results from a live install, is in
+[issue #444](https://github.com/cassandra/home-information/issues/444).
 
-`FrigateMonitor._initialize` seeds the cursor at `datetimeproxy.now()`
-on startup. Events open at the moment HI starts are not seeded —
-the v1 posture is "HI's detection window begins when HI starts."
+### What is emitted
+
+| Moment | Value | Correlation role | Clip |
+|---|---|---|---|
+| Activity starts | object type | START | no |
+| Higher-priority type joins | object type | none | no |
+| Activity ends | none | END | yes |
+| Idle camera, every poll | none | none | no |
+
+The responses of an activity share a correlation id that HI generates. It
+is not a Frigate event id; that of the representative object is in the
+details. END is stamped at the last movement seen, not when the hold ran
+out.
+
+### Polling
+
+Each cycle of the object observer:
+
+1. `/api/events?in_progress=1`: every open object, whenever it started.
+2. `/api/events?after=<recent>&in_progress=0`: objects that came and went
+   between polls.
+3. `/api/events/<id>` for each object that was open and no longer is.
+4. `/api/timeline?source_id=<id>` for each open alert object, and for a
+   vanished one that was not already moving.
+
+There is no start-time cursor. Frigate lists an object only once saved, but
+with its original start time, so a cursor would miss objects saved late.
+
+Between polls, HI remembers each camera's activity, the open objects, and
+the recently closed ones already counted. New timeline entries are
+recognized by comparing Frigate's timestamps with each other, not with HI's
+clock.
+
+### Boundaries
+
+- **HI start, or settings change:** remembered state is in-process only.
+  Nothing moving means an idle report, which clears any stale value. Only
+  objects moving right now count. An activity under way becomes a new one.
+- **Gap of more than `MAX_POLL_GAP_SECS` between polls:** the activity
+  ends, and what moved meanwhile is not reported.
+- **Failed requests:** if a list fails, the poll fails and emits nothing. If
+  a request for one object fails, that object is left out until the next
+  poll.
+- **Frigate older than 0.15** does not report severity. This is checked
+  when the integration is configured and when the monitor starts.
+
+### Media
+
+A clip is the camera's footage for the activity's time range, taken from
+the END response's details. It is offered only after
+`CLIP_READY_DELAY_SECS`, since Frigate writes recordings in segments. Until
+then views fall back to the snapshot, and alert details to the live view.
 
 ## Implementation notes
 
@@ -109,31 +164,25 @@ the v1 posture is "HI's detection window begins when HI starts."
 - **MQTT is intentionally not supported.** HI doesn't have an MQTT
   client and Frigate's HTTP API is sufficient for the use cases
   HI's spatial-display model requires.
-- **Zones and sub-labels travel as event metadata.** Frigate emits
-  zone-enter / zone-leave events and rich sub-label data
-  (face recognition, LPR); HI surfaces both as `detail_attrs` on the
-  event without promoting them to typed states. Revisit if/when a
-  use case needs rule-based branching on zones.
-- **Force-close timeout.** `MAX_OPEN_EVENT_AGE_SECS` (1 hour) caps
-  how long an event may stay in `_tracked_events` before HI synthesizes
-  an END row. Intended for orphaned events (Frigate restart,
-  dropped detection). No equivalent to ZM's auto-close-on-no-update
-  behavior — Frigate is consulted by id on every cycle, so a stuck
-  event surfaces directly rather than via timeout heuristics.
+- **Zones and sub-labels travel as event metadata.** HI surfaces both as
+  `detail_attrs` without promoting them to typed states. Which zones matter
+  is configured in Frigate, with `required_zones`.
 
 ## Testing approach
 
-Tests live in `src/hi/services/frigate/tests/`. The monitor's
-phase-by-phase invariants and the open→closed transition that
-motivated the rewrite are covered in `test_frigate_monitor.py`.
+Tests live in `src/hi/services/frigate/tests/`. `FakeFrigate` there plays
+out scenes at given times; observer and monitor tests poll it. The activity
+tracker does no I/O and is tested directly.
 
-Manual end-to-end testing uses the simulator; Frigate simulator
-support lives at `src/hi/simulator/services/frigate/`. The
-simulator's `get_events_after` mirrors Frigate's strict `>`
-semantics so monitor behavior validated against the simulator
-matches real Frigate. For the operator workflow and profile
-descriptions, see
+Manual end-to-end testing uses the simulator
+(`src/hi/simulator/services/frigate/`). Each camera has two object slots,
+each with an object type and whether it is moving, and one severity. For
+the operator workflow and profile descriptions, see
 [`docs/dev/testing/test-simulator.md`](../testing/test-simulator.md).
+
+The simulator does not reproduce some of Frigate's timing: the delays before
+an object is declared stationary (10 s by default) or gone (5 s), and the
+delay before footage is available.
 
 ## References
 

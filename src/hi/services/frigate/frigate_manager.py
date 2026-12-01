@@ -180,7 +180,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
     def _to_integration_key( cls, prefix : str, camera_name : str ) -> IntegrationKey:
         """Build a per-camera ``IntegrationKey`` with a stable scheme:
         ``<prefix>.<camera_name>`` for the integration_name slot. The
-        prefixes (``camera`` / ``camera.motion`` / ``camera.object``)
+        prefixes (``camera`` / ``camera.object``)
         live as constants on this manager."""
         return IntegrationKey(
             integration_id = FrigateMetaData.integration_id,
