@@ -6,14 +6,18 @@ from django.test import SimpleTestCase
 
 from hi.apps.entity.enums import EntityStateValue
 
+from hi.services.frigate.constants import FrigateTimeouts
 from hi.services.frigate.enums import FrigateActivityChangeType
-from hi.services.frigate.frigate_activity import FrigateCameraActivityTracker
+from hi.services.frigate.frigate_activity import (
+    FrigateActivityTiming,
+    FrigateCameraActivityTracker,
+)
 from hi.services.frigate.frigate_models import FrigateEvent, FrigateMovingObject
 
 logging.disable( logging.CRITICAL )
 
 T0 = datetime( 2026, 5, 20, 12, 0, 0, tzinfo = timezone.utc )
-HOLD_SECS = 40
+TIMING = FrigateActivityTiming( hold_secs = 40, max_gap_secs = 40 )
 
 STARTED = FrigateActivityChangeType.STARTED
 ESCALATED = FrigateActivityChangeType.ESCALATED
@@ -57,7 +61,7 @@ class _TrackerTestBase( SimpleTestCase ):
         return self.tracker.update(
             poll_datetime = at( secs ),
             moving_objects = list( moving_objects ),
-            hold_secs = HOLD_SECS,
+            timing = TIMING,
         )
 
     def poll_through( self,
@@ -147,6 +151,12 @@ class TestActivityLifecycle( _TrackerTestBase ):
         ])
 
 
+    def test_single_poll_activity_ends_after_it_starts(self):
+        started = self.poll( 0, moving( 'person' ))[ 0 ]
+        ended = self.poll_through( 4, 40 )[ 0 ]
+        self.assertGreater( ended.timestamp, started.timestamp )
+
+
 class TestActivityValue( _TrackerTestBase ):
 
     def test_starts_at_highest_priority_present(self):
@@ -205,7 +215,7 @@ class TestPollingInterruption( _TrackerTestBase ):
         first = self.poll( 0, moving( 'person' ))[ 0 ].activity
         changes = self.poll( 41, moving( 'person' ))
         self.assertEqual( self.summarize( changes ), [
-            ( ENDED, NONE, 0 ),
+            ( ENDED, NONE, 0.001 ),
             ( STARTED, PERSON, 41 ),
         ])
         self.assertIs( changes[ 0 ].activity, first )
@@ -214,39 +224,30 @@ class TestPollingInterruption( _TrackerTestBase ):
     def test_no_movement_after_long_gap_ends_activity(self):
         self.poll( 0, moving( 'person' ))
         changes = self.poll( 3600 )
-        self.assertEqual( self.summarize( changes ), [ ( ENDED, NONE, 0 ) ] )
+        self.assertEqual( self.summarize( changes ), [ ( ENDED, NONE, 0.001 ) ] )
 
     def test_gap_within_hold_continues_activity(self):
         self.poll( 0, moving( 'person' ))
         self.assertEqual( self.poll( 40, moving( 'person' )), [] )
 
 
-class TestEffectiveHold( SimpleTestCase ):
+class TestActivityTiming( _TrackerTestBase ):
 
-    def test_larger_of_cutoff_and_two_polling_intervals(self):
-        for cutoff_secs, polling_secs, expected in [ ( 40, 4, 40 ), ( 40, 60, 120 ) ]:
-            with self.subTest( polling_secs = polling_secs ):
-                self.assertEqual(
-                    FrigateCameraActivityTracker.effective_hold_secs(
-                        alert_cutoff_secs = cutoff_secs,
-                        polling_interval_secs = polling_secs,
-                    ),
-                    expected,
-                )
-            continue
-
-    def test_continuous_movement_with_slow_polling_is_one_activity(self):
-        tracker = FrigateCameraActivityTracker( camera_name = 'drive' )
-        hold_secs = FrigateCameraActivityTracker.effective_hold_secs(
-            alert_cutoff_secs = 40,
-            polling_interval_secs = 60,
-        )
-        changes = []
-        for secs in range( 0, 601, 60 ):
-            changes += tracker.update(
+    def test_interruption_is_judged_by_max_gap_not_hold(self):
+        timing = FrigateActivityTiming( hold_secs = 20, max_gap_secs = 40 )
+        for secs, expected in [ ( 0, [ STARTED ] ), ( 30, [] ), ( 71, [ ENDED, STARTED ] ) ]:
+            changes = self.tracker.update(
                 poll_datetime = at( secs ),
                 moving_objects = [ moving( 'person' ) ],
-                hold_secs = hold_secs,
+                timing = timing,
             )
+            self.assertEqual( [ x.change_type for x in changes ], expected )
             continue
-        self.assertEqual( [ x.change_type for x in changes ], [ STARTED ] )
+
+    def test_only_max_gap_grows_with_slow_polling(self):
+        timing = FrigateActivityTiming.for_polling_interval( polling_interval_secs = 60 )
+        self.assertEqual( timing.hold_secs, FrigateTimeouts.ACTIVITY_HOLD_SECS )
+        self.assertEqual( timing.max_gap_secs, 120 )
+        timing = FrigateActivityTiming.for_polling_interval( polling_interval_secs = 4 )
+        self.assertEqual( timing.hold_secs, FrigateTimeouts.ACTIVITY_HOLD_SECS )
+        self.assertEqual( timing.max_gap_secs, FrigateTimeouts.MAX_POLL_GAP_SECS )

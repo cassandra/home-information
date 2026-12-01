@@ -37,11 +37,6 @@ class FrigateApi:
     CLASS_TYPE_ACTIVE = 'active'
     CLASS_TYPE_STATIONARY = 'stationary'
 
-    # --- /api/config per-camera fields ---
-    REVIEW_FIELD = 'review'
-    ALERTS_FIELD = 'alerts'
-    CUTOFF_TIME_FIELD = 'cutoff_time'
-
     # --- /api/stats fields ---
     SERVICE_FIELD = 'service'
     VERSION_FIELD = 'version'
@@ -74,13 +69,7 @@ class FrigateDetailKeys:
     SUB_LABEL = 'Sub Label'
     ZONES = 'Zones'
     DURATION_SECS = 'Duration (secs)'
-
-
-class FrigateDefaults:
-    """Values assumed when Frigate does not report its own."""
-
-    # Frigate's own default for ``review.alerts.cutoff_time``.
-    ALERT_CUTOFF_SECS = 40
+    OBJECTS_SEEN = 'Objects Seen'
 
 
 class FrigateTimeouts:
@@ -93,8 +82,13 @@ class FrigateTimeouts:
     HEALTH_CHECK_INTERVAL_SECS = 30
     MONITOR_HEARTBEAT_TIMEOUT_SECS = 20
 
-    # Upper bound on how long an event may stay open in HI's tracking
-    # set before we force-close it. Frigate normally closes events
-    # within minutes; an event still open after this threshold is
-    # treated as orphaned (Frigate restart, dropped detection, etc.).
-    MAX_OPEN_EVENT_AGE_SECS = 60 * 60
+    # How long a camera must see no movement before its activity is over.
+    # This is HI's choice and unrelated to when Frigate closes its events or
+    # review items. Long enough to bridge Frigate briefly losing an object, or
+    # one request for it failing; short enough that the camera's state tells
+    # whether anything is moving now.
+    ACTIVITY_HOLD_SECS = 5
+
+    # With no successful poll for longer than this, what happened meanwhile
+    # is unknown: movement is not assumed continuous nor reported late.
+    MAX_POLL_GAP_SECS = 40

@@ -1,8 +1,9 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import ClassVar, List, Optional
 import uuid
 
+from .constants import FrigateTimeouts
 from .enums import FrigateActivityChangeType
 from .frigate_converter import FrigateConverter
 from .frigate_models import FrigateMovingObject
@@ -86,20 +87,42 @@ class FrigateActivityChange:
     timestamp    : datetime
 
 
+@dataclass( frozen = True )
+class FrigateActivityTiming:
+    """See ``FrigateTimeouts`` for what these mean."""
+
+    # The gap between two regular polls must never look like an interruption.
+    MIN_GAP_POLLING_INTERVALS : ClassVar[ int ] = 2
+
+    hold_secs     : float
+    max_gap_secs  : float
+
+    @classmethod
+    def for_polling_interval( cls, polling_interval_secs : float ) -> 'FrigateActivityTiming':
+        return cls(
+            hold_secs = FrigateTimeouts.ACTIVITY_HOLD_SECS,
+            max_gap_secs = max(
+                FrigateTimeouts.MAX_POLL_GAP_SECS,
+                cls.MIN_GAP_POLLING_INTERVALS * polling_interval_secs,
+            ),
+        )
+
+
 class FrigateCameraActivityTracker:
     """Turns one camera's movement, poll by poll, into activity changes.
 
     Activity begins with the first movement and ends once none has been seen
     for the hold period, which bridges short pauses. Does no I/O."""
 
-    # An activity must outlast the gap between two polls, or every poll
-    # would look like a separate activity.
-    MIN_HOLD_POLLING_INTERVALS = 2
+    # Movement is often seen by a single poll, which is then both the first
+    # and the last. Keeps the changes distinct and in order in the history.
+    MIN_CHANGE_SPACING = timedelta( milliseconds = 1 )
 
     def __init__( self, camera_name : str ):
         self._camera_name = camera_name
         self._activity : Optional[ FrigateActivity ] = None
         self._last_poll_datetime : Optional[ datetime ] = None
+        self._last_change_datetime : Optional[ datetime ] = None
         return
 
     @property
@@ -110,29 +133,18 @@ class FrigateCameraActivityTracker:
     def is_active(self) -> bool:
         return bool( self._activity is not None )
 
-    @classmethod
-    def effective_hold_secs( cls,
-                             alert_cutoff_secs      : float,
-                             polling_interval_secs  : float ) -> float:
-        return max(
-            alert_cutoff_secs,
-            cls.MIN_HOLD_POLLING_INTERVALS * polling_interval_secs,
-        )
-
     def update( self,
                 poll_datetime   : datetime,
                 moving_objects  : List[ FrigateMovingObject ],
-                hold_secs       : float ) -> List[ FrigateActivityChange ]:
+                timing          : FrigateActivityTiming ) -> List[ FrigateActivityChange ]:
         """Apply one successful poll. ``moving_objects`` are the camera's
         alert objects that moved since the previous poll."""
-        hold = timedelta( seconds = hold_secs )
+        hold = timedelta( seconds = timing.hold_secs )
+        max_gap = timedelta( seconds = timing.max_gap_secs )
         changes = []
-
-        # With no poll for longer than the hold, what happened in between is
-        # unknown, so movement now is not a continuation.
         was_polling_interrupted = bool(
             ( self._last_poll_datetime is not None )
-            and (( poll_datetime - self._last_poll_datetime ) > hold )
+            and (( poll_datetime - self._last_poll_datetime ) > max_gap )
         )
         self._last_poll_datetime = poll_datetime
         if self.is_active and was_polling_interrupted:
@@ -162,6 +174,7 @@ class FrigateCameraActivityTracker:
             poll_datetime = poll_datetime,
             moving_objects = moving_objects,
         )
+        self._last_change_datetime = poll_datetime
         return FrigateActivityChange(
             change_type = FrigateActivityChangeType.STARTED,
             activity = self._activity,
@@ -179,6 +192,7 @@ class FrigateCameraActivityTracker:
         )
         if not is_escalation:
             return []
+        self._last_change_datetime = poll_datetime
         return [
             FrigateActivityChange(
                 change_type = FrigateActivityChangeType.ESCALATED,
@@ -195,5 +209,8 @@ class FrigateCameraActivityTracker:
             change_type = FrigateActivityChangeType.ENDED,
             activity = activity,
             value = FrigateConverter.OBJECT_NONE_VALUE,
-            timestamp = activity.last_moving_datetime,
+            timestamp = max(
+                activity.last_moving_datetime,
+                self._last_change_datetime + self.MIN_CHANGE_SPACING,
+            ),
         )

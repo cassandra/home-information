@@ -16,6 +16,7 @@ from hi.integrations.connector.sync_check import IntegrationSyncCheck, SyncDelta
 from hi.integrations.connector.sync_result import IntegrationSyncResult
 from hi.integrations.transient_models import IntegrationKey
 
+from .constants import FrigateDetailKeys
 from .frigate_controller import FrigateController
 from .frigate_manager import FrigateManager
 from .frigate_metadata import FrigateMetaData
@@ -84,13 +85,12 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             self,
             sensor_response : SensorResponse,
     ) -> Optional[ str ]:
-        """Per-event snapshot URL for a Frigate SensorResponse. Pulls
-        the event_id from ``correlation_id`` and builds the URL fresh
-        each call so operator-side base_url changes auto-heal every
-        historical row."""
+        """Per-event snapshot URL for a Frigate SensorResponse, built
+        fresh each call so operator-side base_url changes auto-heal
+        every historical row."""
         if not sensor_response.has_event_video_snapshot:
             return None
-        event_id = sensor_response.correlation_id
+        event_id = self._get_frigate_event_id( sensor_response )
         if not event_id:
             return None
         return FrigateManager().get_event_snapshot_url( event_id = event_id )
@@ -101,12 +101,11 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     ) -> Optional[ VideoStream ]:
         """Event-clip MP4 URL for a Frigate SensorResponse.
         Returns ``None`` when the response carries no clip
-        (``has_event_video_clip`` False), when the
-        ``correlation_id`` — Frigate's event_id — is absent, or when
-        the integration client isn't ready."""
+        (``has_event_video_clip`` False), when its details name no
+        Frigate event, or when the integration client isn't ready."""
         if not sensor_response.has_event_video_clip:
             return None
-        event_id = sensor_response.correlation_id
+        event_id = self._get_frigate_event_id( sensor_response )
         if not event_id:
             return None
         source_url = FrigateManager().get_event_clip_url( event_id = event_id )
@@ -117,6 +116,13 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             source_url = source_url,
             metadata = { 'event_id': event_id },
         )
+
+    @staticmethod
+    def _get_frigate_event_id( sensor_response : SensorResponse ) -> Optional[ str ]:
+        """The Frigate event that represents the response's activity. (The
+        correlation id identifies the activity, not a Frigate event.)"""
+        detail_attrs = sensor_response.detail_attrs or {}
+        return detail_attrs.get( FrigateDetailKeys.EVENT_ID )
 
     def get_sync_description(self, is_initial_connect : bool) -> Optional[ str ]:
         if is_initial_connect:

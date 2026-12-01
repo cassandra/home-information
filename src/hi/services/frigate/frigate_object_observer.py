@@ -42,9 +42,10 @@ class FrigateObjectObserver:
       - Open: moved if moving now, or if its timeline shows that it moved
         and stopped again since the previous poll.
       - Opened and closed between two polls: moved.
-      - Open in the previous poll and since closed: moved if it was moving
-        then, or if its timeline shows that it moved before closing, as a
-        parked car that drives off does.
+      - Open in the previous poll and since closed: moved if its timeline
+        shows that it began moving before closing, as a parked car that
+        drives off does. One already moving was counted then, and is now
+        gone.
 
     All open objects are remembered, not only alerts, since one can become
     an alert just before closing.
@@ -171,9 +172,10 @@ class FrigateObjectObserver:
         if not event.is_alert:
             return False
 
-        # Once closed, an object that was moving has nothing more to tell.
+        # Already counted by the previous poll. Counting it once more would
+        # only delay the end of the activity.
         if event.is_closed and ( open_object.motion == FrigateObjectMotion.MOVING ):
-            return True
+            return False
 
         try:
             timeline = FrigateObjectTimeline.from_api_list(

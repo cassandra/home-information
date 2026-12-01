@@ -26,6 +26,7 @@ from .enums import FrigateAttributeType
 from .frigate_client import FrigateClient
 from .frigate_client_factory import FrigateClientFactory
 from .frigate_metadata import FrigateMetaData
+from .frigate_models import FrigateVersion
 
 logger = logging.getLogger(__name__)
 
@@ -353,7 +354,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         """Live access validation against the configured base URL.
 
         Builds a temporary ``FrigateClient`` from the proposed
-        attributes and calls ``ping()``. Bounded by ``timeout_secs``
+        attributes, probes it, and checks Frigate's version. Bounded by ``timeout_secs``
         so the Configure form can fail interactively rather than
         wait on a stalled host."""
         try:
@@ -369,10 +370,15 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
 
         try:
             client.ping()
+            version_str = client.get_version()
         except ValueError as e:
             return ConnectionTestResult.failure( str( e ) )
         except Exception as e:
             return ConnectionTestResult.failure( f'Connection error: {e}' )
+
+        unsupported_message = FrigateVersion.get_unsupported_message( version_str )
+        if unsupported_message:
+            return ConnectionTestResult.failure( unsupported_message )
         return ConnectionTestResult.success()
 
     @property

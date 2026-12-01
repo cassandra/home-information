@@ -4,7 +4,7 @@ import logging
 import re
 from typing import Any, ClassVar, Dict, List, Optional
 
-from .constants import FrigateApi, FrigateDefaults
+from .constants import FrigateApi
 from .enums import FrigateObjectMotion, FrigateSeverity
 from .frigate_converter import FrigateConverter
 
@@ -194,28 +194,6 @@ class FrigateMovingObject:
         )
 
 
-@dataclass
-class FrigateCamera:
-    """The parts of a camera's ``/api/config`` entry that shape activity."""
-
-    name               : str
-    alert_cutoff_secs  : float = FrigateDefaults.ALERT_CUTOFF_SECS
-
-    @classmethod
-    def from_api_dict( cls, api_dict : Dict[ str, Any ] ) -> 'FrigateCamera':
-        """Parse one entry of ``FrigateClient.get_cameras()``."""
-        config = api_dict.get( 'config' ) or {}
-        review = config.get( FrigateApi.REVIEW_FIELD ) or {}
-        alerts = review.get( FrigateApi.ALERTS_FIELD ) or {}
-        cutoff_secs = alerts.get( FrigateApi.CUTOFF_TIME_FIELD )
-        if cutoff_secs is None:
-            cutoff_secs = FrigateDefaults.ALERT_CUTOFF_SECS
-        return cls(
-            name = api_dict[ 'name' ],
-            alert_cutoff_secs = float( cutoff_secs ),
-        )
-
-
 @dataclass( frozen = True, order = True )
 class FrigateVersion:
     """Major and minor version; enough to gate on API features."""
@@ -239,21 +217,23 @@ class FrigateVersion:
     def is_supported(self) -> bool:
         return bool( self >= MINIMUM_FRIGATE_VERSION )
 
+    @classmethod
+    def get_unsupported_message( cls, version_str : str ) -> Optional[ str ]:
+        """Why HI cannot use this version of Frigate, or None if it can. A
+        version that is not a release, e.g., a development build, is
+        assumed to be recent."""
+        try:
+            version = cls.from_string( version_str )
+        except ValueError as e:
+            logger.warning( str( e ) )
+            return None
+        if version.is_supported:
+            return None
+        return (
+            f'Frigate {version_str} is not supported.'
+            f' Version {MINIMUM_FRIGATE_VERSION} or later is required.'
+        )
+
 
 # First version to report ``data.max_severity`` on ``/api/events``.
 MINIMUM_FRIGATE_VERSION = FrigateVersion( major = 0, minor = 15 )
-
-
-@dataclass
-class TrackedFrigateEvent:
-    """A Frigate event the monitor is actively tracking — i.e. seen
-    open and not yet observed closed.
-
-    ``first_observed_at`` is captured in HI's clock (not Frigate's
-    ``start_time``) so the force-close timeout sidesteps any clock
-    skew between the two systems. ``event`` snapshots the payload as
-    last seen — it's refreshed on each per-id poll until the event
-    closes (``end_time`` set) or is force-closed."""
-
-    event              : FrigateEvent
-    first_observed_at  : datetime

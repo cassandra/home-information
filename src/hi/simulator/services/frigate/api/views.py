@@ -29,7 +29,6 @@ _EVENT_PLAYBACK_MP4_PATH = os.path.join(
 )
 
 SIMULATED_FRIGATE_VERSION = '0.18.2-simulator'
-SIMULATED_ALERT_CUTOFF_SECS = 40  # Frigate's default
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +104,6 @@ class ConfigView( View ):
                     'name': sim_camera.camera_name,
                     'friendly_name': sim_camera.display_name,
                     'enabled': True,
-                    'review': { 'alerts': { 'cutoff_time': SIMULATED_ALERT_CUTOFF_SECS } },
                 }
             return JsonResponse( { 'cameras': cameras } )
         except Exception:
