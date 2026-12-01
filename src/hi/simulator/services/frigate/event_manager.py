@@ -32,13 +32,11 @@ class FrigateSimEventManager( Singleton ):
 
     def set_current_object( self,
                             frigate_sim_camera  : FrigateSimCamera,
+                            slot                : int,
                             object_label        : str,
-                            none_label          : str ) -> Optional[ FrigateSimEvent ]:
-        """Driven by the camera ObjectPresence sim-state. Routes to
-        the per-camera history, allocating one on first use. Returns
-        the event the transition touched (or ``None`` when no
-        transition was needed). ``none_label`` is the wire value that
-        means "no current detection" (e.g. ``'none'``)."""
+                            none_label          : str ) -> None:
+        """Driven by the camera's object sim-states. ``none_label`` is the
+        wire value that means "no current detection" (e.g. ``'none'``)."""
         with self._data_lock:
             camera_name = frigate_sim_camera.camera_name
             history = self._histories.get( camera_name )
@@ -49,10 +47,35 @@ class FrigateSimEventManager( Singleton ):
                     none_label = none_label,
                 )
                 self._histories[ camera_name ] = history
-            return history.set_current_object( object_label = object_label )
+            history.set_current_object(
+                slot = slot,
+                object_label = object_label,
+                motion = frigate_sim_camera.object_motion( slot = slot ),
+                severity = frigate_sim_camera.severity,
+            )
+        return
+
+    def set_motion( self,
+                    frigate_sim_camera  : FrigateSimCamera,
+                    slot                : int,
+                    motion              : str ) -> None:
+        with self._data_lock:
+            history = self._histories.get( frigate_sim_camera.camera_name )
+            if history is not None:
+                history.set_motion( slot = slot, motion = motion )
+        return
+
+    def raise_severity( self,
+                        frigate_sim_camera  : FrigateSimCamera,
+                        severity            : str ) -> None:
+        with self._data_lock:
+            history = self._histories.get( frigate_sim_camera.camera_name )
+            if history is not None:
+                history.raise_severity( severity = severity )
+        return
 
     def get_events_after( self, start_datetime : datetime ) -> List[ FrigateSimEvent ]:
-        """All events across all cameras with start time at or after
+        """All events across all cameras with start time strictly after
         ``start_datetime``. Used by the simulator's
         ``GET /api/events?after=`` endpoint."""
         results : List[ FrigateSimEvent ] = []

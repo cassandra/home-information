@@ -27,6 +27,9 @@ class SuppressSimulatorPollingFilter( logging.Filter ):
         # HI integration pollers (Home Assistant, ZoneMinder, Frigate states)
         'hass_api_states',
         'zm_api_events_index',
+        'frigate_api_config',
+        'frigate_api_events',
+        'frigate_api_timeline',
         'simulator_api_states',
         # Weather-source pollers
         'simulator_weather_usno_api',
