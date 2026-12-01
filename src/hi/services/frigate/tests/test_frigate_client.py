@@ -6,6 +6,7 @@ from django.http import Http404
 from django.test import TestCase
 from requests.exceptions import ConnectionError
 
+from hi.services.frigate.constants import FrigateApi
 from hi.services.frigate.frigate_client import FrigateClient
 
 logging.disable( logging.CRITICAL )
@@ -181,21 +182,35 @@ class TestFrigateClientGetEvents( TestCase ):
             mock_get.return_value = _mock_response( body = '[]' )
             self.client.get_events( after = 1234567890.5 )
             kwargs = mock_get.call_args.kwargs
-            self.assertEqual( kwargs[ 'params' ], { 'after': 1234567890.5 } )
+            self.assertEqual( kwargs[ 'params' ][ 'after' ], 1234567890.5 )
 
     def test_get_events_passes_limit_as_query_param(self):
         with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
             mock_get.return_value = _mock_response( body = '[]' )
             self.client.get_events( after = 0, limit = 50 )
             kwargs = mock_get.call_args.kwargs
-            self.assertEqual( kwargs[ 'params' ], { 'after': 0, 'limit': 50 } )
+            self.assertEqual( kwargs[ 'params' ][ 'after' ], 0 )
+            self.assertEqual( kwargs[ 'params' ][ 'limit' ], 50 )
 
-    def test_get_events_omits_params_when_no_filters(self):
+    def test_get_events_passes_in_progress_as_int(self):
+        for in_progress, expected in [ ( True, 1 ), ( False, 0 ) ]:
+            with self.subTest( in_progress = in_progress ):
+                with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
+                    mock_get.return_value = _mock_response( body = '[]' )
+                    self.client.get_events( in_progress = in_progress )
+                    params = mock_get.call_args.kwargs[ 'params' ]
+                    self.assertEqual( params[ 'in_progress' ], expected )
+            continue
+
+    def test_get_events_without_filters_sets_limit_and_omits_thumbnails(self):
         with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
             mock_get.return_value = _mock_response( body = '[]' )
             self.client.get_events()
             kwargs = mock_get.call_args.kwargs
-            self.assertIsNone( kwargs[ 'params' ] )
+            self.assertEqual( kwargs[ 'params' ], {
+                'include_thumbnails': 0,
+                'limit': FrigateApi.EVENTS_LIMIT,
+            })
 
     def test_get_events_raises_when_response_not_list(self):
         with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
@@ -256,3 +271,53 @@ class TestFrigateClientGetEvent( TestCase ):
             self.assertIn( 'not a JSON object', str( ctx.exception ) )
 
 
+class TestFrigateClientGetTimeline( TestCase ):
+
+    def setUp(self):
+        self.client = FrigateClient( api_options = {
+            FrigateClient.BASE_URL: 'http://frigate.local:5000',
+        })
+
+    def test_get_timeline_requests_one_object_with_explicit_limit(self):
+        payload = [ { 'timestamp': 1.0, 'class_type': 'visible' } ]
+        with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
+            mock_get.return_value = _mock_response( body = json.dumps( payload ) )
+            self.assertEqual( self.client.get_timeline( event_id = '42' ), payload )
+            self.assertEqual(
+                mock_get.call_args.args[ 0 ],
+                'http://frigate.local:5000/api/timeline',
+            )
+            self.assertEqual( mock_get.call_args.kwargs[ 'params' ], {
+                'source_id': '42',
+                'limit': FrigateApi.TIMELINE_LIMIT,
+            })
+
+    def test_get_timeline_raises_when_response_not_list(self):
+        with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
+            mock_get.return_value = _mock_response( body = '{}' )
+            with self.assertRaises( ValueError ):
+                self.client.get_timeline( event_id = '42' )
+
+
+class TestFrigateClientGetVersion( TestCase ):
+
+    def setUp(self):
+        self.client = FrigateClient( api_options = {
+            FrigateClient.BASE_URL: 'http://frigate.local:5000',
+        })
+
+    def test_get_version_reads_service_version(self):
+        with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
+            mock_get.return_value = _mock_response(
+                body = '{"service": {"version": "0.18.2-cfa08c5"}}',
+            )
+            self.assertEqual( self.client.get_version(), '0.18.2-cfa08c5' )
+
+    def test_get_version_raises_when_absent_or_malformed(self):
+        for body in [ '{}', '[]', '{"service": null}', '{"service": {}}' ]:
+            with self.subTest( body = body ):
+                with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
+                    mock_get.return_value = _mock_response( body = body )
+                    with self.assertRaises( ValueError ):
+                        self.client.get_version()
+            continue

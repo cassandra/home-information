@@ -136,7 +136,8 @@ class TestFrigateEventFromApiDict( TestCase ):
             'label': 'person',
             'start_time': 1747750800.0,
             'end_time': None,
-            'top_score': 0.91,
+            'top_score': None,
+            'data': { 'top_score': 0.91, 'max_severity': 'alert' },
             'sub_label': None,
             'zones': [ 'driveway' ],
         }

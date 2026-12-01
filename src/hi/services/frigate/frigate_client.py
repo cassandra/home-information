@@ -90,22 +90,26 @@ class FrigateClient:
         ]
 
     def get_events( self,
-                    after   : Optional[ float ] = None,
-                    limit   : Optional[ int ]   = None ) -> List[ Dict ]:
-        """``GET /api/events`` — list events.
+                    after        : Optional[ float ] = None,
+                    in_progress  : Optional[ bool ]  = None,
+                    limit        : int               = FrigateApi.EVENTS_LIMIT ) -> List[ Dict ]:
+        """``GET /api/events`` - list events, newest first by start_time.
 
-        ``after`` (epoch seconds) is the polling cursor: only events
-        whose start_time is at-or-after the cutoff are returned. The
-        simulator (and real Frigate) sort newest-first by start_time.
-        ``limit`` caps the returned count when set."""
-        params : Dict[ str, Any ] = {}
+        ``after`` (epoch seconds) keeps only events whose start_time is
+        strictly later. ``in_progress`` keeps only open (True) or only
+        closed (False) events, whatever their start_time. Thumbnails are
+        never requested: they are large and HI does not use them."""
+        params : Dict[ str, Any ] = {
+            FrigateApi.INCLUDE_THUMBNAILS_PARAM: 0,
+            FrigateApi.LIMIT_PARAM: limit,
+        }
         if after is not None:
-            params[ 'after' ] = after
-        if limit is not None:
-            params[ 'limit' ] = limit
+            params[ FrigateApi.AFTER_PARAM ] = after
+        if in_progress is not None:
+            params[ FrigateApi.IN_PROGRESS_PARAM ] = int( in_progress )
         data = self._get_json(
             path = FrigateApi.EVENTS_PATH,
-            params = params or None,
+            params = params,
         )
         if not isinstance( data, list ):
             raise ValueError(
@@ -124,6 +128,32 @@ class FrigateClient:
                 f' got {type(data).__name__}'
             )
         return data
+
+    def get_timeline( self, event_id : str ) -> List[ Dict ]:
+        """``GET /api/timeline`` - one tracked object's timeline entries,
+        oldest first. Empty for an unknown object."""
+        data = self._get_json(
+            path = FrigateApi.TIMELINE_PATH,
+            params = {
+                FrigateApi.SOURCE_ID_PARAM: event_id,
+                FrigateApi.LIMIT_PARAM: FrigateApi.TIMELINE_LIMIT,
+            },
+        )
+        if not isinstance( data, list ):
+            raise ValueError(
+                f'Frigate /api/timeline response was not a list:'
+                f' got {type(data).__name__}'
+            )
+        return data
+
+    def get_version( self ) -> str:
+        """Frigate's version string, from ``/api/stats``."""
+        data = self._get_json( path = FrigateApi.STATS_PATH )
+        service = data.get( FrigateApi.SERVICE_FIELD ) if isinstance( data, dict ) else None
+        version = service.get( FrigateApi.VERSION_FIELD ) if isinstance( service, dict ) else None
+        if not version:
+            raise ValueError( 'Frigate /api/stats response has no service version.' )
+        return str( version )
 
     # ---- Internal: shared request + validation -------------------------
 

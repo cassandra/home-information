@@ -11,10 +11,45 @@ class FrigateApi:
     EVENTS_PATH = '/api/events'
     STATS_PATH = '/api/stats'
     CONFIG_PATH = '/api/config'
+    TIMELINE_PATH = '/api/timeline'
 
     CAMERA_SNAPSHOT_PATH_TEMPLATE = '/api/{camera_name}/latest.jpg'
     EVENT_SNAPSHOT_PATH_TEMPLATE = '/api/events/{event_id}/snapshot.jpg'
     EVENT_CLIP_PATH_TEMPLATE = '/api/events/{event_id}/clip.mp4'
+
+    # --- /api/events query parameters and response fields ---
+    AFTER_PARAM = 'after'
+    IN_PROGRESS_PARAM = 'in_progress'
+    INCLUDE_THUMBNAILS_PARAM = 'include_thumbnails'
+    LIMIT_PARAM = 'limit'
+    DATA_FIELD = 'data'
+    MAX_SEVERITY_FIELD = 'max_severity'
+    TOP_SCORE_FIELD = 'top_score'
+
+    # --- data.max_severity wire values ---
+    SEVERITY_ALERT = 'alert'
+    SEVERITY_DETECTION = 'detection'
+
+    # --- /api/timeline query parameters, fields and class_type values ---
+    SOURCE_ID_PARAM = 'source_id'
+    TIMESTAMP_FIELD = 'timestamp'
+    CLASS_TYPE_FIELD = 'class_type'
+    CLASS_TYPE_ACTIVE = 'active'
+    CLASS_TYPE_STATIONARY = 'stationary'
+
+    # --- /api/config per-camera fields ---
+    REVIEW_FIELD = 'review'
+    ALERTS_FIELD = 'alerts'
+    CUTOFF_TIME_FIELD = 'cutoff_time'
+
+    # --- /api/stats fields ---
+    SERVICE_FIELD = 'service'
+    VERSION_FIELD = 'version'
+
+    # Frigate defaults both limits to 100. Its timeline is oldest-first, so
+    # truncation would drop the newest entries, which are the ones HI needs.
+    EVENTS_LIMIT = 500
+    TIMELINE_LIMIT = 10000
 
     # --- Frigate object-class wire values (subset; extended as needed) ---
     OBJECT_CLASS_PERSON = 'person'
@@ -39,6 +74,13 @@ class FrigateDetailKeys:
     SUB_LABEL = 'Sub Label'
     ZONES = 'Zones'
     DURATION_SECS = 'Duration (secs)'
+
+
+class FrigateDefaults:
+    """Values assumed when Frigate does not report its own."""
+
+    # Frigate's own default for ``review.alerts.cutoff_time``.
+    ALERT_CUTOFF_SECS = 40
 
 
 class FrigateTimeouts:

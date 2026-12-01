@@ -204,24 +204,23 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         )()
 
     def get_events( self,
-                    after  : Optional[ float ] = None,
-                    limit  : Optional[ int ]   = None ) -> List[ Dict ]:
-        """Events from ``/api/events``. ``after`` is the polling
-        cursor in epoch seconds; ``limit`` caps the returned count
-        when set."""
+                    after        : Optional[ float ] = None,
+                    in_progress  : Optional[ bool ]  = None ) -> List[ Dict ]:
+        """Events from ``/api/events``. See ``FrigateClient.get_events``
+        for the filters."""
         client = self.frigate_client
         if client is None:
             raise RuntimeError( 'Frigate client not available.' )
         with self.api_call_context( 'frigate_events' ):
-            return client.get_events( after = after, limit = limit )
+            return client.get_events( after = after, in_progress = in_progress )
 
     async def get_events_async( self,
-                                after  : Optional[ float ] = None,
-                                limit  : Optional[ int ]   = None ) -> List[ Dict ]:
+                                after        : Optional[ float ] = None,
+                                in_progress  : Optional[ bool ]  = None ) -> List[ Dict ]:
         return await sync_to_async(
             self.get_events,
             thread_sensitive = True,
-        )( after = after, limit = limit )
+        )( after = after, in_progress = in_progress )
 
     def get_event( self, event_id : str ) -> Dict:
         """Single event detail by id. Raises ``Http404`` when the
@@ -237,6 +236,33 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             self.get_event,
             thread_sensitive = True,
         )( event_id = event_id )
+
+    def get_timeline( self, event_id : str ) -> List[ Dict ]:
+        """Timeline entries for one tracked object, oldest first."""
+        client = self.frigate_client
+        if client is None:
+            raise RuntimeError( 'Frigate client not available.' )
+        with self.api_call_context( 'frigate_timeline' ):
+            return client.get_timeline( event_id = event_id )
+
+    async def get_timeline_async( self, event_id : str ) -> List[ Dict ]:
+        return await sync_to_async(
+            self.get_timeline,
+            thread_sensitive = True,
+        )( event_id = event_id )
+
+    def get_version( self ) -> str:
+        client = self.frigate_client
+        if client is None:
+            raise RuntimeError( 'Frigate client not available.' )
+        with self.api_call_context( 'frigate_version' ):
+            return client.get_version()
+
+    async def get_version_async( self ) -> str:
+        return await sync_to_async(
+            self.get_version,
+            thread_sensitive = True,
+        )()
 
     # ---- Media URL helpers ------------------------------------------
 
