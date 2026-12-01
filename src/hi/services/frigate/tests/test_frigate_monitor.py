@@ -180,7 +180,7 @@ class TestResponseContent( _MonitorTestBase ):
         started = self.poll( 4 )[ 0 ]
         self.assertEqual( started.detail_attrs, {
             FrigateDetailKeys.EVENT_ID: 'b',
-            FrigateDetailKeys.START_TIME: ( T0 + timedelta( seconds = 4 )).isoformat(),
+            FrigateDetailKeys.START_TIME: ( T0 + timedelta( seconds = 1 )).isoformat(),
             FrigateDetailKeys.OBJECT_CLASS: 'person',
             FrigateDetailKeys.OBJECTS_SEEN: 'truck, person',
             FrigateDetailKeys.SCORE: '0.85',
@@ -195,7 +195,27 @@ class TestResponseContent( _MonitorTestBase ):
         self.assertNotIn( FrigateDetailKeys.DURATION_SECS, started.detail_attrs )
         self.frigate.stop( 'a', 22 )
         ended = self.poll_changes( 24, 80 )[ 0 ]
-        self.assertEqual( ended.detail_attrs[ FrigateDetailKeys.DURATION_SECS ], '20.0' )
+        self.assertEqual( ended.detail_attrs[ FrigateDetailKeys.DURATION_SECS ], '21.0' )
+
+    def test_only_the_end_has_a_clip(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, label = 'car' )
+        changes = self.poll_changes( 4, 4 )
+        self.frigate.appear( 'b', 5, label = 'person' )
+        changes += self.poll_changes( 8, 8 )
+        self.frigate.leave( 'a', 9 )
+        self.frigate.leave( 'b', 9 )
+        changes += self.poll_changes( 12, 40 )
+        self.assertEqual( [ x.has_event_video_clip for x in changes ], [ False, False, True ] )
+        self.assertTrue( all( x.has_event_video_snapshot for x in changes ))
+
+    def test_no_clip_from_camera_that_does_not_record(self):
+        self.frigate.is_recording = False
+        self.frigate.appear( 'a', -1 )
+        self.poll( 0 )
+        self.frigate.leave( 'a', 1 )
+        ended = self.poll_changes( 4, 40 )[ 0 ]
+        self.assertFalse( ended.has_event_video_clip )
 
 
 class TestBoundaries( _MonitorTestBase ):

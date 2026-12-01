@@ -49,8 +49,4 @@ urlpatterns = [
     path( '<str:camera_name>/start/<str:start_epoch>/end/<str:end_epoch>/clip.mp4',
           views.RecordingClipMp4View.as_view(),
           name = 'frigate_api_recording_clip' ),
-
-    path( '<str:camera_name>/recordings/<str:frame_epoch>/snapshot.jpg',
-          views.RecordingSnapshotJpegView.as_view(),
-          name = 'frigate_api_recording_snapshot' ),
 ]

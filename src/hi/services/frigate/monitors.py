@@ -26,7 +26,7 @@ from .frigate_activity import (
 from .frigate_converter import FrigateConverter
 from .frigate_manager import FrigateManager
 from .frigate_mixins import FrigateMixin
-from .frigate_models import FrigateMovingObject, FrigateVersion
+from .frigate_models import FrigateCamera, FrigateMovingObject, FrigateVersion
 from .frigate_object_observer import FrigateObjectObserver
 
 logger = logging.getLogger(__name__)
@@ -146,8 +146,7 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
         timing = FrigateActivityTiming.for_polling_interval(
             polling_interval_secs = self.get_polling_interval_secs(),
         )
-        api_cameras = await self.frigate_manager().get_cameras_async()
-        camera_names = [ api_camera[ 'name' ] for api_camera in api_cameras ]
+        camera_map = await self._get_camera_map()
         moving_objects = await self._object_observer.observe(
             poll_datetime = poll_datetime,
             max_gap_secs = timing.max_gap_secs,
@@ -157,7 +156,7 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
             moving_objects_map[ moving_object.event.camera_name ].append( moving_object )
             continue
 
-        for camera_name in camera_names:
+        for camera_name in camera_map:
             if camera_name not in self._activity_trackers:
                 self._activity_trackers[ camera_name ] = FrigateCameraActivityTracker(
                     camera_name = camera_name,
@@ -167,7 +166,7 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
         sensor_response_list_map : Dict[ IntegrationKey, List[ SensorResponse ] ] = {}
         for camera_name, tracker in list( self._activity_trackers.items() ):
             # A camera removed from Frigate still needs its activity ended.
-            if ( camera_name not in camera_names ) and ( not tracker.is_active ):
+            if ( camera_name not in camera_map ) and ( not tracker.is_active ):
                 del self._activity_trackers[ camera_name ]
                 continue
             changes = tracker.update(
@@ -175,7 +174,13 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
                 moving_objects = moving_objects_map[ camera_name ],
                 timing = timing,
             )
-            responses = [ self._create_change_response( change ) for change in changes ]
+            responses = [
+                self._create_change_response(
+                    change = change,
+                    camera = camera_map.get( camera_name ),
+                )
+                for change in changes
+            ]
             if ( not responses ) and ( not tracker.is_active ):
                 responses = [ self._create_idle_response(
                     camera_name = camera_name,
@@ -186,7 +191,20 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
             continue
         return sensor_response_list_map
 
-    def _create_change_response( self, change : FrigateActivityChange ) -> SensorResponse:
+    async def _get_camera_map(self) -> Dict[ str, FrigateCamera ]:
+        cameras = [
+            FrigateCamera.from_api_dict( api_camera )
+            for api_camera in await self.frigate_manager().get_cameras_async()
+        ]
+        return { camera.name: camera for camera in cameras }
+
+    def _create_change_response( self,
+                                 change  : FrigateActivityChange,
+                                 camera  : Optional[ FrigateCamera ] ) -> SensorResponse:
+        """Only the end of an activity carries a clip: until then there is no
+        footage of it to show, and the live view shows it better."""
+        is_ended = bool( change.change_type == FrigateActivityChangeType.ENDED )
+        is_recording = bool(( camera is not None ) and camera.is_recording )
         activity = change.activity
         event = activity.representative.event
         return SensorResponse(
@@ -195,11 +213,11 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
             timestamp = change.timestamp,
             correlation_role = self.CORRELATION_ROLE_BY_CHANGE_TYPE[ change.change_type ],
             correlation_id = activity.activity_id,
-            has_event_video_clip = event.has_clip,
+            has_event_video_clip = bool( is_ended and is_recording ),
             has_event_video_snapshot = event.has_snapshot,
             detail_attrs = self._create_detail_attrs(
                 activity = activity,
-                is_ended = bool( change.change_type == FrigateActivityChangeType.ENDED ),
+                is_ended = is_ended,
             ),
         )
 

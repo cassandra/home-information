@@ -268,22 +268,3 @@ class EventSnapshotJpegView( View ):
                 f'event id: {event_id}',
             ],
         )
-
-
-class RecordingSnapshotJpegView( View ):
-    """``GET /api/<camera>/recordings/<t>/snapshot.jpg`` - recording frame at
-    a time. Serves the camera's event-clip frame whatever the time."""
-
-    def get( self,
-             request,
-             camera_name  : str,
-             frame_epoch  : str,
-             *args, **kwargs ):
-        return _event_frame_response(
-            sim_camera = _find_sim_camera( camera_name = camera_name ),
-            placeholder_lines = [
-                'Recording Snapshot (simulator)',
-                f'camera: {camera_name}',
-                f'time: {frame_epoch}',
-            ],
-        )

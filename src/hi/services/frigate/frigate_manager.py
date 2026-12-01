@@ -1,3 +1,4 @@
+from datetime import datetime
 import logging
 import time
 from typing import Dict, List, Optional
@@ -289,14 +290,19 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         )
         return f'{client.base_url}{path}?_t={int(time.time())}'
 
-    def get_event_clip_url( self, event_id : str ) -> Optional[ str ]:
-        """Event-clip MP4 URL. Returns ``None`` when the client
-        isn't available."""
+    def get_recording_clip_url( self,
+                                camera_name     : str,
+                                start_datetime  : datetime,
+                                end_datetime    : datetime ) -> Optional[ str ]:
+        """MP4 URL of a camera's footage for a time range. Returns
+        ``None`` when the client isn't available."""
         client = self.frigate_client
         if client is None:
             return None
-        path = FrigateApi.EVENT_CLIP_PATH_TEMPLATE.format(
-            event_id = event_id,
+        path = FrigateApi.RECORDING_CLIP_PATH_TEMPLATE.format(
+            camera_name = camera_name,
+            start_epoch = f'{start_datetime.timestamp():.1f}',
+            end_epoch = f'{end_datetime.timestamp():.1f}',
         )
         return f'{client.base_url}{path}?_t={int(time.time())}'
 

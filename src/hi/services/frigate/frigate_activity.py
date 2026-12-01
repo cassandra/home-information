@@ -15,8 +15,7 @@ class FrigateActivity:
     of objects. Not tied to the lifetime of any Frigate event."""
 
     camera_name              : str
-    start_datetime           : datetime             # Poll that first saw it
-    movement_start_datetime  : datetime             # When its first object began moving
+    start_datetime           : datetime             # When its first object began moving
     last_moving_datetime     : datetime             # Latest poll that saw movement
     representative           : FrigateMovingObject  # Highest-priority object
     object_classes           : List[ str ]          = field( default_factory = list )
@@ -32,17 +31,22 @@ class FrigateActivity:
 
     @property
     def duration(self) -> timedelta:
-        return self.last_moving_datetime - self.start_datetime
+        return max( self.last_moving_datetime - self.start_datetime, timedelta( 0 ))
 
     @classmethod
     def begin( cls,
                camera_name     : str,
                poll_datetime   : datetime,
                moving_objects  : List[ FrigateMovingObject ] ) -> 'FrigateActivity':
+        earliest_datetime = poll_datetime - timedelta(
+            seconds = FrigateTimeouts.MAX_ACTIVITY_LEAD_SECS,
+        )
         activity = cls(
             camera_name = camera_name,
-            start_datetime = poll_datetime,
-            movement_start_datetime = min( x.moving_since for x in moving_objects ),
+            start_datetime = max(
+                min( x.moving_since for x in moving_objects ),
+                earliest_datetime,
+            ),
             last_moving_datetime = poll_datetime,
             representative = moving_objects[ 0 ],
         )

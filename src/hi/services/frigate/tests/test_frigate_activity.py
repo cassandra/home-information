@@ -199,14 +199,25 @@ class TestActivityDetails( _TrackerTestBase ):
         self.assertEqual( representative.event_id, 'a' )
         self.assertEqual( representative.event.score, 0.9 )
 
-    def test_movement_start_is_earliest_of_the_starting_objects(self):
+    def test_start_is_when_the_earliest_starting_object_began_moving(self):
         self.poll(
             0,
             moving( 'person', moving_since = -2 ),
             moving( 'car', moving_since = -9 ),
         )
         self.poll( 4, moving( 'dog', moving_since = -60 ))
-        self.assertEqual( self.tracker.activity.movement_start_datetime, at( -9 ))
+        self.assertEqual( self.tracker.activity.start_datetime, at( -9 ))
+
+    def test_start_is_limited_for_object_in_view_long_before_alert(self):
+        self.poll( 0, moving( 'person', moving_since = -600 ))
+        self.assertEqual(
+            self.tracker.activity.start_datetime,
+            at( - FrigateTimeouts.MAX_ACTIVITY_LEAD_SECS ),
+        )
+
+    def test_duration_is_not_negative_when_frigate_clock_is_ahead(self):
+        self.poll( 0, moving( 'person', moving_since = 3 ))
+        self.assertEqual( self.tracker.activity.duration, timedelta( 0 ))
 
 
 class TestPollingInterruption( _TrackerTestBase ):

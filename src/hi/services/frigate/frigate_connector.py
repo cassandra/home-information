@@ -1,10 +1,13 @@
+from datetime import datetime, timedelta
 import logging
 from typing import Dict, List, Optional
 
 from asgiref.sync import sync_to_async
 from django.db import transaction
 
-from hi.apps.entity.enums import EntityType, VideoStreamType
+import hi.apps.common.datetimeproxy as datetimeproxy
+from hi.apps.entity.constants import VideoStreamMetadataKeys
+from hi.apps.entity.enums import EntityType, VideoStreamMode, VideoStreamType
 from hi.apps.entity.models import Entity
 from hi.apps.entity.transient_models import VideoSnapshot, VideoStream
 from hi.apps.model_helper import HiModelHelper
@@ -16,7 +19,7 @@ from hi.integrations.connector.sync_check import IntegrationSyncCheck, SyncDelta
 from hi.integrations.connector.sync_result import IntegrationSyncResult
 from hi.integrations.transient_models import IntegrationKey
 
-from .constants import FrigateDetailKeys
+from .constants import FrigateDetailKeys, FrigateTimeouts
 from .frigate_controller import FrigateController
 from .frigate_manager import FrigateManager
 from .frigate_metadata import FrigateMetaData
@@ -63,11 +66,10 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         if entity.integration_id != FrigateMetaData.integration_id:
             return None
 
-        prefix = FrigateManager.FRIGATE_CAMERA_INTEGRATION_NAME_PREFIX + '.'
-        integration_name = entity.integration_name or ''
-        if not integration_name.startswith( prefix ):
-            return None
-        camera_name = integration_name[ len( prefix ): ]
+        camera_name = self._get_camera_name(
+            integration_key = entity.integration_key,
+            prefix = FrigateManager.FRIGATE_CAMERA_INTEGRATION_NAME_PREFIX,
+        )
         if not camera_name:
             return None
 
@@ -99,23 +101,61 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             self,
             sensor_response : SensorResponse,
     ) -> Optional[ VideoStream ]:
-        """Event-clip MP4 URL for a Frigate SensorResponse.
-        Returns ``None`` when the response carries no clip
-        (``has_event_video_clip`` False), when its details name no
-        Frigate event, or when the integration client isn't ready."""
+        """Recorded footage of the activity that a SensorResponse ends.
+        ``None`` when the response carries no clip, when its details do
+        not give the activity's time range, when Frigate has not had time
+        to write the footage, or when the integration client isn't ready."""
         if not sensor_response.has_event_video_clip:
             return None
-        event_id = self._get_frigate_event_id( sensor_response )
-        if not event_id:
+        camera_name = self._get_camera_name(
+            integration_key = sensor_response.integration_key,
+            prefix = FrigateManager.OBJECT_PRESENCE_SENSOR_PREFIX,
+        )
+        detail_attrs = sensor_response.detail_attrs or {}
+        try:
+            start_datetime = datetime.fromisoformat(
+                detail_attrs[ FrigateDetailKeys.START_TIME ],
+            )
+            duration_secs = float( detail_attrs[ FrigateDetailKeys.DURATION_SECS ] )
+        except ( KeyError, ValueError ):
             return None
-        source_url = FrigateManager().get_event_clip_url( event_id = event_id )
+        if not camera_name:
+            return None
+
+        padding = timedelta( seconds = FrigateTimeouts.CLIP_PADDING_SECS )
+        clip_start_datetime = start_datetime - padding
+        clip_end_datetime = start_datetime + timedelta( seconds = duration_secs ) + padding
+        ready_datetime = clip_end_datetime + timedelta(
+            seconds = FrigateTimeouts.CLIP_READY_DELAY_SECS,
+        )
+        if datetimeproxy.now() < ready_datetime:
+            return None
+
+        source_url = FrigateManager().get_recording_clip_url(
+            camera_name = camera_name,
+            start_datetime = clip_start_datetime,
+            end_datetime = clip_end_datetime,
+        )
         if source_url is None:
             return None
+        clip_timedelta = clip_end_datetime - clip_start_datetime
         return VideoStream(
             stream_type = VideoStreamType.MP4,
             source_url = source_url,
-            metadata = { 'event_id': event_id },
+            metadata = {
+                VideoStreamMetadataKeys.STREAM_MODE: str( VideoStreamMode.RECORDED ),
+                VideoStreamMetadataKeys.DURATION_SECS: round( clip_timedelta.total_seconds() ),
+            },
         )
+
+    @staticmethod
+    def _get_camera_name( integration_key  : IntegrationKey,
+                          prefix           : str ) -> Optional[ str ]:
+        integration_name = integration_key.integration_name or ''
+        full_prefix = f'{prefix}.'
+        if not integration_name.startswith( full_prefix ):
+            return None
+        return integration_name[ len( full_prefix ): ] or None
 
     @staticmethod
     def _get_frigate_event_id( sensor_response : SensorResponse ) -> Optional[ str ]:

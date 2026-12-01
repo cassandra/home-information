@@ -194,6 +194,23 @@ class FrigateMovingObject:
         )
 
 
+@dataclass( frozen = True )
+class FrigateCamera:
+
+    name          : str
+    is_recording  : bool = True
+
+    @classmethod
+    def from_api_dict( cls, api_dict : Dict[ str, Any ] ) -> 'FrigateCamera':
+        """Parse one entry of ``FrigateClient.get_cameras()``."""
+        config = api_dict.get( 'config' ) or {}
+        record = config.get( FrigateApi.RECORD_FIELD ) or {}
+        return cls(
+            name = api_dict[ 'name' ],
+            is_recording = bool( record.get( FrigateApi.ENABLED_FIELD, True )),
+        )
+
+
 @dataclass( frozen = True, order = True )
 class FrigateVersion:
     """Major and minor version; enough to gate on API features."""

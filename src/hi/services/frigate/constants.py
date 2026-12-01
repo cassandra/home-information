@@ -15,7 +15,9 @@ class FrigateApi:
 
     CAMERA_SNAPSHOT_PATH_TEMPLATE = '/api/{camera_name}/latest.jpg'
     EVENT_SNAPSHOT_PATH_TEMPLATE = '/api/events/{event_id}/snapshot.jpg'
-    EVENT_CLIP_PATH_TEMPLATE = '/api/events/{event_id}/clip.mp4'
+    RECORDING_CLIP_PATH_TEMPLATE = (
+        '/api/{camera_name}/start/{start_epoch}/end/{end_epoch}/clip.mp4'
+    )
 
     # --- /api/events query parameters and response fields ---
     AFTER_PARAM = 'after'
@@ -36,6 +38,10 @@ class FrigateApi:
     CLASS_TYPE_FIELD = 'class_type'
     CLASS_TYPE_ACTIVE = 'active'
     CLASS_TYPE_STATIONARY = 'stationary'
+
+    # --- /api/config per-camera fields ---
+    RECORD_FIELD = 'record'
+    ENABLED_FIELD = 'enabled'
 
     # --- /api/stats fields ---
     SERVICE_FIELD = 'service'
@@ -92,3 +98,15 @@ class FrigateTimeouts:
     # With no successful poll for longer than this, what happened meanwhile
     # is unknown: movement is not assumed continuous nor reported late.
     MAX_POLL_GAP_SECS = 40
+
+    # Footage included before and after an activity's movement. Its last
+    # movement may be up to one poll later than HI saw.
+    CLIP_PADDING_SECS = 5
+
+    # Frigate writes recordings in segments, so footage only becomes
+    # available some time after it was taken.
+    CLIP_READY_DELAY_SECS = 15
+
+    # Furthest an activity's start may precede the poll that first saw it.
+    # An object can be in view long before it becomes an alert.
+    MAX_ACTIVITY_LEAD_SECS = 30

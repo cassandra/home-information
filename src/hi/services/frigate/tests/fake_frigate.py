@@ -22,6 +22,7 @@ class FakeFrigate:
         self.are_lists_failing = False
         self.version = '0.18.2-cfa08c5'
         self.camera_names = [ 'drive' ]
+        self.is_recording = True
         self.polling_interval_secs = 4
         self.timeline_call_ids = []
         return
@@ -92,7 +93,10 @@ class FakeFrigate:
         return list( self._timelines[ event_id ] )
 
     async def get_cameras_async(self):
-        return [ { 'name': name, 'config': {} } for name in self.camera_names ]
+        return [
+            { 'name': name, 'config': { 'record': { 'enabled': self.is_recording } } }
+            for name in self.camera_names
+        ]
 
     async def get_version_async(self):
         return self.version
