@@ -2,15 +2,15 @@
 {% timezone USER_TIMEZONE %}
 <div>
   <div>
-    Alarmed at: {{ alarm.timestamp|localtime }}
-    {{ alarm.sensor_response_list|length }}
+    Alarmed at: {{ alarm_display.alarm.timestamp|localtime }}
+    {{ alarm_display.sources|length }}
   </div>
   <div>
-    {% for sensor_response in alarm.sensor_response_list %}
-    {% if alarm.sensor_response_list|length > 1 %}
+    {% for source in alarm_display.sources %}
+    {% if alarm_display.sources|length > 1 %}
     <h6>Source {{ forloop.counter }} Details</h6>
     {% endif %}
-    {% include "alert/panes/alarm_sensor_response.html" %}
+    {% include "alert/panes/alarm_sensor_response.html" with sensor_response=source.sensor_response visual=source.visual %}
     {% endfor %}
   </div>
 </div>

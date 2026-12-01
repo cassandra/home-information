@@ -2,6 +2,7 @@ from django.core.exceptions import BadRequest
 from django.shortcuts import render
 from django.views.generic import View
 
+from hi.apps.alert.alert_display import AlertDisplayBuilder
 from hi.apps.alert.enums import AlarmLevel
 from hi.apps.alert.tests.synthetic_data import AlertSyntheticData
 
@@ -27,13 +28,10 @@ class TestUiAlertDetailsView( View ):
         # Create synthetic alert based on type using centralized synthetic data
         alert = self._create_synthetic_alert( alert_type )
         
-        # Prepare visual content data for template using Alert's method
-        visual_content = alert.get_first_visual_content()
-        
         # Render template directly with synthetic data
         context = {
             'alert': alert,
-            'alert_visual_content': visual_content,
+            'alert_display': AlertDisplayBuilder( alert = alert ).build(),
         }
         return render( request, 'alert/modals/alert_details.html', context )
 

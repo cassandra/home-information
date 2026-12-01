@@ -61,3 +61,10 @@ class AlertState( LabeledEnum ):
         if security_state == cls.ALARM:
             return cls.ALARM_RECENT
         return security_state
+
+
+class AlertVisualType(LabeledEnum):
+
+    CLIP       = ( 'Clip', 'Recorded footage' )
+    LIVE_VIEW  = ( 'Live View', 'What the camera sees now' )
+    SNAPSHOT   = ( 'Snapshot', 'Still image captured for the event' )

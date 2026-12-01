@@ -1,0 +1,27 @@
+{% load video_tags %}
+{% comment %}
+Parameters:
+  visual    : AlertVisual
+  autoplay  : whether an MP4 clip starts playing by itself
+{% endcomment %}
+{% if visual.is_live_view %}
+{% include "console/panes/entity_live_view.html" with entity=visual.entity %}
+{% else %}
+{% sensor_response_event_snapshot_url visual.sensor_response as event_snapshot_url %}
+{% if visual.is_clip %}
+{% sensor_response_video_stream visual.sensor_response as video_stream %}
+{% endif %}
+{% if video_stream and video_stream.source_url %}
+<div class="hi-video-clip">
+  {% if video_stream.stream_type|stringformat:"s" == "mp4" %}
+  <video class="img-fluid" data-video-clip controls {% if autoplay %}autoplay{% endif %} muted playsinline
+         src="{{ video_stream.source_url }}" aria-label="{{ visual.alarm.title }}"></video>
+  {% else %}
+  <img class="img-fluid" data-video-clip src="{{ video_stream.source_url }}" alt="{{ visual.alarm.title }}">
+  {% endif %}
+  {% include "console/panes/video_clip_replay_button.html" %}
+</div>
+{% elif event_snapshot_url %}
+<img class="img-fluid" src="{{ event_snapshot_url }}" alt="{{ visual.alarm.title }}">
+{% endif %}
+{% endif %}
