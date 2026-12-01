@@ -59,3 +59,10 @@ class FrigateObjectMotion( LabeledEnum ):
 
     MOVING      = ( 'Moving', '' )
     STATIONARY  = ( 'Stationary', '' )
+
+
+class FrigateActivityChangeType( LabeledEnum ):
+
+    STARTED    = ( 'Started', '' )
+    ESCALATED  = ( 'Escalated', 'A higher-priority object type joined' )
+    ENDED      = ( 'Ended', '' )

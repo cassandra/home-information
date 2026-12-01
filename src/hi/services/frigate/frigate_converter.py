@@ -54,6 +54,20 @@ class FrigateConverter:
         'package'     : EntityStateValue.OBJECT_PACKAGE,
     }
 
+    # Highest priority first. When several objects are present, the
+    # camera's OBJECT_PRESENCE value is that of the highest priority.
+    _PRIORITY_ORDER = [
+        EntityStateValue.OBJECT_PERSON,
+        EntityStateValue.OBJECT_PACKAGE,
+        EntityStateValue.OBJECT_ANIMAL,
+        EntityStateValue.OBJECT_CAR,
+        EntityStateValue.OBJECT_OTHER,
+    ]
+    _PRIORITY_BY_VALUE = {
+        str( entity_state_value ): rank
+        for rank, entity_state_value in enumerate( reversed( _PRIORITY_ORDER ))
+    }
+
     OBJECT_NONE_VALUE = str( EntityStateValue.OBJECT_NONE )
     OBJECT_OTHER_VALUE = str( EntityStateValue.OBJECT_OTHER )
 
@@ -71,3 +85,8 @@ class FrigateConverter:
             return cls.OBJECT_OTHER_VALUE
         return str( canonical )
 
+    @classmethod
+    def object_priority( cls, value : str ) -> int:
+        """Rank of a canonical object value; higher takes precedence. Not
+        defined for ``OBJECT_NONE``, which is the absence of an object."""
+        return cls._PRIORITY_BY_VALUE[ value ]

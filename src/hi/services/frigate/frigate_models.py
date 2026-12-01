@@ -6,6 +6,7 @@ from typing import Any, ClassVar, Dict, List, Optional
 
 from .constants import FrigateApi, FrigateDefaults
 from .enums import FrigateObjectMotion, FrigateSeverity
+from .frigate_converter import FrigateConverter
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +152,26 @@ class FrigateObjectTimeline:
                 return entry.motion
             continue
         return FrigateObjectMotion.MOVING
+
+
+@dataclass( frozen = True )
+class FrigateMovingObject:
+    """An alert object seen moving in the current poll."""
+
+    event               : FrigateEvent
+    moving_since        : datetime      # When this spell of movement began
+    is_resumed          : bool = False  # It had been stationary before
+
+    @property
+    def event_id(self) -> str:
+        return self.event.event_id
+
+    @property
+    def value(self) -> str:
+        """Canonical ``OBJECT_PRESENCE`` value."""
+        return FrigateConverter.to_canonical_object_class(
+            raw_class = self.event.object_class,
+        )
 
 
 @dataclass
