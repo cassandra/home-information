@@ -153,6 +153,26 @@ class FrigateObjectTimeline:
             continue
         return FrigateObjectMotion.MOVING
 
+    @property
+    def latest_resumed_datetime(self) -> Optional[ datetime ]:
+        """When the object last began moving again after being stationary."""
+        return self._latest_datetime( FrigateObjectMotion.MOVING )
+
+    @property
+    def latest_stopped_datetime(self) -> Optional[ datetime ]:
+        return self._latest_datetime( FrigateObjectMotion.STATIONARY )
+
+    @property
+    def latest_entry_datetime(self) -> Optional[ datetime ]:
+        return self.entries[ -1 ].timestamp if self.entries else None
+
+    def _latest_datetime( self, motion : FrigateObjectMotion ) -> Optional[ datetime ]:
+        for entry in reversed( self.entries ):
+            if entry.motion == motion:
+                return entry.timestamp
+            continue
+        return None
+
 
 @dataclass( frozen = True )
 class FrigateMovingObject:
