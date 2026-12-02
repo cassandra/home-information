@@ -59,8 +59,11 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
         super().__init_singleton__()  # Initialize _data_lock, _async_data_lock, _was_initialized
         self._zm_attr_type_to_attribute = dict()
         self._client_factory = ZmClientFactory()
-        # Thread-local storage for ZMApi clients to avoid session sharing
+        # Thread-local storage for ZMApi clients to avoid session sharing.
+        # Each reload bumps the generation; a thread whose client predates
+        # it rebuilds it, whichever thread did the reload.
         self._thread_local = threading.local()
+        self._client_generation = 0
 
         self._zm_state_list = list()
         self._zm_state_timestamp = datetimeproxy.min()
@@ -118,32 +121,35 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
         Get thread-local ZMApi client instance.
 
         Each thread gets its own client with its own requests.Session
-        to avoid thread-safety issues with shared HTTP connections.
+        to avoid thread-safety issues with shared HTTP connections. A
+        thread's client is rebuilt after any reload (configuration change).
         """
-        # Check if current thread has a client
-        if not hasattr(self._thread_local, 'zm_client') or self._thread_local.zm_client is None:
-            # Ensure we have configuration loaded
-            if not self._was_initialized:
-                self.ensure_initialized()
+        # Ensure we have configuration loaded
+        if not self._was_initialized:
+            self.ensure_initialized()
 
-            # Create new client for this thread
+        client = getattr( self._thread_local, 'zm_client', None )
+        is_current = bool( getattr( self._thread_local, 'generation', None ) == self._client_generation )
+        if client is None or not is_current:
+            self._close_client( client )
+            self._thread_local.generation = self._client_generation
             if self._zm_attr_type_to_attribute:
-                self._thread_local.zm_client = self.create_zm_client(self._zm_attr_type_to_attribute)
+                client = self.create_zm_client( self._zm_attr_type_to_attribute )
                 logger.debug( f'Created new thread-local ZM client for thread:'
                               f' {threading.current_thread().name}' )
             else:
                 logger.warning('Cannot create ZM client - no attributes configured')
-                self._thread_local.zm_client = None
-                return None
+                client = None
+            self._thread_local.zm_client = client
 
-        return self._thread_local.zm_client
+        return client
     
     def _reload_implementation(self):
         try:
             self._zm_attr_type_to_attribute = self._load_attributes()
             self._polling_interval_secs = self._read_polling_interval_secs()
-            # Clear all thread-local clients since configuration changed
-            self._clear_thread_local_clients()
+            # Every thread's client is now stale; each rebuilds on next use.
+            self._client_generation += 1
             self.clear_caches()
             self.record_healthy('Reloaded')
             logger.debug( 'ZoneMinder manager loading completed.' )
@@ -174,26 +180,16 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
         self._zm_monitor_list = list()
         return
 
-    def _clear_thread_local_clients(self):
-        """
-        Clear thread-local client for current thread.
-
-        Note: We can only clear the client for the current thread since
-        threading.local() only exposes data for the current thread.
-        Other threads will get new clients on their next access.
-        """
-        if hasattr(self._thread_local, 'zm_client'):
-            old_client = self._thread_local.zm_client
-            self._thread_local.zm_client = None
-            logger.debug(f'Cleared thread-local ZM client for thread: {threading.current_thread().name}')
-
-            # Clean up the old client's session if possible
-            try:
-                if old_client and hasattr(old_client, 'session'):
-                    old_client.session.close()
-                    logger.debug('Closed old ZM client session')
-            except Exception as e:
-                logger.debug(f'Error closing old ZM client session: {e}')
+    @staticmethod
+    def _close_client( client ):
+        """Close a replaced client's HTTP session, if it has one."""
+        if not client or not hasattr( client, 'session' ):
+            return
+        try:
+            client.session.close()
+        except Exception as e:
+            logger.debug( f'Error closing old ZM client session: {e}' )
+        return
 
     def _load_attributes(self) -> Dict[ ZmAttributeType, IntegrationAttribute ]:
         try:

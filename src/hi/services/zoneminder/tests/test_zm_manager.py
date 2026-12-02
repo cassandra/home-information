@@ -364,6 +364,29 @@ class ZoneMinderManagerReloadTest(TransactionTestCase):
         # Should have been called twice (initial + after reload)
         self.assertEqual(mock_create_client.call_count, 2)
 
+    @patch('hi.services.zoneminder.zm_client_factory.ZmClientFactory.create_client')
+    def test_reload_on_another_thread_replaces_this_threads_client(self, mock_create_client):
+        """Settings reloads run on the request thread that saved them,
+        while monitor calls run on other threads: those must not keep
+        a client built from the old settings."""
+        mock_create_client.side_effect = lambda *args, **kwargs: Mock()
+        manager = ZoneMinderManager()
+        clients = []
+
+        def use_client():
+            clients.append( manager.zm_client )
+
+        worker = ThreadPoolExecutor( max_workers = 1 )
+        self.addCleanup( worker.shutdown )
+        worker.submit( use_client ).result()
+        worker.submit( use_client ).result()
+        manager.reload()                       # on this (main) thread
+        worker.submit( use_client ).result()
+
+        self.assertIs( clients[ 0 ], clients[ 1 ], 'reused until reload' )
+        self.assertIsNot( clients[ 1 ], clients[ 2 ], 'rebuilt after reload' )
+        clients[ 1 ].session.close.assert_called_once()
+
     def test_notify_settings_changed_triggers_reload(self):
         """notify_settings_changed should trigger reload."""
         manager = ZoneMinderManager()
