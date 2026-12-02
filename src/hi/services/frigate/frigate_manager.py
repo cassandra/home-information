@@ -4,10 +4,8 @@ import time
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
-from asgiref.sync import sync_to_async
-
 import hi.apps.common.datetimeproxy as datetimeproxy
-
+from hi.apps.common.network_io import run_network_io
 from hi.apps.common.utils import str_to_bool
 
 from hi.apps.common.singleton_manager import SingletonManager
@@ -222,10 +220,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         return camera_map
 
     async def refresh_camera_map_async( self ) -> Dict[ str, FrigateCamera ]:
-        return await sync_to_async(
-            self.refresh_camera_map,
-            thread_sensitive = True,
-        )()
+        return await run_network_io( self.refresh_camera_map )
 
     def get_camera_map( self ) -> Dict[ str, FrigateCamera ]:
         """The cameras, refreshed when the cached map is older than
@@ -237,10 +232,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         return self._camera_map
 
     async def get_camera_map_async( self ) -> Dict[ str, FrigateCamera ]:
-        return await sync_to_async(
-            self.get_camera_map,
-            thread_sensitive = True,
-        )()
+        return await run_network_io( self.get_camera_map )
 
     def get_camera_stream_names( self, camera_name : str ) -> Tuple[ str, ... ]:
         """A camera's go2rtc stream names, main stream first, as of the
@@ -274,10 +266,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
     async def get_events_async( self,
                                 after        : Optional[ float ] = None,
                                 in_progress  : Optional[ bool ]  = None ) -> List[ Dict ]:
-        return await sync_to_async(
-            self.get_events,
-            thread_sensitive = True,
-        )( after = after, in_progress = in_progress )
+        return await run_network_io( self.get_events, after = after, in_progress = in_progress )
 
     def get_event( self, event_id : str ) -> Dict:
         """Single event detail by id. Raises ``Http404`` when the
@@ -289,10 +278,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             return client.get_event( event_id = event_id )
 
     async def get_event_async( self, event_id : str ) -> Dict:
-        return await sync_to_async(
-            self.get_event,
-            thread_sensitive = True,
-        )( event_id = event_id )
+        return await run_network_io( self.get_event, event_id = event_id )
 
     def get_timeline( self, event_id : str ) -> List[ Dict ]:
         """Timeline entries for one tracked object, oldest first."""
@@ -303,10 +289,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             return client.get_timeline( event_id = event_id )
 
     async def get_timeline_async( self, event_id : str ) -> List[ Dict ]:
-        return await sync_to_async(
-            self.get_timeline,
-            thread_sensitive = True,
-        )( event_id = event_id )
+        return await run_network_io( self.get_timeline, event_id = event_id )
 
     def get_version( self ) -> str:
         client = self.frigate_client
@@ -316,10 +299,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             return client.get_version()
 
     async def get_version_async( self ) -> str:
-        return await sync_to_async(
-            self.get_version,
-            thread_sensitive = True,
-        )()
+        return await run_network_io( self.get_version )
 
     # ---- Media URL helpers ------------------------------------------
 

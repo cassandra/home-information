@@ -1,7 +1,7 @@
 import logging
-from asgiref.sync import sync_to_async
 from typing import Dict, List, Optional
 
+from hi.apps.common.network_io import run_network_io
 from hi.apps.common.singleton_manager import SingletonManager
 from hi.apps.system.aggregate_health_provider import AggregateHealthProvider
 from hi.apps.system.api_health_status_provider import ApiHealthStatusProvider
@@ -194,10 +194,7 @@ class HomeBoxManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             return self.hb_client.get_items()
 
     async def fetch_hb_items_from_api_async( self, verbose : bool = True ) -> list:
-        return await sync_to_async(
-            self.fetch_hb_items_from_api,
-            thread_sensitive = True,
-        )(verbose=verbose)
+        return await run_network_io( self.fetch_hb_items_from_api, verbose = verbose )
 
     def fetch_hb_item_from_api( self, item_id : str, verbose : bool = True ) -> HbItem:
         if verbose:
@@ -233,10 +230,7 @@ class HomeBoxManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             return self.hb_client.get_items_summary()
 
     async def fetch_hb_items_summary_from_api_async( self ) -> list:
-        return await sync_to_async(
-            self.fetch_hb_items_summary_from_api,
-            thread_sensitive = True,
-        )()
+        return await run_network_io( self.fetch_hb_items_summary_from_api )
     
     def test_client_with_attributes(
             self,

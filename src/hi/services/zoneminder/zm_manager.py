@@ -9,6 +9,7 @@ from .pyzm_client.helpers.globals import logger as pyzm_logger
 from typing import Dict, List, Optional
 
 import hi.apps.common.datetimeproxy as datetimeproxy
+from hi.apps.common.network_io import run_network_io
 from hi.apps.common.singleton_manager import SingletonManager
 from hi.apps.common.utils import str_to_bool
 from hi.apps.system.aggregate_health_provider import AggregateHealthProvider
@@ -297,32 +298,20 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
     async def get_zm_states_async( self, force_load : bool = False ) -> List[ ZmState ]:
         """
         Async version of get_zm_states for use in async contexts (monitors).
-        Uses sync_to_async to properly handle the synchronous API call.
         """
-        return await sync_to_async(
-            self.get_zm_states,
-            thread_sensitive=True
-        )(force_load=force_load)
+        return await run_network_io( self.get_zm_states, force_load = force_load )
     
     async def get_zm_monitors_async( self, force_load : bool = False ) -> List[ ZmMonitor ]:
         """
         Async version of get_zm_monitors for use in async contexts (monitors).
-        Uses sync_to_async to properly handle the synchronous API call.
         """
-        return await sync_to_async(
-            self.get_zm_monitors,
-            thread_sensitive=True
-        )(force_load=force_load)
+        return await run_network_io( self.get_zm_monitors, force_load = force_load )
     
     async def get_zm_events_async( self, options : Dict[ str, str ] ) -> List[ ZmEvent ]:
         """
         Async version of get_zm_events for use in async contexts (monitors).
-        Uses sync_to_async to properly handle the synchronous API call.
         """
-        return await sync_to_async(
-            self.get_zm_events,
-            thread_sensitive=True
-        )(options=options)
+        return await run_network_io( self.get_zm_events, options = options )
     
     def _zm_integration_key( self ) -> IntegrationKey:
         return IntegrationKey(

@@ -7,6 +7,7 @@ from typing import Any, Dict, List
 
 
 import hi.apps.common.datetimeproxy as datetimeproxy
+from hi.apps.common.network_io import run_network_io
 from hi.apps.weather.weather_data_source import WeatherDataSource
 from hi.apps.weather.transient_models import (
     AstronomicalData,
@@ -94,7 +95,8 @@ class USNO( WeatherDataSource, WeatherMixin ):
             return
 
         try:
-            astronomical_data_list = self.get_astronomical_data_list(
+            astronomical_data_list = await run_network_io(
+                self.get_astronomical_data_list,
                 geographic_location = geographic_location,
                 days_count = 10
             )
@@ -104,12 +106,13 @@ class USNO( WeatherDataSource, WeatherMixin ):
                     astronomical_data_list = astronomical_data_list,
                 )
         except Exception as e:
-            self.record_error( 'Multi-data astronomical fetch error: {e}' )
+            self.record_error( f'Multi-data astronomical fetch error: {e}' )
             self._log_fetch_error( 'multi-day astronomical data', e )
                 
         # Also update today's astronomical data for backwards compatibility
         try:
-            todays_astronomical_data = self.get_astronomical_data(
+            todays_astronomical_data = await run_network_io(
+                self.get_astronomical_data,
                 geographic_location = geographic_location,
             )
             if todays_astronomical_data:

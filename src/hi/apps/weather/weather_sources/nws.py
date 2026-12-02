@@ -5,6 +5,7 @@ from typing import Any, Dict, List
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 import hi.apps.common.geo_utils as geo_utils
+from hi.apps.common.network_io import run_network_io
 from hi.apps.common.utils import str_to_bool
 from hi.apps.weather.weather_data_source import WeatherDataSource
 from hi.apps.weather.enums import (
@@ -95,7 +96,8 @@ class NationalWeatherService( WeatherDataSource, WeatherMixin ):
             return
 
         try:
-            current_conditions_data = self.get_current_conditions(
+            current_conditions_data = await run_network_io(
+                self.get_current_conditions,
                 geographic_location = geographic_location,
             )
             if current_conditions_data:
@@ -107,7 +109,8 @@ class NationalWeatherService( WeatherDataSource, WeatherMixin ):
             self._log_fetch_error( 'current conditions', e )
 
         try:
-            interval_hourly_forecast_list = self.get_forecast_hourly(
+            interval_hourly_forecast_list = await run_network_io(
+                self.get_forecast_hourly,
                 geographic_location = geographic_location,
             )
             if interval_hourly_forecast_list:
@@ -120,7 +123,8 @@ class NationalWeatherService( WeatherDataSource, WeatherMixin ):
 
         # NWS 12h forecast feeds the daily forecast slot.
         try:
-            interval_daily_forecast_list = self.get_forecast_12h(
+            interval_daily_forecast_list = await run_network_io(
+                self.get_forecast_12h,
                 geographic_location = geographic_location,
             )
             if interval_daily_forecast_list:
@@ -136,7 +140,8 @@ class NationalWeatherService( WeatherDataSource, WeatherMixin ):
         # /alerts/active is contractually the full set of active alerts,
         # so wholesale replacement is correct.
         try:
-            weather_alerts = self.get_weather_alerts(
+            weather_alerts = await run_network_io(
+                self.get_weather_alerts,
                 geographic_location = geographic_location,
             )
             await weather_manager.update_weather_alerts(
