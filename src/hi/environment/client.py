@@ -18,10 +18,10 @@ class ClientConfig:
     VIEW_TYPE            : str
     IS_EDIT_MODE         : bool
     SVG_SNAP_GRID_PIXELS : int
+    API_STATUS_POLLING_INTERVAL_MS : int
     API_STATUS_URL       : str = ''
     CONSOLE_UNLOCK_URL   : str = ''
     DEVICE_CAPABILITY_UNAVAILABLE_URL : str = ''
-    API_STATUS_POLLING_INTERVAL_MS : int = 3000
     LAYOUT_CHANGE_TIMESTAMP : str = ''
     DEVICE_CAPABILITIES  : dict = field( default_factory = dict )
     SLEEP_MODE_COOKIE_NAME : str = ''

@@ -23,7 +23,9 @@
         deviceCapabilities: window.HiClientConfig?.DEVICE_CAPABILITIES ?? {},
 
         // Status polling cadence (ms), user-configurable via ConsoleSetting.
-        API_STATUS_POLLING_INTERVAL_MS: window.HiClientConfig?.API_STATUS_POLLING_INTERVAL_MS ?? 3000,
+        // Server config always supplies this; the fallback serves pages
+        // without it (e.g., tests) and matches the setting's initial value.
+        API_STATUS_POLLING_INTERVAL_MS: window.HiClientConfig?.API_STATUS_POLLING_INTERVAL_MS ?? 2000,
 
         // Layout change marker at page render; status polling reloads when it changes.
         layoutChangeTimestamp: window.HiClientConfig?.LAYOUT_CHANGE_TIMESTAMP || null,

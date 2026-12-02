@@ -103,10 +103,12 @@ class FrigateDetailKeys:
 
 
 class FrigateTimeouts:
-    """Centralized timing knobs. Polling cadence inherited from the
-    ZM defaults as a starting point — tune per real-install behavior."""
+    """Centralized timing knobs."""
 
-    POLLING_INTERVAL_SECS = 4
+    # A poll is a few small ``/api/events`` requests plus a timeline per
+    # moving alert object; its cost does not grow with the number of
+    # cameras, so a short default is affordable.
+    POLLING_INTERVAL_SECS = 2
     API_TIMEOUT_SECS = 10.0
 
     # How long polls reuse the camera list from ``/api/config``. Camera
