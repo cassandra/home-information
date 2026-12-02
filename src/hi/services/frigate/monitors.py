@@ -178,7 +178,7 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
         timing = FrigateActivityTiming.for_polling_interval(
             polling_interval_secs = self.get_polling_interval_secs(),
         )
-        camera_map = await self.frigate_manager().refresh_camera_map_async()
+        camera_map = await self.frigate_manager().get_camera_map_async()
         moving_objects = await self._object_observer.observe(
             poll_datetime = poll_datetime,
             max_gap_secs = timing.max_gap_secs,

@@ -1,10 +1,12 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 import time
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from asgiref.sync import sync_to_async
+
+import hi.apps.common.datetimeproxy as datetimeproxy
 
 from hi.apps.common.utils import str_to_bool
 
@@ -54,7 +56,8 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         self._frigate_client : Optional[ FrigateClient ] = None
         self._attribute_map : Dict[ FrigateAttributeType, IntegrationAttribute ] = {}
         self._camera_map : Dict[ str, FrigateCamera ] = {}
-        self._is_camera_map_loaded = False
+        self._camera_map_refreshed_at : Optional[ datetime ] = None  # Successful refreshes only.
+        self._was_render_fetch_attempted = False
         self._polling_interval_secs = FrigateTimeouts.POLLING_INTERVAL_SECS
         self.add_api_health_status_provider( self )
         return
@@ -85,7 +88,8 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         self._frigate_client = None
         self._attribute_map = {}
         self._camera_map = {}
-        self._is_camera_map_loaded = False
+        self._camera_map_refreshed_at = None
+        self._was_render_fetch_attempted = False
         try:
             integration = Integration.objects.get(
                 integration_id = FrigateMetaData.integration_id,
@@ -214,7 +218,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             camera_map[ camera.name ] = camera
             continue
         self._camera_map = camera_map
-        self._is_camera_map_loaded = True
+        self._camera_map_refreshed_at = datetimeproxy.now()
         return camera_map
 
     async def refresh_camera_map_async( self ) -> Dict[ str, FrigateCamera ]:
@@ -223,13 +227,30 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             thread_sensitive = True,
         )()
 
+    def get_camera_map( self ) -> Dict[ str, FrigateCamera ]:
+        """The cameras, refreshed when the cached map is older than
+        ``CAMERA_MAP_MAX_AGE_SECS``. Raises when that refresh fails."""
+        refreshed_at = self._camera_map_refreshed_at
+        max_age = timedelta( seconds = FrigateTimeouts.CAMERA_MAP_MAX_AGE_SECS )
+        if ( refreshed_at is None ) or ( datetimeproxy.now() - refreshed_at >= max_age ):
+            return self.refresh_camera_map()
+        return self._camera_map
+
+    async def get_camera_map_async( self ) -> Dict[ str, FrigateCamera ]:
+        return await sync_to_async(
+            self.get_camera_map,
+            thread_sensitive = True,
+        )()
+
     def get_camera_stream_names( self, camera_name : str ) -> Tuple[ str, ... ]:
         """A camera's go2rtc stream names, main stream first, as of the
-        latest refresh. With none since the client was built (e.g., a
-        render before the monitor's first poll), refreshes once. Frigate's
+        latest refresh. Never refreshes a stale map, so a render does not
+        wait on Frigate; with no refresh since the client was built (e.g.,
+        a render before the monitor's first poll), tries once. Frigate's
         default names when that fails or the camera is unknown."""
-        if not self._is_camera_map_loaded:
-            self._is_camera_map_loaded = True  # One attempt, not one per render.
+        if ( self._camera_map_refreshed_at is None ) and ( not self._was_render_fetch_attempted ):
+            # One attempt, not one per render; the monitor's polls retry.
+            self._was_render_fetch_attempted = True
             try:
                 self.refresh_camera_map()
             except Exception as e:

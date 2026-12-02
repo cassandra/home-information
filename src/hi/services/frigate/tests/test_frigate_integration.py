@@ -17,6 +17,7 @@ from unittest.mock import Mock, patch
 
 from django.test import TestCase
 
+import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.entity.constants import VideoStreamMetadataKeys
 from hi.apps.entity.enums import EntityType
 from hi.apps.entity.models import Entity
@@ -105,7 +106,9 @@ class _FrigateCameraMapTestBase( TestCase ):
 
     def _reset_camera_map(self):
         self.manager._camera_map = {}
-        self.manager._is_camera_map_loaded = False
+        self.manager._camera_map_refreshed_at = None
+        self.manager._was_render_fetch_attempted = False
+        datetimeproxy.reset()
 
     def _patch_client( self, client ):
         return patch.object(
@@ -153,6 +156,55 @@ class TestFrigateManagerLiveStream( _FrigateCameraMapTestBase ):
         self.assertEqual( list( camera_map ), [ 'front_yard' ] )
         self.assertEqual( stream_names, ( 'front_main', 'front_sub' ))
         self.assertEqual( client.get_cameras.call_count, 1, 'served from the cache' )
+
+    def test_camera_map_is_reused_until_max_age(self):
+        client = self._client_with_cameras()
+        max_age_secs = FrigateTimeouts.CAMERA_MAP_MAX_AGE_SECS
+        datetimeproxy.set( datetime( 2026, 12, 1, 12, 0, 0, tzinfo = timezone.utc ))
+        with self._patch_client( client ):
+            self.manager.get_camera_map()
+            datetimeproxy.increment( seconds = max_age_secs - 1 )
+            camera_map = self.manager.get_camera_map()
+            self.assertEqual( client.get_cameras.call_count, 1, 'reused within max age' )
+            self.assertEqual( list( camera_map ), [ 'front_yard' ] )
+            datetimeproxy.increment( seconds = 1 )
+            self.manager.get_camera_map()
+            self.assertEqual( client.get_cameras.call_count, 2, 'refreshed at max age' )
+
+    def test_refresh_always_fetches(self):
+        client = self._client_with_cameras()
+        with self._patch_client( client ):
+            self.manager.refresh_camera_map()
+            self.manager.refresh_camera_map()
+        self.assertEqual( client.get_cameras.call_count, 2 )
+
+    def test_camera_map_raises_when_refresh_fails(self):
+        client = Mock( base_url = 'http://frigate.example' )
+        client.get_cameras.side_effect = ConnectionError( 'down' )
+        with self._patch_client( client ):
+            with self.assertRaises( ConnectionError ):
+                self.manager.get_camera_map()
+
+    def test_stream_names_never_refresh_a_stale_map(self):
+        client = self._client_with_cameras()
+        with self._patch_client( client ):
+            self.manager.refresh_camera_map()
+            datetimeproxy.increment( seconds = 10 * FrigateTimeouts.CAMERA_MAP_MAX_AGE_SECS )
+            self.assertEqual(
+                self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
+                ( 'front_main', 'front_sub' ),
+            )
+        self.assertEqual( client.get_cameras.call_count, 1 )
+
+    def test_failed_render_fetch_leaves_the_poll_to_refresh(self):
+        """The render path's one failed attempt must not count as a
+        refresh, or polls would use an empty map until it aged out."""
+        client = self._client_with_cameras()
+        client.get_cameras.side_effect = [ ConnectionError( 'down' ), self.API_CAMERAS ]
+        with self._patch_client( client ):
+            self.manager.get_camera_stream_names( camera_name = 'front_yard' )
+            camera_map = self.manager.get_camera_map()
+        self.assertEqual( list( camera_map ), [ 'front_yard' ] )
 
     def test_stream_names_before_any_refresh_fetch_once(self):
         client = self._client_with_cameras()

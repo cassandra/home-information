@@ -125,6 +125,13 @@ Each cycle of the object observer:
 There is no start-time cursor. Frigate lists an object only once saved, but
 with its original start time, so a cursor would miss objects saved late.
 
+The camera list comes from `/api/config`, which is large and mostly static,
+so polls reuse it until it is `CAMERA_MAP_MAX_AGE_SECS` (60 s) old
+(`FrigateManager.get_camera_map()`). Camera names change only with
+Frigate's config file, and a sync or sync check refreshes them at once. A
+camera's `record.enabled` can be toggled at runtime, so whether an activity
+offers a clip follows a toggle within that age.
+
 Between polls, HI remembers each camera's activity, the open objects, and
 the recently closed ones already counted. New entries in a known object's
 timeline are recognized by Frigate's own timestamps. Elsewhere HI and
@@ -177,11 +184,11 @@ Frigate-specific: see [Live Video](../frontend/live-video.md).
   neither, which is Frigate's default. All names go in the
   stream's `AVAILABLE_STREAMS` metadata; the main one is played.
 - **No API call per render.** `get_entity_video_stream()` runs for every
-  camera on every render, so it reads the camera map that
-  `FrigateManager.refresh_camera_map()` keeps from the latest sync, sync
-  check or monitor poll. With none since the client was built (e.g., right
-  after startup), the first render fetches it once; if that fails, the
-  camera name is used.
+  camera on every render, so it reads the cached camera map, kept current
+  by syncs, sync checks and the monitor's polls (see [Polling](#polling)).
+  A render never refreshes a stale map. With none since the client was
+  built (e.g., right after startup), the first render fetches it once; if
+  that fails, the camera name is used.
 - **No credentials.** The browser connects directly, without the
   configured `Authorization` header, as it does for snapshots and clips.
 - The snapshot stays: it is the player's poster, and its fallback when the
