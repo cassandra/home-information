@@ -72,10 +72,11 @@
 
         // Active (visible, in view) unless told otherwise. Timings are long
         // unless a test shortens them.
-        function createPlayer( element, timing = {} ) {
+        function createPlayer( element, timing = {}, options = {} ) {
             const player = new liveVideo.LivePlayer( element, FakeTransport, {
                 snapshotStream: snapshotStream,
                 isPageVisible: true,
+                isLiveVideoAvailable: options.isLiveVideoAvailable ?? true,
                 timing: Object.assign({
                     PROGRESS_TIMEOUT_MS: 60000,
                     RECONNECT_DELAYS_MS: [ 60000 ],
@@ -86,8 +87,8 @@
             return player;
         }
 
-        function startPlayer( element, timing = {} ) {
-            const player = createPlayer( element, timing );
+        function startPlayer( element, timing = {}, options = {} ) {
+            const player = createPlayer( element, timing, options );
             player.setInView( true );
             return player;
         }
@@ -227,6 +228,16 @@
             player.setInView( true );
             assert.strictEqual( player.state, PlayerState.SNAPSHOT );
             assert.strictEqual( FakeTransport.instances.length, 1 );
+        });
+
+        QUnit.test( 'device without live video shows snapshots and never connects', function( assert ) {
+            const element = createPlayerElement();
+            const player = startPlayer( element, {}, { isLiveVideoAvailable: false });
+            assert.strictEqual( player.state, PlayerState.SNAPSHOT );
+            assert.strictEqual( element.dataset.fallbackReason, FallbackReason.DEVICE );
+            assert.strictEqual( FakeTransport.instances.length, 0 );
+            player.setInView( false );
+            assert.strictEqual( snapshotStream.stopped.length, 1, 'polling stops out of view' );
         });
 
         QUnit.test( 'snapshot refresh failure is offline until the next good one', function( assert ) {

@@ -27,12 +27,18 @@
         OFFLINE      : 'offline',
     };
 
-    // Why a player shows snapshots instead of live video. Each value has
-    // a matching ``data-for-reason`` message in the template.
+    // Why a player shows snapshots instead of live video. The template
+    // explains CODEC and UNREACHABLE; DEVICE is the device's own
+    // configuration, so it goes unexplained.
     const FallbackReason = {
         CODEC       : 'codec',
         UNREACHABLE : 'unreachable',
+        DEVICE      : 'device',
     };
+
+    // DeviceCapability name: a device declared without it (e.g., an old
+    // tablet that can't decode many streams) shows snapshots instead.
+    const LIVE_VIDEO_CAPABILITY = 'live_video';
 
     const PlayerTiming = {
         // No video progress for this long, whether connecting or live,
@@ -254,7 +260,8 @@
       - A lost or stalled connection reconnects with backoff, showing
         RECONNECTING, or SNAPSHOT once it has been unreachable for a
         while (retries continue in the background).
-      - A stream this browser can't decode shows SNAPSHOT for good.
+      - A stream this browser can't decode, or any stream on a device
+        declared without live video, shows SNAPSHOT and never connects.
 
       Snapshots come from the template's <img>, refreshed through
       Hi.snapshotStream. Without one, those cases show OFFLINE.
@@ -268,6 +275,8 @@
             this.snapshotImage = element.querySelector( '.hi-live-player-snapshot' );
             this.snapshotStream = options.snapshotStream ?? window.Hi.snapshotStream;
             this.timing = Object.assign( {}, PlayerTiming, options.timing );
+            this.isLiveVideoAvailable = options.isLiveVideoAvailable
+                ?? window.Hi.device.isAvailable( LIVE_VIDEO_CAPABILITY );
             this.isPageVisible = options.isPageVisible ?? ! document.hidden;
             this.isInView = false;
             this.isActive = false;
@@ -317,6 +326,10 @@
         }
 
         _activate() {
+            if ( ! this.isLiveVideoAvailable ) {
+                this._showSnapshot( FallbackReason.DEVICE );
+                return;
+            }
             if ( this.isUnsupported ) {
                 this._showSnapshot( FallbackReason.CODEC );
                 return;
