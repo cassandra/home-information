@@ -66,11 +66,19 @@ click **UPDATE** on the integration's manage page.
 
 ## What counts as an event
 
-**HI** follows what Frigate considers an **alert**. Objects that Frigate
-ranks only as *detections*, or that are outside the zones you require for
-alerts, are ignored. There is nothing to set up in **HI**: choose what
-matters in Frigate's own configuration, with
-`review.alerts.labels` and `review.alerts.required_zones`.
+**HI** follows what Frigate considers an **alert**: an object with one of
+the camera's alert labels that enters one of its required zones, as
+Frigate's object tracking rates it. Objects that Frigate ranks only as
+*detections*, or that never enter the zones you require for alerts, are
+ignored. There is nothing to set up in **HI**: choose what matters in
+Frigate's own configuration, with `review.alerts.labels` and
+`review.alerts.required_zones`.
+
+Frigate's review page usually lists the same alerts, but it may
+occasionally differ. For example, an object that only touches a required
+zone as it disappears can be rated an alert without getting a review item.
+**HI** reports it, and Frigate's review page does not. See
+[HI reports an alert that Frigate's review page does not show](#hi-reports-an-alert-that-frigates-review-page-does-not-show).
 
 - All movement on a camera is one event in **HI**, whatever the number of
   objects. It ends a few seconds after movement stops, so Frigate's review
@@ -121,6 +129,19 @@ can be set to use snapshots everywhere: see
 Check that Frigate itself shows alerts, not just detections, for the camera
 on its review page. If it does not, adjust the camera's alert labels and
 required zones in Frigate.
+
+### HI reports an alert that Frigate's review page does not show
+
+**HI** counts every object Frigate rates as an alert, including one that
+reaches a required zone only briefly, e.g., a passing car whose shadow or
+bounding box clips the edge of the zone. Frigate's review page may not
+list such an object. In Frigate's Explore view, the object's details show
+it entering the zone.
+
+To stop these, change the zone in Frigate: move its edge away from where
+passing objects are seen (or mask that area), or raise the zone's
+`inertia` so an object must stay in the zone for more frames before it
+counts.
 
 ### A parked car keeps causing events
 
