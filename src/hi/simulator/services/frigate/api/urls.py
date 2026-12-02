@@ -19,16 +19,20 @@ urlpatterns = [
           views.EventsListView.as_view(),
           name = 'frigate_api_events' ),
 
-    # ``events/<id>/snapshot.jpg`` and ``events/<id>/clip.mp4`` both
-    # precede the generic ``events/<id>`` route so the trailing path
-    # segment is matched before the JSON-detail catch-all.
+    path( 'stats',
+          views.StatsView.as_view(),
+          name = 'frigate_api_stats' ),
+
+    path( 'timeline',
+          views.TimelineView.as_view(),
+          name = 'frigate_api_timeline' ),
+
+    # ``events/<id>/snapshot.jpg`` precedes the generic ``events/<id>``
+    # route so the trailing path segment is matched first.
     path( 'events/<str:event_id>/snapshot.jpg',
           views.EventSnapshotJpegView.as_view(),
           name = 'frigate_api_event_snapshot' ),
 
-    path( 'events/<str:event_id>/clip.mp4',
-          views.EventClipMp4View.as_view(),
-          name = 'frigate_api_event_clip' ),
 
     path( 'events/<str:event_id>',
           views.EventDetailView.as_view(),
@@ -37,4 +41,8 @@ urlpatterns = [
     path( '<str:camera_name>/latest.jpg',
           views.CameraLatestJpegView.as_view(),
           name = 'frigate_api_camera_snapshot' ),
+
+    path( '<str:camera_name>/start/<str:start_epoch>/end/<str:end_epoch>/clip.mp4',
+          views.RecordingClipMp4View.as_view(),
+          name = 'frigate_api_recording_clip' ),
 ]

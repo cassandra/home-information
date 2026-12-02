@@ -11,11 +11,13 @@ These cover:
     keeps the aggregate health honest so the UI banner doesn't show
     a degraded state while the monitor is reporting Healthy.
 """
+from datetime import datetime, timedelta, timezone
 import logging
 from unittest.mock import Mock, patch
 
 from django.test import TestCase
 
+from hi.apps.entity.constants import VideoStreamMetadataKeys
 from hi.apps.entity.enums import EntityType
 from hi.apps.entity.models import Entity
 from hi.apps.system.enums import ApiHealthStatusType, HealthStatusType
@@ -23,6 +25,7 @@ from hi.integrations.models import Integration
 
 from hi.apps.entity.enums import VideoStreamType
 from hi.apps.sense.transient_models import SensorResponse
+from hi.services.frigate.constants import FrigateDetailKeys, FrigateTimeouts
 from hi.services.frigate.enums import FrigateAttributeType
 from hi.services.frigate.frigate_manager import FrigateManager
 from hi.services.frigate.frigate_metadata import FrigateMetaData
@@ -146,42 +149,40 @@ class TestFrigateGatewayVideoSnapshot( TestCase ):
             self.assertIsNone( self.gateway.get_entity_video_snapshot( entity = entity ))
 
 
-class TestFrigateManagerEventClipUrl( TestCase ):
+class TestFrigateManagerRecordingClipUrl( TestCase ):
 
-    def setUp(self):
-        self.manager = FrigateManager()
-        self.mock_client = Mock( base_url = 'http://frigate.example' )
-
-    def test_event_clip_url_uses_clip_mp4_path(self):
+    def _get_url( self, client ):
+        start_datetime = datetime.fromtimestamp( 1796156781, tz = timezone.utc )
+        manager = FrigateManager()
         with patch.object(
-            type( self.manager ), 'frigate_client',
-            new_callable = lambda: property( lambda _ : self.mock_client ),
+            type( manager ), 'frigate_client',
+            new_callable = lambda: property( lambda _ : client ),
         ):
-            url = self.manager.get_event_clip_url( event_id = '42' )
-        self.assertIsNotNone( url )
-        self.assertTrue(
-            url.startswith( 'http://frigate.example/api/events/42/clip.mp4' )
-        )
-        self.assertIn( '_t=', url )
+            return manager.get_recording_clip_url(
+                camera_name = 'drive',
+                start_datetime = start_datetime,
+                end_datetime = start_datetime + timedelta( seconds = 20.5 ),
+            )
 
-    def test_event_clip_url_returns_none_when_client_unavailable(self):
-        with patch.object(
-            type( self.manager ), 'frigate_client',
-            new_callable = lambda: property( lambda _ : None ),
-        ):
-            self.assertIsNone( self.manager.get_event_clip_url( event_id = '42' ))
+    def test_url_names_camera_and_time_range(self):
+        url = self._get_url( Mock( base_url = 'http://frigate.example' ))
+        self.assertTrue( url.startswith(
+            'http://frigate.example/api/drive/start/1796156781.0/end/1796156801.5/clip.mp4'
+        ))
+
+    def test_returns_none_when_client_unavailable(self):
+        self.assertIsNone( self._get_url( None ))
 
 
 class TestFrigateGatewayEventSnapshotUrl( TestCase ):
     """``FrigateGateway.get_sensor_response_event_snapshot_url``
-    builds the snapshot URL fresh from the response's correlation_id
-    each call so the URL always reflects current manager state."""
+    builds the snapshot URL fresh from the Frigate event id in the
+    response's details each call so the URL always reflects current manager state."""
 
     def setUp(self):
         self.gateway = FrigateConnector()
 
-    def _make_response( self, has_snapshot = True, correlation_id = 'evt-1' ):
-        from datetime import datetime
+    def _make_response( self, has_snapshot = True, event_id = 'evt-1' ):
         return SensorResponse(
             integration_key = IntegrationKey(
                 integration_id = FrigateMetaData.integration_id,
@@ -189,22 +190,21 @@ class TestFrigateGatewayEventSnapshotUrl( TestCase ):
             ),
             value = 'object_person',
             timestamp = datetime.now(),
-            correlation_id = correlation_id,
+            correlation_id = 'activity-1',
+            detail_attrs = { FrigateDetailKeys.EVENT_ID: event_id } if event_id else None,
             has_event_video_snapshot = has_snapshot,
         )
 
-    def test_returns_url_for_snapshot_bearing_response(self):
+    def test_url_is_that_of_the_frigate_event_in_the_details(self):
         response = self._make_response()
         with patch.object(
-            FrigateManager, 'get_event_snapshot_url',
-            return_value = 'http://frigate.example/api/events/evt-1/snapshot.jpg?_t=1',
+            FrigateManager, 'frigate_client',
+            new_callable = lambda: property( lambda _ : Mock( base_url = 'http://frigate.example' )),
         ):
             url = self.gateway.get_sensor_response_event_snapshot_url(
                 sensor_response = response,
             )
-        self.assertEqual(
-            url, 'http://frigate.example/api/events/evt-1/snapshot.jpg?_t=1',
-        )
+        self.assertTrue( url.startswith( 'http://frigate.example/api/events/evt-1/snapshot.jpg' ))
 
     def test_returns_none_when_response_has_no_snapshot(self):
         response = self._make_response( has_snapshot = False )
@@ -214,8 +214,8 @@ class TestFrigateGatewayEventSnapshotUrl( TestCase ):
             )
         )
 
-    def test_returns_none_when_response_has_no_correlation_id(self):
-        response = self._make_response( correlation_id = None )
+    def test_returns_none_when_response_names_no_frigate_event(self):
+        response = self._make_response( event_id = None )
         self.assertIsNone(
             self.gateway.get_sensor_response_event_snapshot_url(
                 sensor_response = response,
@@ -224,65 +224,71 @@ class TestFrigateGatewayEventSnapshotUrl( TestCase ):
 
 
 class TestFrigateGatewayVideoStream( TestCase ):
-    """``FrigateGateway.get_sensor_response_video_stream`` returns
-    the event clip MP4 URL for SensorResponses carrying a clip; None
-    otherwise (no clip flag, no event id, or no client)."""
 
-    def setUp(self):
-        self.gateway = FrigateConnector()
+    START = datetime( 2026, 5, 20, 12, 0, 0, tzinfo = timezone.utc )
+    DURATION_SECS = 10
+    CLIP_END = START + timedelta( seconds = DURATION_SECS + FrigateTimeouts.CLIP_PADDING_SECS )
+    READY = CLIP_END + timedelta( seconds = FrigateTimeouts.CLIP_READY_DELAY_SECS )
 
-    def _make_response(
-            self, has_clip = True, correlation_id = 'evt-1',
-    ) -> SensorResponse:
-        from datetime import datetime
-        return SensorResponse(
+    def _get_stream( self,
+                     has_clip      = True,
+                     detail_attrs  = None,
+                     now           = READY,
+                     url           = 'http://frigate.example/clip.mp4' ):
+        if detail_attrs is None:
+            detail_attrs = {
+                FrigateDetailKeys.START_TIME: self.START.isoformat(),
+                FrigateDetailKeys.DURATION_SECS: str( self.DURATION_SECS ),
+            }
+        response = SensorResponse(
             integration_key = IntegrationKey(
                 integration_id = FrigateMetaData.integration_id,
                 integration_name = 'camera.object.front_yard',
             ),
-            value = 'object_person',
-            timestamp = datetime.now(),
-            correlation_id = correlation_id,
+            value = 'object_none',
+            timestamp = self.CLIP_END,
             has_event_video_clip = has_clip,
+            detail_attrs = detail_attrs,
         )
-
-    def test_returns_mp4_stream_for_clip_bearing_response(self):
-        response = self._make_response()
-        with patch.object(
-            FrigateManager, 'get_event_clip_url',
-            return_value = 'http://frigate.example/api/events/evt-1/clip.mp4?_t=1',
-        ):
-            stream = self.gateway.get_sensor_response_video_stream(
+        with ( patch.object( FrigateManager, 'get_recording_clip_url', return_value = url )
+               as self.mock_get_url,
+               patch( 'hi.services.frigate.frigate_connector.datetimeproxy.now',
+                      return_value = now ) ):
+            return FrigateConnector().get_sensor_response_video_stream(
                 sensor_response = response,
             )
-        self.assertIsNotNone( stream )
+
+    def test_clip_covers_the_activity_with_padding(self):
+        stream = self._get_stream()
         self.assertEqual( stream.stream_type, VideoStreamType.MP4 )
-        self.assertEqual(
-            stream.source_url,
-            'http://frigate.example/api/events/evt-1/clip.mp4?_t=1',
-        )
-        self.assertEqual( stream.metadata, { 'event_id': 'evt-1' } )
-
-    def test_returns_none_when_response_has_no_clip(self):
-        response = self._make_response( has_clip = False )
-        self.assertIsNone(
-            self.gateway.get_sensor_response_video_stream( sensor_response = response )
+        self.assertEqual( stream.source_url, 'http://frigate.example/clip.mp4' )
+        self.assertEqual( stream.metadata[ VideoStreamMetadataKeys.DURATION_SECS ], 20 )
+        self.mock_get_url.assert_called_once_with(
+            camera_name = 'front_yard',
+            start_datetime = self.START - timedelta( seconds = FrigateTimeouts.CLIP_PADDING_SECS ),
+            end_datetime = self.CLIP_END,
         )
 
-    def test_returns_none_when_response_has_no_correlation_id(self):
-        response = self._make_response( correlation_id = None )
-        self.assertIsNone(
-            self.gateway.get_sensor_response_video_stream( sensor_response = response )
-        )
+    def test_none_until_frigate_has_had_time_to_write_it(self):
+        self.assertIsNone( self._get_stream( now = self.READY - timedelta( seconds = 1 )))
 
-    def test_returns_none_when_manager_has_no_client(self):
-        response = self._make_response()
-        with patch.object(
-            FrigateManager, 'get_event_clip_url', return_value = None,
-        ):
-            self.assertIsNone(
-                self.gateway.get_sensor_response_video_stream( sensor_response = response )
-            )
+    def test_none_when_response_has_no_clip(self):
+        self.assertIsNone( self._get_stream( has_clip = False ))
+
+    def test_none_when_details_lack_a_time_range(self):
+        start = { FrigateDetailKeys.START_TIME: self.START.isoformat() }
+        for detail_attrs in [
+                {},
+                start,
+                { **start, FrigateDetailKeys.DURATION_SECS: 'bad' },
+                { FrigateDetailKeys.DURATION_SECS: '10' },
+        ]:
+            with self.subTest( detail_attrs = detail_attrs ):
+                self.assertIsNone( self._get_stream( detail_attrs = detail_attrs ))
+            continue
+
+    def test_none_when_manager_has_no_client(self):
+        self.assertIsNone( self._get_stream( url = None ))
 
 
 class TestFrigateManagerHealthRecording( TestCase ):
@@ -414,3 +420,56 @@ class TestFrigateManagerShouldAddAlarmEvents( TestCase ):
             FrigateAttributeType.ADD_ALARM_EVENTS: self._make_attribute( 'False' ),
         }
         self.assertFalse( self.manager.should_add_alarm_events )
+
+
+class TestFrigateManagerValidateAccess( TestCase ):
+
+    def _validate( self, version = '0.18.2', **client_kwargs ):
+        client = Mock()
+        client.get_version.return_value = version
+        client.configure_mock( **client_kwargs )
+        with patch(
+            'hi.services.frigate.frigate_manager.FrigateClientFactory.create_client',
+            return_value = client,
+        ):
+            return FrigateManager().validate_access(
+                integration_attributes = [],
+                timeout_secs = 5.0,
+            )
+
+    def test_supported_version_succeeds(self):
+        self.assertTrue( self._validate().is_success )
+
+    def test_both_requests_together_stay_within_the_timeout(self):
+        with patch(
+            'hi.services.frigate.frigate_manager.FrigateClientFactory.create_client',
+            return_value = Mock( **{ 'get_version.return_value': '0.18.2' }),
+        ) as create_client:
+            FrigateManager().validate_access( integration_attributes = [], timeout_secs = 5.0 )
+        self.assertEqual( create_client.call_args.kwargs[ 'timeout_secs' ], 2.5 )
+
+    def test_unsupported_version_fails_naming_both_versions(self):
+        result = self._validate( version = '0.14.1-f4f3cfa' )
+        self.assertFalse( result.is_success )
+        self.assertIn( '0.14.1', result.message )
+        self.assertIn( '0.15', result.message )
+
+    def test_unrecognized_version_succeeds(self):
+        self.assertTrue( self._validate( version = 'dev' ).is_success )
+
+    def test_version_fetch_failure_fails(self):
+        result = self._validate( **{ 'get_version.side_effect': ValueError( 'no version' ) } )
+        self.assertFalse( result.is_success )
+
+
+class TestFrigateManagerEventRequests( TestCase ):
+
+    def test_event_filters_reach_the_client(self):
+        client = Mock( **{ 'get_events.return_value': [] } )
+        manager = FrigateManager()
+        with patch.object(
+            type( manager ), 'frigate_client',
+            new_callable = lambda: property( lambda _ : client ),
+        ):
+            manager.get_events( after = 12.5, in_progress = False )
+        client.get_events.assert_called_once_with( after = 12.5, in_progress = False )

@@ -1,3 +1,4 @@
+from datetime import datetime
 import logging
 import time
 from typing import Dict, List, Optional
@@ -26,6 +27,7 @@ from .enums import FrigateAttributeType
 from .frigate_client import FrigateClient
 from .frigate_client_factory import FrigateClientFactory
 from .frigate_metadata import FrigateMetaData
+from .frigate_models import FrigateVersion
 
 logger = logging.getLogger(__name__)
 
@@ -37,11 +39,6 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
     IntegrationAttribute records), brokers configuration validation and
     connection probes, and dispatches settings-changed notifications to
     registered listeners. Mirrors ``ZoneMinderManager`` in role.
-
-    Scaffolding stub: ``_reload_implementation`` is a no-op,
-    ``validate_access`` returns a "not yet implemented" failure, and
-    ``validate_configuration`` does the minimum schema check (BASE_URL
-    must be present). Filled out incrementally during feature work.
     """
 
     FRIGATE_ENTITY_NAME = 'Frigate'
@@ -178,7 +175,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
     def _to_integration_key( cls, prefix : str, camera_name : str ) -> IntegrationKey:
         """Build a per-camera ``IntegrationKey`` with a stable scheme:
         ``<prefix>.<camera_name>`` for the integration_name slot. The
-        prefixes (``camera`` / ``camera.motion`` / ``camera.object``)
+        prefixes (``camera`` / ``camera.object``)
         live as constants on this manager."""
         return IntegrationKey(
             integration_id = FrigateMetaData.integration_id,
@@ -204,24 +201,23 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         )()
 
     def get_events( self,
-                    after  : Optional[ float ] = None,
-                    limit  : Optional[ int ]   = None ) -> List[ Dict ]:
-        """Events from ``/api/events``. ``after`` is the polling
-        cursor in epoch seconds; ``limit`` caps the returned count
-        when set."""
+                    after        : Optional[ float ] = None,
+                    in_progress  : Optional[ bool ]  = None ) -> List[ Dict ]:
+        """Events from ``/api/events``. See ``FrigateClient.get_events``
+        for the filters."""
         client = self.frigate_client
         if client is None:
             raise RuntimeError( 'Frigate client not available.' )
         with self.api_call_context( 'frigate_events' ):
-            return client.get_events( after = after, limit = limit )
+            return client.get_events( after = after, in_progress = in_progress )
 
     async def get_events_async( self,
-                                after  : Optional[ float ] = None,
-                                limit  : Optional[ int ]   = None ) -> List[ Dict ]:
+                                after        : Optional[ float ] = None,
+                                in_progress  : Optional[ bool ]  = None ) -> List[ Dict ]:
         return await sync_to_async(
             self.get_events,
             thread_sensitive = True,
-        )( after = after, limit = limit )
+        )( after = after, in_progress = in_progress )
 
     def get_event( self, event_id : str ) -> Dict:
         """Single event detail by id. Raises ``Http404`` when the
@@ -237,6 +233,33 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             self.get_event,
             thread_sensitive = True,
         )( event_id = event_id )
+
+    def get_timeline( self, event_id : str ) -> List[ Dict ]:
+        """Timeline entries for one tracked object, oldest first."""
+        client = self.frigate_client
+        if client is None:
+            raise RuntimeError( 'Frigate client not available.' )
+        with self.api_call_context( 'frigate_timeline' ):
+            return client.get_timeline( event_id = event_id )
+
+    async def get_timeline_async( self, event_id : str ) -> List[ Dict ]:
+        return await sync_to_async(
+            self.get_timeline,
+            thread_sensitive = True,
+        )( event_id = event_id )
+
+    def get_version( self ) -> str:
+        client = self.frigate_client
+        if client is None:
+            raise RuntimeError( 'Frigate client not available.' )
+        with self.api_call_context( 'frigate_version' ):
+            return client.get_version()
+
+    async def get_version_async( self ) -> str:
+        return await sync_to_async(
+            self.get_version,
+            thread_sensitive = True,
+        )()
 
     # ---- Media URL helpers ------------------------------------------
 
@@ -262,14 +285,19 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         )
         return f'{client.base_url}{path}?_t={int(time.time())}'
 
-    def get_event_clip_url( self, event_id : str ) -> Optional[ str ]:
-        """Event-clip MP4 URL. Returns ``None`` when the client
-        isn't available."""
+    def get_recording_clip_url( self,
+                                camera_name     : str,
+                                start_datetime  : datetime,
+                                end_datetime    : datetime ) -> Optional[ str ]:
+        """MP4 URL of a camera's footage for a time range. Returns
+        ``None`` when the client isn't available."""
         client = self.frigate_client
         if client is None:
             return None
-        path = FrigateApi.EVENT_CLIP_PATH_TEMPLATE.format(
-            event_id = event_id,
+        path = FrigateApi.RECORDING_CLIP_PATH_TEMPLATE.format(
+            camera_name = camera_name,
+            start_epoch = f'{start_datetime.timestamp():.1f}',
+            end_epoch = f'{end_datetime.timestamp():.1f}',
         )
         return f'{client.base_url}{path}?_t={int(time.time())}'
 
@@ -327,13 +355,15 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         """Live access validation against the configured base URL.
 
         Builds a temporary ``FrigateClient`` from the proposed
-        attributes and calls ``ping()``. Bounded by ``timeout_secs``
+        attributes, probes it, and checks Frigate's version. Bounded by ``timeout_secs``
         so the Configure form can fail interactively rather than
         wait on a stalled host."""
+        # Two requests are made, which together must stay within the bound.
+        request_timeout_secs = timeout_secs / 2 if timeout_secs else timeout_secs
         try:
             client = FrigateClientFactory.create_client(
                 integration_attributes = integration_attributes,
-                timeout_secs = timeout_secs,
+                timeout_secs = request_timeout_secs,
             )
         except ValueError as e:
             return ConnectionTestResult.failure( str( e ) )
@@ -343,10 +373,15 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
 
         try:
             client.ping()
+            version_str = client.get_version()
         except ValueError as e:
             return ConnectionTestResult.failure( str( e ) )
         except Exception as e:
             return ConnectionTestResult.failure( f'Connection error: {e}' )
+
+        unsupported_message = FrigateVersion.get_unsupported_message( version_str )
+        if unsupported_message:
+            return ConnectionTestResult.failure( unsupported_message )
         return ConnectionTestResult.success()
 
     @property

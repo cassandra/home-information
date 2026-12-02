@@ -1,4 +1,5 @@
 from hi.apps.attribute.enums import AttributeValueType
+from hi.apps.common.enums import LabeledEnum
 
 from hi.integrations.enums import IntegrationAttributeType
 
@@ -44,3 +45,24 @@ class FrigateAttributeType( IntegrationAttributeType ):
         True,
         str( FrigateTimeouts.POLLING_INTERVAL_SECS ),
     )
+
+
+class FrigateSeverity( LabeledEnum ):
+    """Frigate's verdict on a tracked object, after it has applied labels,
+    required zones and enabled flags. An object with no verdict has none."""
+
+    ALERT      = ( 'Alert', '' )
+    DETECTION  = ( 'Detection', '' )
+
+
+class FrigateObjectMotion( LabeledEnum ):
+
+    MOVING      = ( 'Moving', '' )
+    STATIONARY  = ( 'Stationary', '' )
+
+
+class FrigateActivityChangeType( LabeledEnum ):
+
+    STARTED    = ( 'Started', '' )
+    ESCALATED  = ( 'Escalated', 'A higher-priority object type joined' )
+    ENDED      = ( 'Ended', '' )

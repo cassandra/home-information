@@ -1,12 +1,12 @@
 """Per-camera event history for the Frigate simulator.
 
 Per-camera ring buffer of events. Events are synthesized from the
-operator's ObjectPresence sim-state changes — no DB row, no CRUD UI.
+operator's sim-state changes - no DB row, no CRUD UI.
 """
 import re
 from collections import deque
 from datetime import datetime
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 
@@ -35,10 +35,10 @@ def camera_name_from_event_id( event_id : str ) -> Optional[ str ]:
 class FrigateSimEventHistory:
     """Per-camera ring buffer of events.
 
-    The state machine is driven by ``set_current_object(label)``:
-    transitioning to a different non-none label closes the current
-    event and opens a new one; transitioning to ``none`` closes
-    the current event; transitioning to the same label is a no-op.
+    Each object slot drives its own event through ``set_current_object``:
+    transitioning to a different non-none label closes the slot's current
+    event and opens a new one; transitioning to ``none`` closes it;
+    transitioning to the same label is a no-op.
     """
 
     DEFAULT_MAX_EVENTS = 500
@@ -52,38 +52,28 @@ class FrigateSimEventHistory:
         self._event_id_allocator = event_id_allocator
         self._none_label = none_label
         self._events : deque = deque( maxlen = max_events )
+        self._open_event_by_slot : Dict[ int, FrigateSimEvent ] = {}
         return
 
     def __len__(self) -> int:
         return len( self._events )
 
-    def set_current_object( self, object_label : str ) -> Optional[ FrigateSimEvent ]:
-        """Drive the camera's event lifecycle from the current
-        ObjectPresence value.
-
-        Returns the event that was touched (the newly-opened event
-        on START or label switch, the just-closed event on transition
-        to none, or None if no transition was needed)."""
-        latest = self._events[-1] if self._events else None
-        currently_open = latest if ( latest is not None and latest.is_open ) else None
-
+    def set_current_object( self,
+                            slot          : int,
+                            object_label  : str,
+                            motion        : str,
+                            severity      : str ) -> None:
+        """Drive a slot's event lifecycle. ``motion`` and ``severity``
+        apply to an event opened here; they do not alter one already open."""
+        open_event = self._open_event_by_slot.get( slot )
+        if ( open_event is not None ) and ( open_event.label == object_label ):
+            return
+        if open_event is not None:
+            open_event.close()
+            del self._open_event_by_slot[ slot ]
         if object_label == self._none_label:
-            if currently_open is None:
-                return None
-            currently_open.close()
-            return currently_open
+            return
 
-        if currently_open is None:
-            return self._open_event( object_label = object_label )
-
-        if currently_open.label == object_label:
-            return None
-
-        # Label change while an event is open — close current, open new.
-        currently_open.close()
-        return self._open_event( object_label = object_label )
-
-    def _open_event( self, object_label : str ) -> FrigateSimEvent:
         event = FrigateSimEvent(
             event_id = make_event_id(
                 self._frigate_sim_camera.camera_name,
@@ -92,20 +82,29 @@ class FrigateSimEventHistory:
             camera_name = self._frigate_sim_camera.camera_name,
             label = object_label,
             start_datetime = datetimeproxy.now(),
+            severity = severity,
         )
+        event.set_motion( motion )
         self._events.append( event )
-        return event
+        self._open_event_by_slot[ slot ] = event
+        return
+
+    def set_motion( self, slot : int, motion : str ) -> None:
+        open_event = self._open_event_by_slot.get( slot )
+        if open_event is not None:
+            open_event.set_motion( motion )
+        return
+
+    def raise_severity( self, severity : str ) -> None:
+        for open_event in self._open_event_by_slot.values():
+            open_event.raise_severity( severity )
+            continue
+        return
 
     def get_events_after( self, start_datetime : datetime ) -> List[ FrigateSimEvent ]:
         """All events whose start time is STRICTLY after ``start_datetime``.
 
-        Mirrors Frigate's own ``/api/events?after=T`` semantics
-        (``Event.start_time > T``). The HI monitor depends on this
-        strict-``>`` behavior — it advances the cursor past each
-        observed event's ``start_time`` and tracks open events by id,
-        so an inclusive filter here would let stale events leak back
-        into cursor scans and mask bugs that real Frigate would
-        surface."""
+        Mirrors Frigate's own ``/api/events?after=T`` semantics."""
         return [ e for e in self._events if e.start_datetime > start_datetime ]
 
     def all_events( self ) -> List[ FrigateSimEvent ]:

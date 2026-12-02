@@ -8,6 +8,7 @@ simulator without any client-side branching.
 import logging
 import os
 from datetime import datetime, timezone
+from typing import List
 
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.views.generic import View
@@ -26,6 +27,8 @@ _EVENT_PLAYBACK_MP4_PATH = os.path.join(
     os.path.dirname( os.path.dirname( __file__ )),
     'static_assets', 'event_playback.mp4',
 )
+
+SIMULATED_FRIGATE_VERSION = '0.18.2-simulator'
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +62,30 @@ def _find_sim_camera_for_event( event_id : str ):
     return _find_sim_camera( camera_name = camera_name )
 
 
+def _event_clip_response( sim_camera ) -> FileResponse:
+    """The camera's selected event clip, or the placeholder clip."""
+    mp4_path = None
+    if sim_camera is not None:
+        mp4_path = VideoClipManager().clip_mp4_path( sim_camera.event_clip )
+    if mp4_path is None:
+        mp4_path = _EVENT_PLAYBACK_MP4_PATH
+    response = FileResponse( open( mp4_path, 'rb' ), content_type = 'video/mp4' )
+    _apply_no_cache_headers( response )
+    return response
+
+
+def _event_frame_response( sim_camera, placeholder_lines : List[ str ] ) -> HttpResponse:
+    """A frame of the camera's selected event clip, or a placeholder."""
+    frame_bytes = None
+    if sim_camera is not None:
+        frame_bytes = VideoClipManager().event_frame_bytes( sim_camera.event_clip )
+    if frame_bytes is None:
+        frame_bytes = render_jpeg_frame( text_lines = placeholder_lines )
+    response = HttpResponse( frame_bytes, content_type = 'image/jpeg' )
+    _apply_no_cache_headers( response )
+    return response
+
+
 class ConfigView( View ):
     """``GET /api/config`` — Frigate's effective configuration.
 
@@ -84,42 +111,63 @@ class ConfigView( View ):
             return JsonResponse( { 'cameras': {} } )
 
 
-class EventsListView( View ):
-    """``GET /api/events`` — Frigate's events listing.
+class StatsView( View ):
+    """``GET /api/stats`` - only the Frigate version."""
 
-    v1 supports the ``after`` query parameter (epoch seconds), which
-    is what the HI polling cursor will use. Other Frigate filters
-    (``before`` / ``cameras`` / ``labels`` / ``zones``) are accepted
-    and silently ignored — they're not on the HI integration's read
-    path yet. Response is a top-level JSON array, most-recent
-    start_time first (Frigate's convention)."""
+    def get(self, request, *args, **kwargs):
+        return JsonResponse( { 'service': { 'version': SIMULATED_FRIGATE_VERSION } } )
+
+
+class EventsListView( View ):
+    """``GET /api/events`` - Frigate's events listing, most-recent
+    start_time first.
+
+    Supports the parameters HI uses: ``after`` (epoch seconds),
+    ``in_progress`` and ``limit``. Others are accepted and ignored."""
+
+    DEFAULT_LIMIT = 100  # Frigate's
 
     def get(self, request, *args, **kwargs):
         try:
-            after_param = request.GET.get( 'after' )
+            after_epoch = float( request.GET[ 'after' ] ) if 'after' in request.GET else None
+            in_progress = (
+                bool( int( request.GET[ 'in_progress' ] ))
+                if 'in_progress' in request.GET else None
+            )
+            limit = int( request.GET.get( 'limit', self.DEFAULT_LIMIT ))
+        except ValueError as e:
+            return JsonResponse( { 'error': f'Invalid parameter: {e}' }, status = 400 )
+
+        try:
             event_manager = FrigateSimEventManager()
-            if after_param is not None:
-                try:
-                    after_epoch = float( after_param )
-                except ValueError:
-                    return JsonResponse(
-                        { 'error': f'Invalid after parameter: {after_param!r}' },
-                        status = 400,
-                    )
+            if after_epoch is not None:
                 cutoff = datetime.fromtimestamp( after_epoch, tz = timezone.utc )
                 events = event_manager.get_events_after( start_datetime = cutoff )
             else:
                 events = event_manager.all_events()
+            if in_progress is not None:
+                events = [ e for e in events if e.is_open == in_progress ]
 
-            # Frigate orders events newest-first by start_time.
             events.sort( key = lambda e : e.start_datetime, reverse = True )
             return JsonResponse(
-                [ e.to_api_dict() for e in events ],
+                [ e.to_api_dict() for e in events[ : limit ] ],
                 safe = False,
             )
         except Exception:
             logger.exception( 'Problem processing Frigate /api/events request.' )
             return JsonResponse( [], safe = False )
+
+
+class TimelineView( View ):
+    """``GET /api/timeline?source_id=<event id>`` - one object's timeline,
+    oldest first. Empty for an unknown id, as in Frigate."""
+
+    def get(self, request, *args, **kwargs):
+        event = FrigateSimEventManager().find_event_by_id(
+            event_id = request.GET.get( 'source_id', '' ),
+        )
+        timeline = event.to_timeline_api_list() if event else []
+        return JsonResponse( timeline, safe = False )
 
 
 class EventDetailView( View ):
@@ -167,30 +215,17 @@ class CameraLatestJpegView( View ):
         return response
 
 
-class EventClipMp4View( View ):
-    """``GET /api/events/<id>/clip.mp4`` — event clip playback.
+class RecordingClipMp4View( View ):
+    """``GET /api/<camera>/start/<s>/end/<e>/clip.mp4`` - recording clip for
+    a time range. Serves the camera's event clip whatever the range."""
 
-    Serves the pre-rendered ``clip.mp4`` of the event camera's selected
-    ``event_clip`` (built offline by the import tool — no runtime transcoding).
-    Falls back to the fixed-content placeholder MP4 when the clip has no mp4,
-    the selection is ``synthetic``, or the event is unknown.
-
-    Unknown event ids are NOT 404'd: HI history/alarms persist and can
-    reference events the (ephemeral, in-memory) simulator no longer has after
-    a restart, and a 404 here renders as an unplayable ``<video>`` ("No video
-    with supported format")."""
-
-    def get(self, request, event_id : str, *args, **kwargs):
-        mp4_path = None
-        sim_camera = _find_sim_camera_for_event( event_id )
-        if sim_camera is not None:
-            mp4_path = VideoClipManager().clip_mp4_path( sim_camera.event_clip )
-        if mp4_path is None:
-            mp4_path = _EVENT_PLAYBACK_MP4_PATH
-
-        response = FileResponse( open( mp4_path, 'rb' ), content_type = 'video/mp4' )
-        _apply_no_cache_headers( response )
-        return response
+    def get( self,
+             request,
+             camera_name  : str,
+             start_epoch  : str,
+             end_epoch    : str,
+             *args, **kwargs ):
+        return _event_clip_response( _find_sim_camera( camera_name = camera_name ) )
 
 
 class EventSnapshotJpegView( View ):
@@ -209,16 +244,10 @@ class EventSnapshotJpegView( View ):
     placeholder."""
 
     def get(self, request, event_id : str, *args, **kwargs):
-        frame_bytes = None
-        sim_camera = _find_sim_camera_for_event( event_id )
-        if sim_camera is not None:
-            frame_bytes = VideoClipManager().event_frame_bytes( sim_camera.event_clip )
-        if frame_bytes is None:
-            frame_bytes = render_jpeg_frame( text_lines = [
+        return _event_frame_response(
+            sim_camera = _find_sim_camera_for_event( event_id ),
+            placeholder_lines = [
                 'Event Snapshot (simulator)',
                 f'event id: {event_id}',
-            ] )
-
-        response = HttpResponse( frame_bytes, content_type = 'image/jpeg' )
-        _apply_no_cache_headers( response )
-        return response
+            ],
+        )

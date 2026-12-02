@@ -96,18 +96,6 @@ Encapsulate business logic in model methods:
 
 ```python
 class Alert(models.Model):
-    def get_first_visual_content(self):
-        """Get first image or visual content for display"""
-        for alarm in self.alarm_list:
-            for source_detail in alarm.source_details_list:
-                if source_detail.image_url:
-                    return {
-                        'type': 'image',
-                        'url': source_detail.image_url,
-                        'description': source_detail.description
-                    }
-        return None
-    
     def get_priority_level(self):
         """Calculate priority based on alarm levels"""
         if not self.alarm_list:

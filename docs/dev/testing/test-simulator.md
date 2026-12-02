@@ -44,6 +44,8 @@ Per-integration simulator code lives at
   endpoints.
 - `src/hi/simulator/services/zoneminder/` — ZM monitor and event
   endpoints, plus an MJPEG-shaped stream endpoint.
+- `src/hi/simulator/services/frigate/` - Frigate events, timeline and media
+  endpoints.
 - `src/hi/simulator/services/homebox/` — HomeBox `/api/v1/...`
   inventory endpoints.
 
@@ -62,6 +64,7 @@ forms, paste the corresponding URL:
 |--------------|--------------------|-----------------------------------------------------------|
 | Home Assistant | Server URL       | `http://127.0.0.1:7411/services/hass`                     |
 | HomeBox      | API URL            | `http://127.0.0.1:7411/services/homebox/api`              |
+| Frigate      | Base URL           | `http://127.0.0.1:7411/services/frigate`                  |
 | ZoneMinder   | API URL            | `http://127.0.0.1:7411/services/zoneminder/api`           |
 | ZoneMinder   | Portal URL         | `http://127.0.0.1:7411/services/zoneminder/`              |
 
@@ -73,6 +76,18 @@ For the Home Assistant integration, set the **Allowed Item Types**
 to a narrow list that matches what your active SimProfile produces;
 otherwise the import will pull only the items your profile actually
 has.
+
+## Frigate camera controls
+
+| Control | Meaning |
+|---|---|
+| Detected Object, Second Object | Type of object present in each slot; `No Object` removes it |
+| Object Motion, Second Object Motion | Moving or Stationary |
+| Severity | Alert, Detection or None. Raising it applies to objects present; lowering it only to later ones |
+
+Only moving objects with Alert severity show up in HI. Motion stays as set:
+an object added while it is Stationary appears already parked, as after a
+Frigate restart.
 
 ## Profile seeding (`seed_sim_profiles`)
 

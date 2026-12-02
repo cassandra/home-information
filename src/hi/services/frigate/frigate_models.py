@@ -1,17 +1,30 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+import logging
+import re
+from typing import Any, ClassVar, Dict, List, Optional
+
+from .constants import FrigateApi
+from .enums import FrigateObjectMotion, FrigateSeverity
+from .frigate_converter import FrigateConverter
+
+logger = logging.getLogger(__name__)
+
+
+def epoch_to_datetime( epoch_secs : float ) -> datetime:
+    """Frigate's epoch-seconds timestamps as TZ-aware (UTC) datetimes."""
+    return datetime.fromtimestamp( float( epoch_secs ), tz = timezone.utc )
 
 
 @dataclass
 class FrigateEvent:
-    """HI-side wrapper for a single Frigate ``/api/events`` record.
+    """HI-side wrapper for a single Frigate ``/api/events`` record, which
+    describes one tracked object from first detection until it is gone."""
 
-    Frigate's event lifecycle (``new`` / ``update`` / ``end``) maps
-    onto HI's MOVEMENT correlation pattern the same way ZoneMinder
-    events do — see ``ZmEvent`` for the reference shape. Fields are
-    populated by ``from_api_dict``.
-    """
+    SEVERITY_BY_WIRE_VALUE : ClassVar[ Dict[ str, FrigateSeverity ] ] = {
+        FrigateApi.SEVERITY_ALERT: FrigateSeverity.ALERT,
+        FrigateApi.SEVERITY_DETECTION: FrigateSeverity.DETECTION,
+    }
 
     event_id        : str
     camera_name     : str
@@ -21,15 +34,12 @@ class FrigateEvent:
     score           : Optional[ float ]    = None
     sub_label       : Optional[ str ]      = None
     zones           : Optional[ List[ str ] ] = None
-    snapshot_url    : Optional[ str ]      = None
-    clip_url        : Optional[ str ]      = None
-    # Frigate emits ``has_clip``/``has_snapshot`` booleans per event
-    # so the UI can avoid offering playback for events whose clip
-    # never made it to disk. Default ``True`` matches Frigate's own
-    # default behavior (events come with clips unless explicitly
-    # disabled).
-    has_clip        : bool                 = True
     has_snapshot    : bool                 = True
+    severity        : Optional[ FrigateSeverity ] = None
+
+    @property
+    def is_alert(self) -> bool:
+        return bool( self.severity == FrigateSeverity.ALERT )
 
     @property
     def is_open(self) -> bool:
@@ -41,56 +51,206 @@ class FrigateEvent:
 
     @classmethod
     def from_api_dict( cls, api_dict : Dict[ str, Any ] ) -> 'FrigateEvent':
-        """Parse one entry of the ``/api/events`` JSON array.
-
-        Frigate emits start_time / end_time as epoch-seconds floats;
-        we hold them as TZ-aware ``datetime`` (UTC) for parity with
-        the rest of HI's datetime handling. Missing required fields
-        raise ``ValueError``; missing optional fields default to
-        ``None``."""
+        """Parse one entry of the ``/api/events`` JSON array. Raises
+        ``ValueError`` if a required field is missing or malformed; a
+        malformed optional field is ignored."""
         try:
             event_id = str( api_dict[ 'id' ] )
-            camera_name = api_dict[ 'camera' ]
-            object_class = api_dict[ 'label' ]
-            start_epoch = api_dict[ 'start_time' ]
-        except KeyError as e:
-            raise ValueError(
-                f'Frigate event payload missing required field: {e}'
-            ) from e
+            camera_name = str( api_dict[ 'camera' ] )
+            object_class = str( api_dict[ 'label' ] )
+            start_datetime = epoch_to_datetime( api_dict[ 'start_time' ] )
+            end_epoch = api_dict.get( 'end_time' )
+            end_datetime = epoch_to_datetime( end_epoch ) if end_epoch is not None else None
+        except ( KeyError, TypeError, ValueError, AttributeError ) as e:
+            raise ValueError( f'Frigate event payload is malformed: {e!r}' ) from e
 
-        start_datetime = cls._epoch_to_datetime( start_epoch )
-        end_epoch = api_dict.get( 'end_time' )
-        end_datetime = (
-            cls._epoch_to_datetime( end_epoch ) if end_epoch is not None else None
-        )
+        data = api_dict.get( FrigateApi.DATA_FIELD )
+        if not isinstance( data, dict ):
+            data = {}
+        severity_value = data.get( FrigateApi.MAX_SEVERITY_FIELD )
+        zones = api_dict.get( 'zones' )
+        sub_label = api_dict.get( 'sub_label' )
         return cls(
             event_id = event_id,
             camera_name = camera_name,
             object_class = object_class,
             start_datetime = start_datetime,
             end_datetime = end_datetime,
-            score = api_dict.get( 'top_score' ),
-            sub_label = api_dict.get( 'sub_label' ),
-            zones = api_dict.get( 'zones' ),
-            has_clip = bool( api_dict.get( 'has_clip', True )),
+            score = cls._to_float( data.get( FrigateApi.TOP_SCORE_FIELD )),
+            sub_label = sub_label if isinstance( sub_label, str ) else None,
+            zones = [ x for x in zones if isinstance( x, str ) ] if isinstance( zones, list ) else None,
             has_snapshot = bool( api_dict.get( 'has_snapshot', True )),
+            severity = (
+                cls.SEVERITY_BY_WIRE_VALUE.get( severity_value )
+                if isinstance( severity_value, str ) else None
+            ),
         )
 
     @staticmethod
-    def _epoch_to_datetime( epoch_secs : float ) -> datetime:
-        return datetime.fromtimestamp( float( epoch_secs ), tz = timezone.utc )
+    def _to_float( value : Any ) -> Optional[ float ]:
+        try:
+            return float( value )
+        except ( TypeError, ValueError ):
+            return None
 
 
 @dataclass
-class TrackedFrigateEvent:
-    """A Frigate event the monitor is actively tracking — i.e. seen
-    open and not yet observed closed.
+class FrigateTimelineEntry:
+    """One entry of a tracked object's timeline. ``motion`` is set only for
+    entries that record the object coming to rest or moving again; entries
+    for zones, attributes and so on say nothing about motion."""
 
-    ``first_observed_at`` is captured in HI's clock (not Frigate's
-    ``start_time``) so the force-close timeout sidesteps any clock
-    skew between the two systems. ``event`` snapshots the payload as
-    last seen — it's refreshed on each per-id poll until the event
-    closes (``end_time`` set) or is force-closed."""
+    MOTION_BY_CLASS_TYPE : ClassVar[ Dict[ str, FrigateObjectMotion ] ] = {
+        FrigateApi.CLASS_TYPE_ACTIVE: FrigateObjectMotion.MOVING,
+        FrigateApi.CLASS_TYPE_STATIONARY: FrigateObjectMotion.STATIONARY,
+    }
 
-    event              : FrigateEvent
-    first_observed_at  : datetime
+    timestamp  : datetime
+    motion     : Optional[ FrigateObjectMotion ] = None
+
+    @classmethod
+    def from_api_dict( cls, api_dict : Dict[ str, Any ] ) -> 'FrigateTimelineEntry':
+        try:
+            timestamp = epoch_to_datetime( api_dict[ FrigateApi.TIMESTAMP_FIELD ] )
+            class_type = api_dict[ FrigateApi.CLASS_TYPE_FIELD ]
+            motion = cls.MOTION_BY_CLASS_TYPE.get( class_type )
+        except ( KeyError, TypeError, ValueError ) as e:
+            raise ValueError( f'Frigate timeline entry is malformed: {e!r}' ) from e
+        return cls( timestamp = timestamp, motion = motion )
+
+
+@dataclass
+class FrigateObjectTimeline:
+    """A tracked object's timeline, oldest entry first."""
+
+    entries  : List[ FrigateTimelineEntry ]
+
+    @classmethod
+    def from_api_list( cls, api_list : List[ Dict[ str, Any ] ] ) -> 'FrigateObjectTimeline':
+        entries = []
+        for api_dict in api_list:
+            if not isinstance( api_dict, dict ):
+                logger.warning( f'Skipping malformed Frigate timeline entry: {api_dict!r}' )
+                continue
+            try:
+                entries.append( FrigateTimelineEntry.from_api_dict( api_dict ) )
+            except ValueError as e:
+                logger.warning( f'Skipping malformed Frigate timeline entry: {e}' )
+            continue
+        entries.sort( key = lambda entry : entry.timestamp )
+        return cls( entries = entries )
+
+    @property
+    def motion(self) -> Optional[ FrigateObjectMotion ]:
+        """The object's latest recorded motion; None if none is recorded.
+        An object starts out moving and Frigate records only changes, but it
+        writes entries late and eventually discards them, so no record does
+        not by itself mean moving."""
+        for entry in reversed( self.entries ):
+            if entry.motion is not None:
+                return entry.motion
+            continue
+        return None
+
+    @property
+    def latest_resumed_datetime(self) -> Optional[ datetime ]:
+        """When the object last began moving again after being stationary."""
+        return self._latest_datetime( FrigateObjectMotion.MOVING )
+
+    @property
+    def latest_stopped_datetime(self) -> Optional[ datetime ]:
+        return self._latest_datetime( FrigateObjectMotion.STATIONARY )
+
+    @property
+    def latest_entry_datetime(self) -> Optional[ datetime ]:
+        return self.entries[ -1 ].timestamp if self.entries else None
+
+    def _latest_datetime( self, motion : FrigateObjectMotion ) -> Optional[ datetime ]:
+        for entry in reversed( self.entries ):
+            if entry.motion == motion:
+                return entry.timestamp
+            continue
+        return None
+
+
+@dataclass( frozen = True )
+class FrigateMovingObject:
+    """An alert object seen moving in the current poll."""
+
+    event               : FrigateEvent
+    moving_since        : datetime      # When this spell of movement began
+
+    @property
+    def event_id(self) -> str:
+        return self.event.event_id
+
+    @property
+    def value(self) -> str:
+        """Canonical ``OBJECT_PRESENCE`` value."""
+        return FrigateConverter.to_canonical_object_class(
+            raw_class = self.event.object_class,
+        )
+
+
+@dataclass( frozen = True )
+class FrigateCamera:
+
+    name          : str
+    is_recording  : bool = True
+
+    @classmethod
+    def from_api_dict( cls, api_dict : Dict[ str, Any ] ) -> 'FrigateCamera':
+        """Parse one entry of ``FrigateClient.get_cameras()``. Raises
+        ``ValueError`` without a name; other malformed fields are ignored."""
+        name = api_dict.get( 'name' ) if isinstance( api_dict, dict ) else None
+        if not isinstance( name, str ) or not name:
+            raise ValueError( f'Frigate camera has no name: {api_dict!r}' )
+        config = api_dict.get( 'config' )
+        record = config.get( FrigateApi.RECORD_FIELD ) if isinstance( config, dict ) else None
+        is_recording = record.get( FrigateApi.ENABLED_FIELD, True ) if isinstance( record, dict ) else True
+        return cls( name = name, is_recording = bool( is_recording ))
+
+
+@dataclass( frozen = True, order = True )
+class FrigateVersion:
+    """Major and minor version; enough to gate on API features."""
+
+    VERSION_PATTERN : ClassVar[ re.Pattern ] = re.compile( r'^v?(\d+)\.(\d+)' )
+
+    major  : int
+    minor  : int
+
+    def __str__(self) -> str:
+        return f'{self.major}.{self.minor}'
+
+    @classmethod
+    def from_string( cls, version_str : str ) -> 'FrigateVersion':
+        match = cls.VERSION_PATTERN.match( version_str.strip() )
+        if match is None:
+            raise ValueError( f'Unrecognized Frigate version: "{version_str}"' )
+        return cls( major = int( match.group( 1 )), minor = int( match.group( 2 )))
+
+    @property
+    def is_supported(self) -> bool:
+        return bool( self >= MINIMUM_FRIGATE_VERSION )
+
+    @classmethod
+    def get_unsupported_message( cls, version_str : str ) -> Optional[ str ]:
+        """Why HI cannot use this version of Frigate, or None if it can. A
+        version that is not a release, e.g., a development build, is
+        assumed to be recent."""
+        try:
+            version = cls.from_string( version_str )
+        except ValueError as e:
+            logger.warning( str( e ) )
+            return None
+        if version.is_supported:
+            return None
+        return (
+            f'Frigate {version_str} is not supported.'
+            f' Version {MINIMUM_FRIGATE_VERSION} or later is required.'
+        )
+
+
+# First version to report ``data.max_severity`` on ``/api/events``.
+MINIMUM_FRIGATE_VERSION = FrigateVersion( major = 0, minor = 15 )

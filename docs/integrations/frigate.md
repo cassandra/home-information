@@ -20,8 +20,11 @@ motion bit and label.
 
 ## Prerequisites
 
-- Frigate version ≥ 0.14 (tested against 0.17). Earlier versions
-  may work but are not validated.
+- Frigate version 0.15 or later (tested against 0.18). Earlier versions
+  do not report which objects are alerts, and are refused when you
+  configure the integration.
+- Recording enabled in Frigate for the cameras whose event clips you want
+  to see.
 - The Frigate host must be reachable from the **HI** server and, for
   video playback, from the user's browser.
 - A camera that produces a **browser-playable codec** (H.264 or
@@ -56,7 +59,43 @@ that gate Frigate behind authentication, see
 To pick up upstream changes later (new cameras, renames, removals),
 click **UPDATE** on the integration's manage page.
 
+## What counts as an event
+
+**HI** follows what Frigate considers an **alert**. Objects that Frigate
+ranks only as *detections*, or that are outside the zones you require for
+alerts, are ignored. There is nothing to set up in **HI**: choose what
+matters in Frigate's own configuration, with
+`review.alerts.labels` and `review.alerts.required_zones`.
+
+- All movement on a camera is one event in **HI**, whatever the number of
+  objects. It ends a few seconds after movement stops, so Frigate's review
+  page and **HI** will not match one to one.
+- The camera's state is the most important type of object seen during the
+  event: person, then package, animal, car and other. All types seen are
+  listed in the event's details.
+- Objects that stop moving, such as a parked car, end the event. Moving off
+  again is a new event.
+- An alert shows the live view while its event is going on, and the recorded
+  clip afterwards.
+
 ## Troubleshooting
+
+### Nothing is reported for a camera
+
+Check that Frigate itself shows alerts, not just detections, for the camera
+on its review page. If it does not, adjust the camera's alert labels and
+required zones in Frigate.
+
+### A parked car keeps causing events
+
+Frigate sometimes sees a parked object as moving, e.g., because of shadows
+or changing light, and raises an alert for it too. Requiring a zone that
+excludes the parking spot is the usual fix.
+
+### An event has no clip
+
+A clip becomes available about 20 seconds after an event ends. Frigate must
+also be recording that camera, and must not have deleted the footage since.
 
 ### Camera streams or event clips will not play (CSP)
 
@@ -115,6 +154,11 @@ about).
   not directly addressable as a sensor state.
 - No zone-as-state mapping. Zone names travel as event metadata but
   do not project into per-zone sensors.
+- Frigate's audio events, and events created through its API, are not
+  reported.
+- Objects that become an alert only by staying in a zone (`loitering_time`)
+  are not reported if they are no longer moving by then.
+- After **HI** restarts, movement from before the restart is not reported.
 - No PTZ control.
 - No continuous-recording playback. Only event clips are played.
 - **HI** does not run any image analysis itself — all detection

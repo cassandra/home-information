@@ -29,13 +29,10 @@ class TestUiAlertDetailsView(View):
             has_image=True
         )
         
-        # Prepare context data using domain object methods
-        visual_content = alert.get_first_visual_content()
-        
         # Render template directly with synthetic data
         context = {
             'alert': alert,
-            'alert_visual_content': visual_content,
+            'alert_display': AlertDisplayBuilder(alert=alert).build(),
         }
         return render(request, 'alert/modals/alert_details.html', context)
 ```
@@ -49,7 +46,7 @@ class TestUiAlertDetailsView(View):
 - Follows pattern used by weather, notify modules
 
 **Code Duplication Prevention:**
-- Move shared logic to domain object methods (e.g., `Alert.get_first_visual_content()`)
+- Share the production code that prepares the context (e.g., `AlertDisplayBuilder`)
 - Use centralized synthetic data classes
 - Create utility functions for common data preparation patterns
 

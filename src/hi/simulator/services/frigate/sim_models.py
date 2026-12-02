@@ -7,7 +7,7 @@ these onto the canonical ``OBJECT_PRESENCE`` value range. Including
 a deliberately uncategorized label (``unicorn``) in the operator's
 choice list keeps the ``other`` bucket on the demo path.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import ClassVar, List, Optional, Tuple
 
@@ -56,26 +56,50 @@ FRIGATE_OBJECT_LABEL_CHOICES: List[ Tuple[ str, str ] ] = [
 ]
 FRIGATE_OBJECT_LABEL_NONE = 'none'
 
+# Object motion, in Frigate's timeline ``class_type`` vocabulary.
+FRIGATE_MOTION_ACTIVE = 'active'
+FRIGATE_MOTION_STATIONARY = 'stationary'
+FRIGATE_MOTION_CHOICES: List[ Tuple[ str, str ] ] = [
+    ( FRIGATE_MOTION_ACTIVE, 'Moving' ),
+    ( FRIGATE_MOTION_STATIONARY, 'Stationary' ),
+]
+
+FRIGATE_TIMELINE_VISIBLE = 'visible'
+FRIGATE_TIMELINE_GONE = 'gone'
+
+# Object severity, in Frigate's ``data.max_severity`` vocabulary, except that
+# Frigate reports no severity as null. Ordered from least to most severe.
+FRIGATE_SEVERITY_NONE = 'none'
+FRIGATE_SEVERITY_DETECTION = 'detection'
+FRIGATE_SEVERITY_ALERT = 'alert'
+FRIGATE_SEVERITY_ORDER: List[ str ] = [
+    FRIGATE_SEVERITY_NONE,
+    FRIGATE_SEVERITY_DETECTION,
+    FRIGATE_SEVERITY_ALERT,
+]
+FRIGATE_SEVERITY_CHOICES: List[ Tuple[ str, str ] ] = [
+    ( FRIGATE_SEVERITY_ALERT, 'Alert' ),
+    ( FRIGATE_SEVERITY_DETECTION, 'Detection' ),
+    ( FRIGATE_SEVERITY_NONE, 'None (outside zones)' ),
+]
+
 
 @dataclass
 class FrigateCameraObjectPresenceState( SimState ):
-    """Currently-detected object class — the SINGLE per-camera state
-    the simulator exposes. Frigate's data model couples motion to
-    object detection (no motion-without-class signal on the events
-    API), so this discrete state is the only control the operator
-    needs: pick the raw class to declare "this is what's currently
-    being detected"; pick ``none`` to declare "nothing is detected".
+    """Detected object class for the camera's first object slot. Pick the
+    raw class to declare "this is what's currently being detected"; pick
+    ``none`` to declare "nothing is detected".
 
     The HI-side ``FrigateConverter`` buckets the raw label onto the
     canonical ``OBJECT_PRESENCE`` set
     (``person`` / ``car`` / ``animal`` / ``package`` / ``other`` /
     ``none``). The simulator's ``set_sim_state`` override translates
     value changes into the underlying event lifecycle (open / close /
-    swap), so the operator never has to manage motion + label as
-    separate controls.
+    swap).
     """
 
     OBJECT_PRESENCE_SIM_STATE_ID : ClassVar[ str ] = 'object_presence'
+    SLOT : ClassVar[ int ] = 1
 
     sim_entity_fields  : FrigateCameraSimEntityFields
     sim_state_type     : SimStateType                  = SimStateType.DISCRETE
@@ -89,6 +113,77 @@ class FrigateCameraObjectPresenceState( SimState ):
     @property
     def choices(self) -> List[ Tuple[ str, str ] ]:
         return FRIGATE_OBJECT_LABEL_CHOICES
+
+
+@dataclass
+class FrigateCameraSecondObjectPresenceState( FrigateCameraObjectPresenceState ):
+    """Second object slot, for scenes such as a parked car plus a person."""
+
+    SECOND_OBJECT_PRESENCE_SIM_STATE_ID : ClassVar[ str ] = 'object_presence_2'
+    SLOT : ClassVar[ int ] = 2
+
+    sim_state_id       : str                           = SECOND_OBJECT_PRESENCE_SIM_STATE_ID
+
+    @property
+    def name(self):
+        return 'Second Object'
+
+
+@dataclass
+class FrigateCameraObjectMotionState( SimState ):
+    """Whether the first slot's object is moving. May be set before the
+    object appears, e.g. for a car already parked when Frigate starts."""
+
+    OBJECT_MOTION_SIM_STATE_ID : ClassVar[ str ] = 'object_motion'
+    SLOT : ClassVar[ int ] = 1
+
+    sim_entity_fields  : FrigateCameraSimEntityFields
+    sim_state_type     : SimStateType                  = SimStateType.DISCRETE
+    sim_state_id       : str                           = OBJECT_MOTION_SIM_STATE_ID
+    value              : str                           = FRIGATE_MOTION_ACTIVE
+
+    @property
+    def name(self):
+        return 'Object Motion'
+
+    @property
+    def choices(self) -> List[ Tuple[ str, str ] ]:
+        return FRIGATE_MOTION_CHOICES
+
+
+@dataclass
+class FrigateCameraSecondObjectMotionState( FrigateCameraObjectMotionState ):
+
+    SECOND_OBJECT_MOTION_SIM_STATE_ID : ClassVar[ str ] = 'object_motion_2'
+    SLOT : ClassVar[ int ] = 2
+
+    sim_state_id       : str                           = SECOND_OBJECT_MOTION_SIM_STATE_ID
+
+    @property
+    def name(self):
+        return 'Second Object Motion'
+
+
+@dataclass
+class FrigateCameraSeverityState( SimState ):
+    """Severity given to the camera's objects. Like Frigate's own
+    ``max_severity``, raising it applies to objects already present and
+    lowering it applies only to later ones."""
+
+    SEVERITY_SIM_STATE_ID : ClassVar[ str ] = 'severity'
+
+    sim_entity_fields  : FrigateCameraSimEntityFields
+    sim_state_type     : SimStateType                  = SimStateType.DISCRETE
+    sim_state_id       : str                           = SEVERITY_SIM_STATE_ID
+    value              : str                           = FRIGATE_SEVERITY_ALERT
+
+    @property
+    def name(self):
+        return 'Severity'
+
+    @property
+    def choices(self) -> List[ Tuple[ str, str ] ]:
+        return FRIGATE_SEVERITY_CHOICES
 
 
 @dataclass( frozen = True )
@@ -111,14 +206,19 @@ class FrigateSimCamera:
         return self.sim_entity.sim_entity_fields.name
 
     @property
-    def object_presence_sim_state(self) -> FrigateCameraObjectPresenceState:
+    def severity(self) -> str:
         for sim_state in self.sim_entity.sim_state_list:
-            if isinstance( sim_state, FrigateCameraObjectPresenceState ):
-                return sim_state
+            if isinstance( sim_state, FrigateCameraSeverityState ):
+                return sim_state.value
             continue
-        raise ValueError(
-            f'No object-presence sim state for Frigate camera {self.sim_entity}'
-        )
+        return FRIGATE_SEVERITY_ALERT
+
+    def object_motion( self, slot : int ) -> str:
+        for sim_state in self.sim_entity.sim_state_list:
+            if isinstance( sim_state, FrigateCameraObjectMotionState ) and ( sim_state.SLOT == slot ):
+                return sim_state.value
+            continue
+        return FRIGATE_MOTION_ACTIVE
 
     @property
     def live_clip(self) -> str:
@@ -134,6 +234,14 @@ class FrigateSimCamera:
                 return sim_state.value
             continue
         return SYNTHETIC_CLIP_VALUE
+
+
+@dataclass
+class FrigateSimTimelineEntry:
+    """One ``/api/timeline`` entry."""
+
+    class_type          : str
+    timestamp_datetime  : datetime
 
 
 @dataclass
@@ -154,6 +262,15 @@ class FrigateSimEvent:
     start_datetime  : datetime
     end_datetime    : Optional[ datetime ] = None
     score           : float                = 0.85
+    severity        : str                  = FRIGATE_SEVERITY_ALERT
+    timeline        : List[ FrigateSimTimelineEntry ] = field( default_factory = list )
+
+    def __post_init__(self):
+        self._add_timeline_entry(
+            class_type = FRIGATE_TIMELINE_VISIBLE,
+            timestamp_datetime = self.start_datetime,
+        )
+        return
 
     @property
     def is_active(self) -> bool:
@@ -170,7 +287,57 @@ class FrigateSimEvent:
     def close( self ) -> None:
         if self.end_datetime is None:
             self.end_datetime = datetimeproxy.now()
+            self._add_timeline_entry(
+                class_type = FRIGATE_TIMELINE_GONE,
+                timestamp_datetime = self.end_datetime,
+            )
         return
+
+    @property
+    def motion(self) -> str:
+        for entry in reversed( self.timeline ):
+            if entry.class_type in ( FRIGATE_MOTION_ACTIVE, FRIGATE_MOTION_STATIONARY ):
+                return entry.class_type
+            continue
+        return FRIGATE_MOTION_ACTIVE
+
+    def set_motion( self, motion : str ) -> None:
+        """Frigate records motion only when it changes; an object starts
+        out moving."""
+        if motion != self.motion:
+            self._add_timeline_entry(
+                class_type = motion,
+                timestamp_datetime = datetimeproxy.now(),
+            )
+        return
+
+    def raise_severity( self, severity : str ) -> None:
+        self.severity = max(
+            self.severity,
+            severity,
+            key = FRIGATE_SEVERITY_ORDER.index,
+        )
+        return
+
+    def _add_timeline_entry( self, class_type : str, timestamp_datetime : datetime ) -> None:
+        self.timeline.append( FrigateSimTimelineEntry(
+            class_type = class_type,
+            timestamp_datetime = timestamp_datetime,
+        ))
+        return
+
+    def to_timeline_api_list(self) -> List[ dict ]:
+        return [
+            {
+                'timestamp': entry.timestamp_datetime.timestamp(),
+                'camera': self.camera_name,
+                'source': 'tracked_object',
+                'source_id': self.event_id,
+                'class_type': entry.class_type,
+                'data': { 'label': self.label, 'sub_label': None },
+            }
+            for entry in self.timeline
+        ]
 
     def to_api_dict(self) -> dict:
         """Frigate-shape ``/api/events`` JSON for one event. Field set
@@ -178,6 +345,7 @@ class FrigateSimEvent:
         Frigate fields kept so the response is recognizable. Times
         are epoch seconds (Frigate's wire convention)."""
         end_epoch = self.end_datetime.timestamp() if self.end_datetime else None
+        max_severity = None if self.severity == FRIGATE_SEVERITY_NONE else self.severity
         return {
             'id': self.event_id,
             'camera': self.camera_name,
@@ -185,12 +353,18 @@ class FrigateSimEvent:
             'sub_label': None,
             'start_time': self.start_datetime.timestamp(),
             'end_time': end_epoch,
-            'top_score': self.score,
-            'false_positive': False,
+            'top_score': None,
+            'false_positive': None,
             'zones': [],
             'thumbnail': None,
             'has_clip': True,
             'has_snapshot': True,
+            'data': {
+                'type': 'object',
+                'score': self.score,
+                'top_score': self.score,
+                'max_severity': max_severity,
+            },
         }
 
 
@@ -201,6 +375,10 @@ FRIGATE_SIM_ENTITY_DEFINITION_LIST: List[ SimEntityDefinition ] = [
         sim_entity_fields_class = FrigateCameraSimEntityFields,
         sim_state_class_list = [
             FrigateCameraObjectPresenceState,
+            FrigateCameraObjectMotionState,
+            FrigateCameraSecondObjectPresenceState,
+            FrigateCameraSecondObjectMotionState,
+            FrigateCameraSeverityState,
             CameraLiveClipState,
             CameraEventClipState,
         ],

@@ -1,837 +1,452 @@
-"""Tests for the FrigateMonitor polling pipeline.
+"""Multi-poll tests of FrigateMonitor: what HI emits as a scene unfolds.
 
-Frigate's ``?after=T`` filters strictly on ``start_time > T``, so
-once the cursor advances past an event's start_time that event is
-invisible to cursor scans even after it closes. The pipeline mixes
-a monotonic cursor scan for new events with a per-id direct refresh
-for events currently in the open-tracking set. These tests cover
-each phase's invariants and the open→closed transition that the
-cursor-only approach drops.
+Object observation and the activity rules have their own tests; these
+cover how the monitor joins them and what its SensorResponses carry.
 """
+from datetime import timedelta
 import logging
-from datetime import datetime, timedelta, timezone
-from unittest.mock import Mock, patch
-
-from django.test import TestCase
+from typing import List
+from unittest.mock import AsyncMock, Mock, patch
 
 from hi.apps.entity.enums import EntityStateValue
 from hi.apps.sense.enums import CorrelationRole
+from hi.apps.sense.transient_models import SensorResponse
 from hi.testing.async_task_utils import AsyncTaskFastTestCase
 
-from hi.services.frigate.frigate_converter import FrigateConverter
-from hi.services.frigate.frigate_models import FrigateEvent
+from hi.services.frigate.constants import FrigateDetailKeys, FrigateTimeouts
+from hi.services.frigate.frigate_connector import FrigateConnector
 from hi.services.frigate.frigate_manager import FrigateManager
+from hi.services.frigate.frigate_object_observer import FrigateObjectObserver
 from hi.services.frigate.monitors import FrigateMonitor
+
+from .fake_frigate import T0, FakeFrigate
 
 logging.disable( logging.CRITICAL )
 
+PERSON = str( EntityStateValue.OBJECT_PERSON )
+CAR = str( EntityStateValue.OBJECT_CAR )
+NONE = str( EntityStateValue.OBJECT_NONE )
 
-def _make_event(
-        event_id    : str,
-        camera_name : str   = 'front_yard',
-        start       : datetime = None,
-        end         : datetime = None,
-        label       : str   = 'person',
-        has_clip    : bool  = True ) -> FrigateEvent:
-    if start is None:
-        start = datetime( 2026, 5, 20, 12, 0, 0, tzinfo = timezone.utc )
-    return FrigateEvent(
-        event_id = event_id,
-        camera_name = camera_name,
-        object_class = label,
-        start_datetime = start,
-        end_datetime = end,
-        has_clip = has_clip,
-    )
+START = CorrelationRole.START
+END = CorrelationRole.END
 
 
-class TestFrigateEventDetailAttrs( TestCase ):
-    """``_build_event_detail_attrs`` packs a FrigateEvent's metadata
-    into the dict that's persisted on SensorResponse.detail_attrs and
-    surfaced in the event-detail UI. The keys are wire-stable (see
-    FrigateDetailKeys docstring) so regressions need a guard here."""
+class _MonitorTestBase( AsyncTaskFastTestCase ):
 
     def setUp(self):
-        self.monitor = FrigateMonitor()
-        self.t0 = datetime( 2026, 5, 20, 12, 0, 0, tzinfo = timezone.utc )
-
-    def test_open_event_packs_metadata_without_duration(self):
-        opened = _make_event(
-            event_id = '99', start = self.t0, label = 'person',
-        )
-        opened.score = 0.91
-        opened.sub_label = 'jane_doe'
-        opened.zones = [ 'driveway', 'walkway' ]
-
-        attrs = self.monitor._build_event_detail_attrs(
-            event = opened, is_closed = False,
-        )
-        from hi.services.frigate.constants import FrigateDetailKeys
-        self.assertEqual( attrs[ FrigateDetailKeys.EVENT_ID ], '99' )
-        self.assertEqual( attrs[ FrigateDetailKeys.OBJECT_CLASS ], 'person' )
-        self.assertEqual( attrs[ FrigateDetailKeys.SCORE ], '0.91' )
-        self.assertEqual( attrs[ FrigateDetailKeys.SUB_LABEL ], 'jane_doe' )
-        self.assertEqual(
-            attrs[ FrigateDetailKeys.ZONES ], 'driveway, walkway',
-        )
-        # Duration is omitted while the event is open — value isn't
-        # known until the event closes.
-        self.assertNotIn( FrigateDetailKeys.DURATION_SECS, attrs )
-
-    def test_closed_event_includes_duration(self):
-        closed = _make_event(
-            event_id = '7',
-            start = self.t0,
-            end = self.t0 + timedelta( seconds = 15 ),
-        )
-        attrs = self.monitor._build_event_detail_attrs(
-            event = closed, is_closed = True,
-        )
-        from hi.services.frigate.constants import FrigateDetailKeys
-        self.assertEqual( attrs[ FrigateDetailKeys.DURATION_SECS ], '15.0' )
-
-
-class TestFrigateNoEventIdleResponse( TestCase ):
-    """The no-event-this-cycle response that keeps every camera's
-    OBJECT_PRESENCE fresh even when nothing happened in the poll
-    window."""
-
-    def setUp(self):
-        self.monitor = FrigateMonitor()
-        self.now = datetime( 2026, 5, 20, 12, 0, 0, tzinfo = timezone.utc )
-
-    def test_uses_object_presence_key_with_object_none_value(self):
-        resp = self.monitor._create_object_presence_sensor_response(
-            camera_name = 'driveway',
-            value = FrigateConverter.OBJECT_NONE_VALUE,
-            timestamp = self.now,
-        )
-        self.assertEqual( resp.value, str( EntityStateValue.OBJECT_NONE ) )
-        self.assertEqual( resp.timestamp, self.now )
-        self.assertEqual(
-            resp.integration_key.integration_name,
-            f'{FrigateManager.OBJECT_PRESENCE_SENSOR_PREFIX}.driveway',
-        )
-
-    def test_no_correlation_on_unseen_cycle_response(self):
-        """No correlation id on the no-event-this-cycle response —
-        there's no event to pair with."""
-        resp = self.monitor._create_object_presence_sensor_response(
-            camera_name = 'driveway',
-            value = FrigateConverter.OBJECT_NONE_VALUE,
-            timestamp = self.now,
-        )
-        self.assertIsNone( resp.correlation_role )
-        self.assertIsNone( resp.correlation_id )
-
-
-class TestFrigateEventFromApiDict( TestCase ):
-    """``FrigateEvent.from_api_dict`` is the wire-to-model boundary
-    where bad payloads need to surface with a useful error."""
-
-    def test_parses_open_event(self):
-        api_dict = {
-            'id': '42',
-            'camera': 'front_yard',
-            'label': 'person',
-            'start_time': 1747750800.0,
-            'end_time': None,
-            'top_score': 0.91,
-            'sub_label': None,
-            'zones': [ 'driveway' ],
-        }
-        event = FrigateEvent.from_api_dict( api_dict )
-        self.assertEqual( event.event_id, '42' )
-        self.assertEqual( event.camera_name, 'front_yard' )
-        self.assertEqual( event.object_class, 'person' )
-        self.assertTrue( event.is_open )
-        self.assertFalse( event.is_closed )
-        self.assertEqual( event.score, 0.91 )
-        self.assertEqual( event.zones, [ 'driveway' ] )
-
-    def test_parses_closed_event(self):
-        start_epoch = 1747750800.0
-        end_epoch = start_epoch + 30
-        api_dict = {
-            'id': '42',
-            'camera': 'front_yard',
-            'label': 'car',
-            'start_time': start_epoch,
-            'end_time': end_epoch,
-        }
-        event = FrigateEvent.from_api_dict( api_dict )
-        self.assertTrue( event.is_closed )
-        self.assertFalse( event.is_open )
-        self.assertEqual(
-            event.start_datetime,
-            datetime.fromtimestamp( start_epoch, tz = timezone.utc ),
-        )
-        self.assertEqual(
-            event.end_datetime,
-            datetime.fromtimestamp( end_epoch, tz = timezone.utc ),
-        )
-
-    def test_parses_has_clip_field(self):
-        # Real Frigate emits has_clip / has_snapshot booleans per
-        # event; HI carries them through to gate UI playback
-        # affordances.
-        api_dict = {
-            'id': '42', 'camera': 'front_yard', 'label': 'person',
-            'start_time': 1747750800.0, 'has_clip': False, 'has_snapshot': True,
-        }
-        event = FrigateEvent.from_api_dict( api_dict )
-        self.assertFalse( event.has_clip )
-        self.assertTrue( event.has_snapshot )
-
-    def test_has_clip_defaults_to_true_when_absent(self):
-        # Older Frigate responses don't carry the boolean. Default to
-        # True (Frigate's own startup default).
-        event = FrigateEvent.from_api_dict({
-            'id': '42', 'camera': 'front_yard', 'label': 'person',
-            'start_time': 1747750800.0,
-        })
-        self.assertTrue( event.has_clip )
-
-    def test_missing_required_field_raises(self):
-        with self.assertRaises( ValueError ) as ctx:
-            FrigateEvent.from_api_dict({
-                'id': '42', 'camera': 'front_yard',
-                # missing label + start_time
-            })
-        self.assertIn( 'missing required field', str( ctx.exception ) )
-
-
-class TestFrigateConverterObjectClassMapping( TestCase ):
-    """Raw Frigate label → canonical OBJECT_PRESENCE bucket. The
-    table is integration-specific (no other integration maps to this
-    enum yet) but the contract is stable: unknown labels bucket into
-    ``OBJECT_OTHER`` rather than disappearing as ``OBJECT_NONE``."""
-
-    def test_person_maps_to_object_person(self):
-        self.assertEqual(
-            FrigateConverter.to_canonical_object_class( 'person' ),
-            str( EntityStateValue.OBJECT_PERSON ),
-        )
-
-    def test_vehicles_bucket_to_object_car(self):
-        for raw in [ 'car', 'truck', 'bus', 'motorcycle', 'bicycle' ]:
-            with self.subTest( raw = raw ):
-                self.assertEqual(
-                    FrigateConverter.to_canonical_object_class( raw ),
-                    str( EntityStateValue.OBJECT_CAR ),
-                )
-            continue
-
-    def test_animals_bucket_to_object_animal(self):
-        for raw in [ 'dog', 'cat', 'bird', 'horse', 'cow', 'bear',
-                     'deer', 'raccoon', 'fox', 'squirrel', 'rabbit' ]:
-            with self.subTest( raw = raw ):
-                self.assertEqual(
-                    FrigateConverter.to_canonical_object_class( raw ),
-                    str( EntityStateValue.OBJECT_ANIMAL ),
-                )
-            continue
-
-    def test_package_maps_to_object_package(self):
-        self.assertEqual(
-            FrigateConverter.to_canonical_object_class( 'package' ),
-            str( EntityStateValue.OBJECT_PACKAGE ),
-        )
-
-    def test_unknown_label_falls_through_to_object_other(self):
-        """Custom-model classes that nobody's bucketed yet still
-        register as "something is here" rather than disappearing into
-        OBJECT_NONE."""
-        for raw in [ 'unicorn', 'drone', 'frog', '' ]:
-            with self.subTest( raw = raw ):
-                self.assertEqual(
-                    FrigateConverter.to_canonical_object_class( raw ),
-                    str( EntityStateValue.OBJECT_OTHER ),
-                )
-            continue
-
-    def test_label_lookup_is_case_insensitive(self):
-        self.assertEqual(
-            FrigateConverter.to_canonical_object_class( 'PERSON' ),
-            str( EntityStateValue.OBJECT_PERSON ),
-        )
-        self.assertEqual(
-            FrigateConverter.to_canonical_object_class( 'Dog' ),
-            str( EntityStateValue.OBJECT_ANIMAL ),
-        )
-
-
-class _PipelineTestBase( AsyncTaskFastTestCase ):
-    """Shared scaffolding for the cursor + per-id refresh pipeline.
-
-    Frigate's ``?after=T`` filters strictly on ``start_time > T``, so
-    the cursor advances monotonically over each event's start_time and
-    open events are tracked by id and refreshed via direct fetch. These
-    tests verify each phase's invariants in isolation and across the
-    open→closed transition.
-    """
-
-    def setUp(self):
-        self.monitor = FrigateMonitor()
-        self.monitor._was_initialized = True
-        self.start = datetime( 2026, 5, 20, 12, 0, 0, tzinfo = timezone.utc )
-        self.monitor._poll_cursor_datetime = self.start
-        self.monitor._tracked_events = {}
-
-        # Pin ``datetimeproxy.now`` to ``self.start`` so phase-2 age
-        # math operates on test-relative time. Without this, real
-        # wall-clock vs ``self.start`` is ~years apart and seeded
-        # open events always look aged-out.
-        self._now_patcher = patch(
-            'hi.services.frigate.monitors.datetimeproxy.now',
-            return_value = self.start,
-        )
-        self._now_patcher.start()
-        self.addCleanup( self._now_patcher.stop )
-
-        self.mock_manager = Mock( spec = FrigateManager )
-
-        async def empty_events( after = None, limit = None ):
-            return []
-
-        async def empty_cameras():
-            return []
-
-        async def event_not_found( event_id ):
-            from django.http import Http404
-            raise Http404( event_id )
-
-        self.mock_manager.get_events_async = Mock( side_effect = empty_events )
-        self.mock_manager.get_cameras_async = Mock( side_effect = empty_cameras )
-        self.mock_manager.get_event_async = Mock( side_effect = event_not_found )
-        self.monitor._frigate_manager = self.mock_manager
+        super().setUp()
+        self.frigate = FakeFrigate()
+        self.monitor = self.create_monitor()
+        now_patcher = patch( 'hi.services.frigate.monitors.datetimeproxy.now' )
+        self.mock_now = now_patcher.start()
+        self.addCleanup( now_patcher.stop )
         return
 
-    def _set_events(self, events_api_list):
-        async def fake_events( after = None, limit = None ):
-            return events_api_list
+    def create_monitor(self) -> FrigateMonitor:
+        monitor = FrigateMonitor()
+        monitor._frigate_manager = self.frigate
+        monitor._object_observer = FrigateObjectObserver( frigate_manager = self.frigate )
+        monitor._was_initialized = True
+        return monitor
 
-        self.mock_manager.get_events_async = Mock( side_effect = fake_events )
+    def poll( self, secs : float, camera_name : str = 'drive' ) -> List[ SensorResponse ]:
+        self.mock_now.return_value = T0 + timedelta( seconds = secs )
+        response_map = self.run_async( self.monitor._poll() )
+        return response_map.get( FrigateMonitor._to_sensor_key( camera_name ), [] )
 
-    def _set_event_by_id(self, by_id):
-        async def fake_event( event_id ):
-            from django.http import Http404
-            if event_id not in by_id:
-                raise Http404( event_id )
-            return by_id[ event_id ]
-
-        self.mock_manager.get_event_async = Mock( side_effect = fake_event )
-
-    def _set_cameras(self, names):
-        async def fake_cameras():
-            return [ { 'name': n, 'config': {} } for n in names ]
-
-        self.mock_manager.get_cameras_async = Mock( side_effect = fake_cameras )
-
-    def _api_event(
-            self,
-            event_id    = '1',
-            camera_name = 'front_yard',
-            label       = 'person',
-            start       = None,
-            end         = None,
-            has_clip    = True,
-            has_snapshot = True,
-    ):
-        if start is None:
-            start = self.start + timedelta( seconds = 1 )
-        return {
-            'id': event_id,
-            'camera': camera_name,
-            'label': label,
-            'start_time': start.timestamp(),
-            'end_time': end.timestamp() if end is not None else None,
-            'has_clip': has_clip,
-            'has_snapshot': has_snapshot,
-        }
-
-    def _find_response(self, responses, camera_name):
-        """Return the sole response for the given camera. Asserts the
-        list has exactly one entry — tests that legitimately expect a
-        multi-response cycle must use ``_find_responses`` and assert
-        on the full list explicitly."""
-        response_list = self._find_responses( responses, camera_name )
-        if len( response_list ) != 1:
-            raise AssertionError(
-                f'Expected exactly one response for {camera_name!r}, '
-                f'got {len(response_list)}: {response_list}'
-            )
-        return response_list[ 0 ]
-
-    def _find_responses(self, responses, camera_name):
-        target = f'{FrigateManager.OBJECT_PRESENCE_SENSOR_PREFIX}.{camera_name}'
-        for integration_key, response_list in responses.items():
-            if integration_key.integration_name == target:
-                return response_list
+    def poll_changes( self, start_secs : float, end_secs : float ) -> List[ SensorResponse ]:
+        """Regular 4 s polls, both ends included, without idle responses."""
+        changes = []
+        secs = start_secs
+        while secs <= end_secs:
+            changes.extend( x for x in self.poll( secs ) if x.correlation_id )
+            secs += 4
             continue
-        raise AssertionError( f'No OBJECT_PRESENCE responses for {camera_name!r}' )
+        return changes
 
-    async def _run(self):
-        return await self.monitor._process_events()
+    def summarize( self, responses : List[ SensorResponse ] ) -> List:
+        return [
+            ( x.value, x.correlation_role, round( ( x.timestamp - T0 ).total_seconds() ))
+            for x in responses
+        ]
 
 
-class TestFrigateScanNewEventsPhase( _PipelineTestBase ):
-    """Phase 1: ``?after=cursor`` scan.
+class TestScenes( _MonitorTestBase ):
 
-    Cursor advance is monotonic on ``start_time``. Each event seen
-    here is brand-new to us; START is always emitted, END too if the
-    event was already closed when first observed (lifetime shorter
-    than poll interval)."""
-
-    def test_cursor_unchanged_when_no_events(self):
-        self.run_async( self._run() )
-        self.assertEqual( self.monitor._poll_cursor_datetime, self.start )
-
-    def test_cursor_advances_to_latest_start_time(self):
-        s1 = self.start + timedelta( seconds = 5 )
-        s2 = self.start + timedelta( seconds = 20 )
-        self._set_events([
-            self._api_event( event_id = '1', start = s1 ),
-            self._api_event( event_id = '2', start = s2,
-                             end = s2 + timedelta( seconds = 10 )),
+    def test_car_parks_driver_walks_in_then_car_leaves(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, label = 'car' )
+        changes = self.poll_changes( 4, 12 )
+        self.frigate.stop( 'a', 14 )
+        changes += self.poll_changes( 16, 16 )
+        self.frigate.appear( 'b', 18, label = 'person' )
+        changes += self.poll_changes( 20, 36 )
+        self.frigate.leave( 'b', 38 )
+        changes += self.poll_changes( 40, 1000 )
+        self.assertEqual( self.summarize( changes ), [
+            ( CAR, START, 4 ),
+            ( PERSON, None, 20 ),
+            ( NONE, END, 36 ),
         ])
-        # Phase 2 will refresh id '1'; pretend Frigate still has it.
-        self._set_event_by_id({
-            '1': self._api_event( event_id = '1', start = s1 ),
-        })
-        self.run_async( self._run() )
-        self.assertEqual( self.monitor._poll_cursor_datetime, s2 )
+        self.assertEqual( len( { x.correlation_id for x in changes } ), 1 )
 
-    def test_open_event_enters_tracked_set_and_emits_start(self):
-        """The open→closed transition bug fix: after the open event
-        is seen once, the cursor advances PAST its start_time. Future
-        cursor scans won't return it — phase 2 must track it by id."""
-        open_start = self.start + timedelta( seconds = 5 )
-        self._set_events([
-            self._api_event( event_id = 'A', start = open_start, end = None ),
+        self.frigate.resume( 'a', 1001 )
+        self.frigate.leave( 'a', 1003 )
+        departure = self.poll_changes( 1004, 1100 )
+        self.assertEqual( self.summarize( departure ), [
+            ( CAR, START, 1004 ),
+            ( NONE, END, 1004 ),
         ])
-        self._set_event_by_id({
-            'A': self._api_event( event_id = 'A', start = open_start, end = None ),
-        })
-        responses = self.run_async( self._run() )
+        self.assertNotEqual( departure[ 0 ].correlation_id, changes[ 0 ].correlation_id )
 
-        self.assertIn( 'A', self.monitor._tracked_events )
-        self.assertEqual( self.monitor._poll_cursor_datetime, open_start )
+    def test_person_leaving_returns_to_none_within_two_polls(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, label = 'person' )
+        self.poll( 4 )
+        self.frigate.leave( 'a', 5 )
+        self.assertEqual( self.poll( 8 ), [] )
+        self.assertEqual( self.summarize( self.poll( 12 )), [ ( NONE, END, 4 ) ] )
 
-        obj = self._find_response( responses, 'front_yard' )
-        self.assertEqual( obj.value, str( EntityStateValue.OBJECT_PERSON ) )
-        self.assertEqual( obj.correlation_role, CorrelationRole.START )
-        self.assertEqual( obj.correlation_id, 'A' )
-
-    def test_open_and_closed_within_one_cycle_emits_both_rows(self):
-        """Lifetime shorter than poll interval: a single scan returns
-        the event already-closed. Both START and END must travel in
-        the per-key response list — the SensorResponseManager records
-        each as its own history row and transition."""
-        s = self.start + timedelta( seconds = 5 )
-        e = s + timedelta( seconds = 1 )
-        self._set_events([
-            self._api_event( event_id = 'X', start = s, end = e ),
+    def test_second_arrival_after_the_hold_is_a_new_activity(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, label = 'car' )
+        changes = self.poll_changes( 4, 12 )
+        self.frigate.stop( 'a', 14 )
+        changes += self.poll_changes( 16, 28 )
+        self.frigate.appear( 'b', 30, label = 'person' )
+        changes += self.poll_changes( 32, 36 )
+        self.assertEqual( self.summarize( changes ), [
+            ( CAR, START, 4 ),
+            ( NONE, END, 12 ),
+            ( PERSON, START, 32 ),
         ])
-        responses = self.run_async( self._run() )
 
-        self.assertNotIn( 'X', self.monitor._tracked_events )
-        response_list = self._find_responses( responses, 'front_yard' )
-        roles = [ r.correlation_role for r in response_list ]
+    def test_objects_that_are_not_alerts_leave_camera_idle(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, severity = 'detection' )
+        self.frigate.appear( 'b', 1, severity = None )
+        self.assertEqual( self.summarize( self.poll( 4 )), [ ( NONE, None, 4 ) ] )
+
+    def test_cameras_are_independent(self):
+        self.frigate.camera_names = [ 'drive', 'yard' ]
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, camera = 'drive', label = 'car' )
+        self.assertEqual( self.summarize( self.poll( 4, 'drive' )), [ ( CAR, START, 4 ) ] )
+        self.assertEqual( self.summarize( self.poll( 8, 'yard' )), [ ( NONE, None, 8 ) ] )
+
+    def test_slow_polling_still_sees_objects_that_came_and_went(self):
+        self.frigate.polling_interval_secs = 60
+        self.poll( 0 )
+        self.frigate.appear( 'a', 10 )
+        self.frigate.leave( 'a', 20 )
+        self.assertEqual( self.summarize( self.poll( 60 )), [ ( CAR, START, 60 ) ] )
+        self.assertEqual( self.summarize( self.poll( 120 )), [ ( NONE, END, 60 ) ] )
+
+    def test_changes_are_ordered_and_distinct_in_time(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1 )
+        self.frigate.leave( 'a', 2 )
+        self.frigate.appear( 'b', 3, label = 'person' )
+        changes = self.poll_changes( 4, 4 )
+        self.frigate.leave( 'b', 5 )
+        changes += self.poll_changes( 8, 20 )
+        self.frigate.appear( 'c', 41 )
+        self.frigate.leave( 'c', 42 )
+        changes += self.poll_changes( 44, 60 )
+        self.assertEqual( len( changes ), 4 )
+        timestamps = [ x.timestamp for x in changes ]
+        self.assertEqual( timestamps, sorted( timestamps ))
+        self.assertEqual( len( set( timestamps )), len( timestamps ))
+
+    def test_slow_polling_does_not_make_every_poll_an_activity(self):
+        self.frigate.polling_interval_secs = 60
+        self.frigate.appear( 'a', -1 )
+        changes = []
+        for secs in range( 0, 601, 60 ):
+            changes += self.poll( secs )
+            continue
+        self.assertEqual( self.summarize( changes ), [ ( CAR, START, 0 ) ] )
+
+
+class TestIdle( _MonitorTestBase ):
+
+    def test_idle_camera_is_reported_every_poll_without_correlation(self):
+        for secs in [ 0, 4 ]:
+            responses = self.poll( secs )
+            self.assertEqual( self.summarize( responses ), [ ( NONE, None, secs ) ] )
+            self.assertIsNone( responses[ 0 ].correlation_id )
+            continue
+
+    def test_nothing_is_reported_while_active_and_unchanged(self):
+        self.frigate.appear( 'a', -1 )
+        self.poll( 0 )
+        self.assertEqual( self.poll( 4 ), [] )
+        self.frigate.stop( 'a', 6 )
+        self.assertEqual( self.poll( 8 ), [] )
+
+    def test_camera_removed_from_frigate_ends_then_goes_silent(self):
+        self.frigate.appear( 'a', -1 )
+        self.poll( 0 )
+        self.frigate.leave( 'a', 1 )
+        self.frigate.camera_names = []
         self.assertEqual(
-            roles, [ CorrelationRole.START, CorrelationRole.END ],
+            self.summarize( self.poll_changes( 4, 60 )),
+            [ ( NONE, END, 0 ) ],
         )
-        self.assertTrue(
-            all( r.correlation_id == 'X' for r in response_list ),
-        )
+        self.assertEqual( self.poll( 64 ), [] )
 
-    def test_malformed_event_payload_is_skipped(self):
-        # Use an open event for 'good' so the test exercises the
-        # malformed-skip path without also producing a START+END pair
-        # that would obscure the assertion.
-        s = self.start + timedelta( seconds = 5 )
-        self._set_events([
-            { 'id': 'bad', 'camera': 'front_yard' },  # missing label/start
-            self._api_event( event_id = 'good', start = s, end = None ),
-        ])
-        self._set_event_by_id({
-            'good': self._api_event( event_id = 'good', start = s, end = None ),
+
+class TestResponseContent( _MonitorTestBase ):
+
+    def test_details_describe_the_representative_object(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, label = 'truck' )
+        self.frigate.appear( 'b', 1, label = 'person', zones = [ 'porch', 'walk' ] )
+        started = self.poll( 4 )[ 0 ]
+        self.assertEqual( started.detail_attrs, {
+            FrigateDetailKeys.EVENT_ID: 'b',
+            FrigateDetailKeys.START_TIME: ( T0 + timedelta( seconds = 1 )).isoformat(),
+            FrigateDetailKeys.OBJECT_CLASS: 'person',
+            FrigateDetailKeys.OBJECTS_SEEN: 'truck, person',
+            FrigateDetailKeys.SCORE: '0.85',
+            FrigateDetailKeys.ZONES: 'porch, walk',
         })
-        responses = self.run_async( self._run() )
+        self.assertTrue( started.has_event_video_snapshot )
+        self.assertLessEqual( len( started.correlation_id ), 32 )
+
+    def test_start_of_a_resumed_object_is_when_it_moved_again(self):
+        self.frigate.appear( 'a', -3600 )
+        self.frigate.stop( 'a', -3500 )
+        self.poll( 0 )
+        self.frigate.resume( 'a', 2 )
+        started = self.poll( 4 )[ 0 ]
         self.assertEqual(
-            self._find_response( responses, 'front_yard' ).correlation_id,
-            'good',
+            started.detail_attrs[ FrigateDetailKeys.START_TIME ],
+            ( T0 + timedelta( seconds = 2 )).isoformat(),
         )
 
-    def test_cursor_does_not_regress_when_event_returned_below_cursor(self):
-        """Defensive: if upstream ever serves an event with
-        ``start_time <= cursor`` (Frigate bug, replayed payload),
-        the cursor must not move backward."""
-        # Advance the cursor first so we have a meaningful "above".
-        ahead = self.start + timedelta( seconds = 100 )
-        self.monitor._poll_cursor_datetime = ahead
+    def test_sub_label_and_single_object_details(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, label = 'person' )
+        self.frigate.set_field( 'a', 'sub_label', 'jane' )
+        attrs = self.poll( 4 )[ 0 ].detail_attrs
+        self.assertEqual( attrs[ FrigateDetailKeys.SUB_LABEL ], 'jane' )
+        self.assertNotIn( FrigateDetailKeys.OBJECTS_SEEN, attrs )
+        self.assertNotIn( FrigateDetailKeys.ZONES, attrs )
 
-        # Return an event with start_time well below the cursor.
-        stale_start = self.start + timedelta( seconds = 5 )
-        self._set_events([
-            self._api_event( event_id = 'stale', start = stale_start,
-                             end = stale_start + timedelta( seconds = 1 )),
+    def test_end_response_gives_the_activity_clip(self):
+        """Joins what the monitor emits with what the connector reads."""
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, label = 'person' )
+        self.poll( 4 )
+        self.frigate.leave( 'a', 5 )
+        ended = self.poll_changes( 8, 12 )[ 0 ]
+        clip_ready_datetime = T0 + timedelta( seconds = 600 )
+        with patch.object( FrigateManager, 'get_recording_clip_url', return_value = 'url' ) as get_url, \
+             patch( 'hi.services.frigate.frigate_connector.datetimeproxy.now',
+                    return_value = clip_ready_datetime ):
+            stream = FrigateConnector().get_sensor_response_video_stream( sensor_response = ended )
+        self.assertEqual( stream.source_url, 'url' )
+        padding = timedelta( seconds = FrigateTimeouts.CLIP_PADDING_SECS )
+        get_url.assert_called_once_with(
+            camera_name = 'drive',
+            start_datetime = T0 + timedelta( seconds = 1 ) - padding,
+            end_datetime = T0 + timedelta( seconds = 4 ) + padding,
+        )
+
+    def test_duration_is_known_only_at_the_end(self):
+        self.frigate.appear( 'a', -1 )
+        started = self.poll_changes( 0, 20 )[ 0 ]
+        self.assertNotIn( FrigateDetailKeys.DURATION_SECS, started.detail_attrs )
+        self.frigate.stop( 'a', 22 )
+        ended = self.poll_changes( 24, 80 )[ 0 ]
+        self.assertEqual( ended.detail_attrs[ FrigateDetailKeys.DURATION_SECS ], '21.0' )
+
+    def test_only_the_end_has_a_clip(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1, label = 'car' )
+        changes = self.poll_changes( 4, 4 )
+        self.frigate.appear( 'b', 5, label = 'person' )
+        changes += self.poll_changes( 8, 8 )
+        self.frigate.leave( 'a', 9 )
+        self.frigate.leave( 'b', 9 )
+        changes += self.poll_changes( 12, 40 )
+        self.assertEqual( [ x.has_event_video_clip for x in changes ], [ False, False, True ] )
+        self.assertTrue( all( x.has_event_video_snapshot for x in changes ))
+
+    def test_no_clip_from_camera_that_does_not_record(self):
+        self.frigate.is_recording = False
+        self.frigate.appear( 'a', -1 )
+        self.poll( 0 )
+        self.frigate.leave( 'a', 1 )
+        ended = self.poll_changes( 4, 40 )[ 0 ]
+        self.assertFalse( ended.has_event_video_clip )
+
+
+class TestBoundaries( _MonitorTestBase ):
+
+    def test_hi_start_clears_stale_state_when_nothing_moves(self):
+        self.frigate.appear( 'a', -3600 )
+        self.frigate.stop( 'a', -3500 )
+        self.assertEqual( self.summarize( self.poll( 0 )), [ ( NONE, None, 0 ) ] )
+
+    def test_hi_restart_during_activity_begins_a_new_one_that_ends(self):
+        self.frigate.appear( 'a', -1, label = 'person' )
+        before = self.poll( 0 )
+        self.monitor = self.create_monitor()
+        after = self.poll( 10 )
+        self.assertEqual( self.summarize( after ), [ ( PERSON, START, 10 ) ] )
+        self.assertNotEqual( before[ 0 ].correlation_id, after[ 0 ].correlation_id )
+        self.frigate.stop( 'a', 12 )
+        ended = self.poll_changes( 14, 80 )
+        self.assertEqual( self.summarize( ended ), [ ( NONE, END, 10 ) ] )
+        self.assertEqual( ended[ 0 ].correlation_id, after[ 0 ].correlation_id )
+
+    def test_outage_emits_nothing_then_resolves_stale_activity(self):
+        self.frigate.appear( 'a', -1 )
+        self.poll( 0 )
+        self.frigate.are_lists_failing = True
+        with self.assertRaises( ValueError ):
+            self.poll( 4 )
+        self.frigate.are_lists_failing = False
+        self.frigate.leave( 'a', 30 )
+        self.frigate.appear( 'b', 100 )
+        self.frigate.leave( 'b', 110 )
+        self.assertEqual( self.summarize( self.poll( 120 )), [ ( NONE, END, 0 ) ] )
+        self.assertEqual( self.summarize( self.poll( 124 )), [ ( NONE, None, 124 ) ] )
+
+    def test_clock_going_back_ends_the_activity(self):
+        self.frigate.appear( 'a', -1 )
+        self.poll( 0 )
+        self.frigate.stop( 'a', 1 )
+        self.assertEqual( self.summarize( self.poll( -100 )), [ ( NONE, END, 0 ) ] )
+
+    def test_camera_list_failure_loses_no_movement(self):
+        self.poll( 0 )
+        self.frigate.appear( 'a', 1 )
+        self.frigate.leave( 'a', 3 )
+        self.frigate.are_cameras_failing = True
+        with self.assertRaises( ValueError ):
+            self.poll( 4 )
+        self.frigate.are_cameras_failing = False
+        self.assertEqual( self.summarize( self.poll( 8 )), [ ( CAR, START, 8 ) ] )
+
+    def test_malformed_records_do_not_stop_other_cameras(self):
+        self.frigate.camera_names = [ 'drive', 'yard' ]
+        self.poll( 0 )
+        self.frigate.appear( 'bad', 1, camera = 'drive' )
+        self.frigate.remove_field( 'bad', 'label' )
+        self.frigate.appear( 'a', 1, camera = 'yard', label = 'person' )
+        self.assertEqual( self.summarize( self.poll( 4, 'yard' )), [ ( PERSON, START, 4 ) ] )
+
+    def test_short_outage_does_not_split_activity(self):
+        self.frigate.appear( 'a', -1 )
+        self.poll( 0 )
+        self.assertEqual( self.poll( 30 ), [] )
+
+
+class FakeSensorResponseManager:
+    """Records what would become state changes: like the real one, it skips a
+    response whose value equals the latest. Can be made to fail."""
+
+    def __init__(self):
+        self.latest_value_map = {}
+        self.recorded = []
+        self.failures_remaining = 0
+        return
+
+    async def update_with_latest_sensor_response_lists( self, sensor_response_list_map ):
+        if self.failures_remaining:
+            self.failures_remaining -= 1
+            raise RuntimeError( 'database is locked' )
+        for integration_key, responses in sensor_response_list_map.items():
+            for response in sorted( responses, key = lambda x : x.timestamp ):
+                if response.value != self.latest_value_map.get( integration_key ):
+                    self.latest_value_map[ integration_key ] = response.value
+                    self.recorded.append( response )
+                continue
+            continue
+        return
+
+
+class TestDoWork( _MonitorTestBase ):
+
+    def setUp(self):
+        super().setUp()
+        self.sensor_response_manager = FakeSensorResponseManager()
+        self.monitor._sensor_response_manager = self.sensor_response_manager
+        return
+
+    def do_work( self, secs : float ):
+        self.mock_now.return_value = T0 + timedelta( seconds = secs )
+        try:
+            self.run_async( self.monitor.do_work() )
+        except RuntimeError:
+            pass
+        return
+
+    def recorded_changes(self) -> List:
+        return self.summarize([ x for x in self.sensor_response_manager.recorded if x.correlation_id ])
+
+    def test_unsupported_version_is_an_error_until_upgraded(self):
+        self.frigate.version = '0.14.1-f4f3cfa'
+        with patch.object( self.monitor, 'record_error' ) as mock_record_error:
+            self.do_work( 0 )
+        mock_record_error.assert_called_once()
+        self.assertEqual( self.sensor_response_manager.recorded, [] )
+        self.frigate.version = '0.15.0'
+        self.do_work( 4 )
+        self.assertEqual( len( self.sensor_response_manager.recorded ), 1 )
+
+    def test_unrecognized_version_is_allowed(self):
+        self.frigate.version = 'dev'
+        self.do_work( 0 )
+        self.assertEqual( len( self.sensor_response_manager.recorded ), 1 )
+
+    def test_changes_that_could_not_be_saved_are_saved_with_the_next_poll(self):
+        self.do_work( 0 )
+        self.frigate.appear( 'a', 1, label = 'person' )
+        self.sensor_response_manager.failures_remaining = 1
+        self.do_work( 4 )
+        self.do_work( 8 )
+        self.frigate.leave( 'a', 9 )
+        self.sensor_response_manager.failures_remaining = 2
+        for secs in [ 12, 16, 20 ]:
+            self.do_work( secs )
+            continue
+        self.assertEqual( self.recorded_changes(), [
+            ( PERSON, START, 4 ),
+            ( NONE, END, 8 ),
         ])
-        self.run_async( self._run() )
-        self.assertEqual( self.monitor._poll_cursor_datetime, ahead )
 
-    def test_duplicate_id_in_tracked_events_is_skipped(self):
-        """Cursor is monotonic so phase 1 shouldn't see an id that's
-        already in ``_tracked_events`` — but if it does (re-served by
-        Frigate after a clock blip), the tracked event must not be
-        replaced and no duplicate START must be emitted."""
-        from hi.services.frigate.frigate_models import TrackedFrigateEvent
-        existing_start = self.start + timedelta( seconds = 1 )
-        existing = FrigateEvent(
-            event_id = 'A',
-            camera_name = 'front_yard',
-            object_class = 'person',
-            start_datetime = existing_start,
+    def test_failed_object_requests_are_a_warning_not_healthy(self):
+        self.do_work( 0 )
+        self.frigate.appear( 'a', 1 )
+        self.frigate.failing_timeline_ids = { 'a' }
+        with patch.object( self.monitor, 'record_warning' ) as mock_record_warning, \
+             patch.object( self.monitor, 'record_healthy' ) as mock_record_healthy:
+            self.do_work( 4 )
+        mock_record_warning.assert_called_once()
+        mock_record_healthy.assert_not_called()
+
+    def test_settings_change_starts_afresh_and_checks_version_again(self):
+        self.monitor = FrigateMonitor()
+        self.monitor.frigate_manager_async = AsyncMock( return_value = self.frigate )
+        self.monitor.frigate_manager = Mock( return_value = self.frigate )
+        self.monitor.sensor_response_manager_async = AsyncMock(
+            return_value = self.sensor_response_manager )
+        self.monitor._sensor_response_manager = self.sensor_response_manager
+        self.frigate.register_change_listener = Mock()
+        self.frigate.add_subordinate_health_status_provider = Mock()
+        self.frigate.get_version_async = AsyncMock( return_value = '0.18.2' )
+        self.frigate.appear( 'a', -1, label = 'person' )
+        self.do_work( 0 )
+        self.frigate.register_change_listener.assert_called_with( self.monitor.refresh )
+        first_activity_id = self.monitor._activity_trackers[ 'drive' ].activity.activity_id
+        self.monitor.refresh()
+        self.do_work( 4 )
+        self.assertEqual( self.frigate.get_version_async.await_count, 2 )
+        self.assertNotEqual(
+            self.monitor._activity_trackers[ 'drive' ].activity.activity_id,
+            first_activity_id,
         )
-        original_tracked_event = TrackedFrigateEvent(
-            event = existing,
-            first_observed_at = self.start,
-        )
-        self.monitor._tracked_events[ 'A' ] = original_tracked_event
-
-        # Frigate returns the same id again (phase 2 will refresh it,
-        # so set the by-id mock too).
-        self._set_events([
-            self._api_event( event_id = 'A', start = existing_start, end = None ),
-        ])
-        self._set_event_by_id({
-            'A': self._api_event( event_id = 'A', start = existing_start, end = None ),
-        })
-        self.run_async( self._run() )
-
-        # Tracker object preserved (not replaced) — first_observed_at
-        # would have rolled forward otherwise.
-        self.assertIs( self.monitor._tracked_events[ 'A' ], original_tracked_event )
-        self.assertEqual( original_tracked_event.first_observed_at, self.start )
-
-
-class TestFrigateRefreshTrackedEventsPhase( _PipelineTestBase ):
-    """Phase 2: per-id refresh for events currently in the open set.
-
-    Each refresh is one ``GET /api/events/<id>``. Closed → emit END,
-    remove. 404 → force-close. Aged out → force-close. Still open →
-    keep, refresh snapshot."""
-
-    def _seed_open(
-            self, event_id = 'A', camera = 'front_yard',
-            first_observed_at = None,
-    ):
-        from hi.services.frigate.frigate_models import TrackedFrigateEvent
-        if first_observed_at is None:
-            first_observed_at = self.start
-        start = self.start + timedelta( seconds = 1 )
-        event = FrigateEvent(
-            event_id = event_id,
-            camera_name = camera,
-            object_class = 'person',
-            start_datetime = start,
-        )
-        self.monitor._tracked_events[ event_id ] = TrackedFrigateEvent(
-            event = event,
-            first_observed_at = first_observed_at,
-        )
-        # Advance cursor past the open event to mirror what phase 1
-        # would have done.
-        self.monitor._poll_cursor_datetime = start
-        return event
-
-    def test_closed_event_emits_end_and_clears_from_open_set(self):
-        """The headline bug fix: a previously-open event, now closed
-        in Frigate, must emit an END row with correlation_id matching
-        the original event."""
-        self._seed_open( event_id = 'A' )
-        end_dt = self.start + timedelta( seconds = 30 )
-        self._set_event_by_id({
-            'A': self._api_event(
-                event_id = 'A',
-                start = self.start + timedelta( seconds = 1 ),
-                end = end_dt,
-            ),
-        })
-        responses = self.run_async( self._run() )
-
-        self.assertNotIn( 'A', self.monitor._tracked_events )
-        obj = self._find_response( responses, 'front_yard' )
-        self.assertEqual( obj.correlation_role, CorrelationRole.END )
-        self.assertEqual( obj.correlation_id, 'A' )
-        self.assertEqual( obj.value, str( EntityStateValue.OBJECT_NONE ) )
-        self.assertEqual( obj.timestamp, end_dt )
-
-    def test_still_open_event_stays_tracked(self):
-        self._seed_open( event_id = 'A' )
-        self._set_event_by_id({
-            'A': self._api_event(
-                event_id = 'A',
-                start = self.start + timedelta( seconds = 1 ),
-                end = None,
-            ),
-        })
-        self.run_async( self._run() )
-        self.assertIn( 'A', self.monitor._tracked_events )
-
-    def test_404_force_closes_and_removes(self):
-        """Frigate dropped the event (cleared from history) → end the
-        correlation pair with a synthesized END so the UI doesn't show
-        a dangling start."""
-        self._seed_open( event_id = 'gone' )
-        self._set_event_by_id({})  # any id → 404
-        responses = self.run_async( self._run() )
-
-        self.assertNotIn( 'gone', self.monitor._tracked_events )
-        obj = self._find_response( responses, 'front_yard' )
-        self.assertEqual( obj.correlation_role, CorrelationRole.END )
-        self.assertEqual( obj.correlation_id, 'gone' )
-
-    def test_force_close_timeout_fires_on_aged_open_event(self):
-        very_old = self.start - timedelta(
-            seconds = self.monitor.MAX_OPEN_EVENT_AGE_SECS + 60,
-        )
-        self._seed_open( event_id = 'old', first_observed_at = very_old )
-        self._set_event_by_id({
-            'old': self._api_event(
-                event_id = 'old',
-                start = self.start + timedelta( seconds = 1 ),
-                end = None,
-            ),
-        })
-        responses = self.run_async( self._run() )
-
-        self.assertNotIn( 'old', self.monitor._tracked_events )
-        obj = self._find_response( responses, 'front_yard' )
-        self.assertEqual( obj.correlation_role, CorrelationRole.END )
-        self.assertEqual( obj.correlation_id, 'old' )
-
-    def test_transient_failure_keeps_event_and_does_not_force_close(self):
-        """Non-404 failures (network blip, 500) shouldn't force-close
-        unless the age timeout has also been crossed. Next cycle
-        retries the refresh."""
-        self._seed_open( event_id = 'A', first_observed_at = self.start )
-
-        async def boom( event_id ):
-            raise ValueError( 'simulated transport failure' )
-        self.mock_manager.get_event_async = Mock( side_effect = boom )
-
-        responses = self.run_async( self._run() )
-        self.assertIn( 'A', self.monitor._tracked_events )
-        # No END emitted for the still-tracked event.
-        with self.assertRaises( AssertionError ):
-            obj = self._find_response( responses, 'front_yard' )
-            self.assertEqual( obj.correlation_role, CorrelationRole.END )
-
-    def test_malformed_refresh_payload_leaves_event_tracked(self):
-        """If the direct-fetch returns a payload we can't parse, the
-        open event must stay in the tracking set so a later cycle can
-        retry — dropping it silently would orphan the START with no
-        END pair."""
-        self._seed_open( event_id = 'A' )
-        # By-id returns a dict missing required fields → from_api_dict
-        # raises, and the refresh path logs + continues.
-        self._set_event_by_id({
-            'A': { 'id': 'A', 'camera': 'front_yard' },  # no label / start_time
-        })
-        responses = self.run_async( self._run() )
-        self.assertIn( 'A', self.monitor._tracked_events )
-        # No END emitted for the still-tracked event.
-        with self.assertRaises( AssertionError ):
-            obj = self._find_response( responses, 'front_yard' )
-            self.assertEqual( obj.correlation_role, CorrelationRole.END )
-
-
-class TestFrigateHeartbeatPhase( _PipelineTestBase ):
-    """Phase 3: OBJECT_NONE heartbeat for cameras with no activity
-    this cycle and no event in the open set. Without this, a camera
-    that's been quiet since startup would never produce a response."""
-
-    def test_idle_camera_gets_object_none_heartbeat(self):
-        self._set_cameras([ 'driveway' ])
-        responses = self.run_async( self._run() )
-        obj = self._find_response( responses, 'driveway' )
-        self.assertEqual( obj.value, str( EntityStateValue.OBJECT_NONE ) )
-        self.assertIsNone( obj.correlation_role )
-
-    def test_camera_with_open_event_skips_heartbeat(self):
-        """A camera that's actively tracking an open event must not
-        get an OBJECT_NONE clobber — phase 2's END (or future close)
-        is what drives its state."""
-        from hi.services.frigate.frigate_models import TrackedFrigateEvent
-        event = FrigateEvent(
-            event_id = 'A',
-            camera_name = 'front_yard',
-            object_class = 'person',
-            start_datetime = self.start + timedelta( seconds = 1 ),
-        )
-        self.monitor._tracked_events[ 'A' ] = TrackedFrigateEvent(
-            event = event,
-            first_observed_at = self.start,
-        )
-        # Refresh keeps it open.
-        self._set_event_by_id({
-            'A': self._api_event(
-                event_id = 'A',
-                start = self.start + timedelta( seconds = 1 ),
-                end = None,
-            ),
-        })
-        self._set_cameras([ 'front_yard', 'back_door' ])
-        responses = self.run_async( self._run() )
-
-        # back_door gets a heartbeat; front_yard does not get clobbered.
-        back = self._find_response( responses, 'back_door' )
-        self.assertEqual( back.value, str( EntityStateValue.OBJECT_NONE ) )
-        self.assertIsNone( back.correlation_role )
-        # front_yard's response should NOT be OBJECT_NONE — Phase 2
-        # left it alone (event still open, no END this cycle).
-        target = (
-            f'{FrigateManager.OBJECT_PRESENCE_SENSOR_PREFIX}.front_yard'
-        )
-        for integration_key in responses.keys():
-            if integration_key.integration_name == target:
-                self.fail(
-                    'front_yard should not receive a phase-3 heartbeat'
-                    ' while it has an open event in the tracking set.'
-                )
-
-    def test_camera_active_this_cycle_skips_heartbeat(self):
-        """A camera whose START was emitted this cycle (phase 1) must
-        not also get a phase-3 OBJECT_NONE."""
-        s = self.start + timedelta( seconds = 5 )
-        self._set_events([
-            self._api_event( event_id = 'A', start = s, end = None ),
-        ])
-        self._set_event_by_id({
-            'A': self._api_event( event_id = 'A', start = s, end = None ),
-        })
-        self._set_cameras([ 'front_yard' ])
-        responses = self.run_async( self._run() )
-
-        obj = self._find_response( responses, 'front_yard' )
-        # Phase 1's START survives — not overwritten by an OBJECT_NONE.
-        self.assertEqual( obj.correlation_role, CorrelationRole.START )
-
-    def test_camera_list_fetch_failure_does_not_break_pipeline(self):
-        """A transient failure on ``get_cameras_async`` must not
-        propagate — phases 1 and 2 may have produced legitimate
-        responses that should still be delivered, just no heartbeat
-        responses this cycle."""
-        async def boom():
-            raise ValueError( 'simulated camera list failure' )
-        self.mock_manager.get_cameras_async = Mock( side_effect = boom )
-
-        # No phase-1 or phase-2 activity either — pipeline must still
-        # return a dict without raising.
-        result = self.run_async( self._run() )
-        self.assertEqual( result, {} )
-
-
-class TestFrigateOpenCloseTransitionAcrossCycles( _PipelineTestBase ):
-    """End-to-end: the bug we're fixing. A typical motion event sees
-    its open form on cycle N and its closed form on cycle N+1. The
-    old pipeline lost the closure to Frigate's strict ``>`` filter on
-    ``start_time``. The new pipeline tracks the event by id."""
-
-    def test_open_then_close_emits_paired_start_and_end_rows(self):
-        start_dt = self.start + timedelta( seconds = 5 )
-        end_dt = self.start + timedelta( seconds = 30 )
-
-        # Cycle 1: cursor scan returns the open event.
-        self._set_events([
-            self._api_event( event_id = 'evt', start = start_dt, end = None ),
-        ])
-        self._set_event_by_id({
-            'evt': self._api_event( event_id = 'evt', start = start_dt, end = None ),
-        })
-        cycle1 = self.run_async( self._run() )
-        start_obj = self._find_response( cycle1, 'front_yard' )
-        self.assertEqual( start_obj.correlation_role, CorrelationRole.START )
-        self.assertEqual( start_obj.correlation_id, 'evt' )
-
-        # Cycle 2: cursor scan returns nothing (cursor has advanced
-        # past the event's start_time). Phase 2's direct fetch
-        # returns the now-closed form → END emitted.
-        self._set_events([])
-        self._set_event_by_id({
-            'evt': self._api_event(
-                event_id = 'evt', start = start_dt, end = end_dt,
-            ),
-        })
-        cycle2 = self.run_async( self._run() )
-        end_obj = self._find_response( cycle2, 'front_yard' )
-        self.assertEqual( end_obj.correlation_role, CorrelationRole.END )
-        self.assertEqual( end_obj.correlation_id, 'evt' )
-        self.assertEqual( end_obj.timestamp, end_dt )
-
-        # Open set is empty again — ready to receive the next event.
-        self.assertEqual( self.monitor._tracked_events, {} )
-
-    def test_object_class_switch_within_one_cycle_emits_both_transitions(self):
-        """Person→Car switch within one poll cycle: Frigate closes the
-        prior Person event and opens a Car event. HI's cursor scan
-        sees the new Car; phase 2 refresh sees the closed Person. Both
-        responses must travel in the per-key list — collapse to one
-        would silently drop the Car START and a downstream rule on
-        ``OBJECT_PRESENCE NEQ OBJECT_NONE`` would fail to re-fire."""
-        # Cycle 1: Person event is open.
-        person_start = self.start + timedelta( seconds = 1 )
-        self._set_events([
-            self._api_event(
-                event_id = 'p', start = person_start, end = None,
-                label = 'person',
-            ),
-        ])
-        self._set_event_by_id({
-            'p': self._api_event(
-                event_id = 'p', start = person_start, end = None,
-                label = 'person',
-            ),
-        })
-        self.run_async( self._run() )
-        self.assertIn( 'p', self.monitor._tracked_events )
-
-        # Cycle 2: user switched Person → Car. Simulator closes the
-        # Person event and opens a Car event with a later start_time.
-        person_end = person_start + timedelta( seconds = 5 )
-        car_start = person_end + timedelta( milliseconds = 1 )
-        self._set_events([
-            self._api_event(
-                event_id = 'c', start = car_start, end = None,
-                label = 'car',
-            ),
-        ])
-        self._set_event_by_id({
-            'p': self._api_event(
-                event_id = 'p', start = person_start, end = person_end,
-                label = 'person',
-            ),
-            'c': self._api_event(
-                event_id = 'c', start = car_start, end = None,
-                label = 'car',
-            ),
-        })
-        cycle2 = self.run_async( self._run() )
-
-        # Person END (phase 2) and Car START (phase 1) must BOTH be
-        # in front_yard's response list, in chronological order. The
-        # SensorResponseManager records each transition independently.
-        response_list = self._find_responses( cycle2, 'front_yard' )
-        sorted_responses = sorted( response_list, key = lambda r : r.timestamp )
-        self.assertEqual( len( sorted_responses ), 2 )
-        self.assertEqual( sorted_responses[ 0 ].correlation_role, CorrelationRole.END )
-        self.assertEqual( sorted_responses[ 0 ].correlation_id, 'p' )
-        self.assertEqual( sorted_responses[ 1 ].correlation_role, CorrelationRole.START )
-        self.assertEqual( sorted_responses[ 1 ].correlation_id, 'c' )
-
-        # Open set has swapped contents: Person gone, Car tracked.
-        self.assertNotIn( 'p', self.monitor._tracked_events )
-        self.assertIn( 'c', self.monitor._tracked_events )
-
-
