@@ -9,7 +9,7 @@ An integration provides video through two independent gateway methods on its con
 - `get_entity_video_stream( entity )` returns a `VideoStream` (`hi/apps/entity/transient_models.py`): a `stream_type`, a `source_url` and `metadata`. Only for entities with `has_video_stream`.
 - `get_entity_video_snapshot( entity )` returns a `VideoSnapshot`: the URL of a still image. Only for entities with `has_video_snapshot`.
 
-An entity may have either, both or neither. The console live view (`console/panes/entity_live_view.html`) prefers the stream and falls back to the snapshot, refreshed at the entity's `video_snapshot_stream_fps` when that is set.
+An entity may have either, both or neither. The console live view (`console/panes/entity_live_view.html`) chooses by the flags: an entity with `has_video_stream` shows its stream, or the "Live Stream Unavailable" placeholder when the gateway returns none; otherwise it shows the snapshot, refreshed at the entity's `video_snapshot_stream_fps` when that is set. Falling back to the snapshot at runtime is the live player's job (below).
 
 ## Stream Types
 
@@ -46,7 +46,7 @@ The script has three parts:
 
 The `snapshot` state has three reasons (`FallbackReason`):
 
-- `codec`: the browser can't decode the stream. Permanent for the page; it never retries.
+- `codec`: the browser can't decode the stream. Permanent for this player: it never retries, though a re-render creates a new player that tries again.
 - `unreachable`: reconnecting for 20 seconds. Retries continue, and the player goes live when one succeeds.
 - `device`: the device lacks the `live_video` [device capability](device-capabilities.md). It never connects, and no reason text is shown, since the device was set up that way.
 

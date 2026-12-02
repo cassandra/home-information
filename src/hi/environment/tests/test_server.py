@@ -248,9 +248,10 @@ class EnvironmentSettingsGetTestCase(BaseTestCase):
 
     def test_extra_csp_websocket_urls_mirror_http_urls(self):
         env = self._get_with(HI_EXTRA_CSP_URLS='http://frigate:5000 https://nvr:8443')
-        self.assertIn('ws://frigate:5000', env.extra_csp_websocket_urls)
-        self.assertIn('wss://nvr:8443', env.extra_csp_websocket_urls)
-        self.assertFalse(any(url.startswith('http') for url in env.extra_csp_websocket_urls))
+        websocket_urls = env.extra_csp_websocket_urls
+        self.assertIn('ws://frigate:5000', websocket_urls)
+        self.assertIn('wss://nvr:8443', websocket_urls)
+        self.assertTrue(all(url.startswith(('ws://', 'wss://')) for url in websocket_urls))
 
     def test_email_use_tls_forces_ssl_off(self):
         env = self._get_with(HI_EMAIL_USE_TLS='true', HI_EMAIL_USE_SSL='true')

@@ -54,6 +54,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         self._frigate_client : Optional[ FrigateClient ] = None
         self._attribute_map : Dict[ FrigateAttributeType, IntegrationAttribute ] = {}
         self._camera_map : Dict[ str, FrigateCamera ] = {}
+        self._is_camera_map_loaded = False
         self._polling_interval_secs = FrigateTimeouts.POLLING_INTERVAL_SECS
         self.add_api_health_status_provider( self )
         return
@@ -84,6 +85,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         self._frigate_client = None
         self._attribute_map = {}
         self._camera_map = {}
+        self._is_camera_map_loaded = False
         try:
             integration = Integration.objects.get(
                 integration_id = FrigateMetaData.integration_id,
@@ -197,11 +199,11 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         with self.api_call_context( 'frigate_cameras' ):
             return client.get_cameras()
 
-    def get_camera_map( self ) -> Dict[ str, FrigateCamera ]:
+    def refresh_camera_map( self ) -> Dict[ str, FrigateCamera ]:
         """Cameras by name, parsed from ``get_cameras()``, skipping
         malformed ones. Also kept for ``get_camera_stream_names()``, so
-        page renders read the monitor's latest poll instead of calling
-        Frigate."""
+        page renders read the latest sync or monitor poll instead of
+        calling Frigate."""
         camera_map = {}
         for api_camera in self.get_cameras():
             try:
@@ -212,18 +214,26 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             camera_map[ camera.name ] = camera
             continue
         self._camera_map = camera_map
+        self._is_camera_map_loaded = True
         return camera_map
 
-    async def get_camera_map_async( self ) -> Dict[ str, FrigateCamera ]:
+    async def refresh_camera_map_async( self ) -> Dict[ str, FrigateCamera ]:
         return await sync_to_async(
-            self.get_camera_map,
+            self.refresh_camera_map,
             thread_sensitive = True,
         )()
 
     def get_camera_stream_names( self, camera_name : str ) -> Tuple[ str, ... ]:
         """A camera's go2rtc stream names, main stream first, as of the
-        last ``get_camera_map()``. Frigate's default when the camera has
-        not been fetched yet."""
+        latest refresh. With none since the client was built (e.g., a
+        render before the monitor's first poll), refreshes once. Frigate's
+        default names when that fails or the camera is unknown."""
+        if not self._is_camera_map_loaded:
+            self._is_camera_map_loaded = True  # One attempt, not one per render.
+            try:
+                self.refresh_camera_map()
+            except Exception as e:
+                logger.warning( f'Could not fetch Frigate cameras: {e}' )
         camera = self._camera_map.get( camera_name )
         if camera is None:
             return FrigateCamera.default_stream_names( camera_name = camera_name )

@@ -172,13 +172,16 @@ WebSocket URL of go2rtc's API, which Frigate's web server proxies at
 Frigate-specific: see [Live Video](../frontend/live-video.md).
 
 - **Stream name.** `FrigateCamera.stream_names` comes from the camera's
-  `live.streams` (label to go2rtc stream name, main first), or the camera
-  name when there is none, which is Frigate's default. All names go in the
+  `live.streams` (label to go2rtc stream name, main first; Frigate 0.16+),
+  its single `live.stream_name` (0.15), or the camera name when there is
+  neither, which is Frigate's default. All names go in the
   stream's `AVAILABLE_STREAMS` metadata; the main one is played.
 - **No API call per render.** `get_entity_video_stream()` runs for every
   camera on every render, so it reads the camera map that
-  `FrigateManager.get_camera_map()` keeps from the monitor's latest poll.
-  Before the first poll it falls back to the camera name.
+  `FrigateManager.refresh_camera_map()` keeps from the latest sync, sync
+  check or monitor poll. With none since the client was built (e.g., right
+  after startup), the first render fetches it once; if that fails, the
+  camera name is used.
 - **No credentials.** The browser connects directly, without the
   configured `Authorization` header, as it does for snapshots and clips.
 - The snapshot stays: it is the player's poster, and its fallback when the

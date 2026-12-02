@@ -60,11 +60,13 @@ CONTENT_SECURITY_POLICY = {
             "'unsafe-inline'",
             "'unsafe-eval'",
         ) + ENV.EXTRA_CSP_URLS,
+        # blob: for live video played through Media Source Extensions.
         'media-src': (
             "'self'",
             "'unsafe-inline'",
             "'unsafe-eval'",
             'data:',
+            'blob:',
         ) + ENV.EXTRA_CSP_URLS,
         'img-src': (
             "'self'",

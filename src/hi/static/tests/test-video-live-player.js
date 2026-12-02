@@ -268,6 +268,65 @@
         });
     });
 
+    QUnit.module( 'Go2rtcMseTransport', function() {
+        const GO2RTC_CODECS_NOT_MATCHED =
+            'mse: streams: codecs not matched: video:H264 => video:H265';
+
+        function createTransport() {
+            const calls = [];
+            const listener = {
+                onLive: () => calls.push([ 'live' ]),
+                onUnsupported: () => calls.push([ 'unsupported' ]),
+                onFailure: ( message ) => calls.push([ 'failure', message ]),
+            };
+            const Transport = liveVideo.LivePlayerRegistry.transportsByStreamType[ 'go2rtc' ];
+            const transport = new Transport( document.createElement( 'video' ), 'ws://frigate/x', listener );
+            return { transport: transport, calls: calls };
+        }
+
+        function errorMessage( value ) {
+            return JSON.stringify({ type: 'error', value: value });
+        }
+
+        QUnit.test( 'codec mismatch error is unsupported', function( assert ) {
+            const { transport, calls } = createTransport();
+            transport._handleMessage( errorMessage( GO2RTC_CODECS_NOT_MATCHED ));
+            assert.deepEqual( calls, [[ 'unsupported' ]] );
+        });
+
+        QUnit.test( 'other errors are failures', function( assert ) {
+            const { transport, calls } = createTransport();
+            transport._handleMessage( errorMessage( 'mse: stream not found' ));
+            assert.deepEqual( calls, [[ 'failure', 'mse: stream not found' ]] );
+        });
+
+        QUnit.test( 'unparseable text and early segments are ignored', function( assert ) {
+            const { transport, calls } = createTransport();
+            transport._handleMessage( 'not json' );
+            transport._handleMessage( new ArrayBuffer( 8 ));
+            assert.deepEqual( calls, [] );
+        });
+
+        QUnit.test( 'nothing is reported after close', function( assert ) {
+            const { transport, calls } = createTransport();
+            transport.close();
+            transport._handleMessage( errorMessage( 'mse: stream not found' ));
+            assert.deepEqual( calls, [] );
+        });
+
+        QUnit.test( 'a rejected source is unsupported, other media errors failures', function( assert ) {
+            for ( const [ code, expected ] of [
+                [ MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED, 'unsupported' ],
+                [ MediaError.MEDIA_ERR_DECODE, 'failure' ],
+            ]) {
+                const { transport, calls } = createTransport();
+                transport.video = { error: { code: code, message: 'media' } };
+                transport._reportVideoError();
+                assert.strictEqual( calls[ 0 ][ 0 ], expected, `code ${code}` );
+            }
+        });
+    });
+
     QUnit.module( 'LivePlayerRegistry', function( hooks ) {
         const registry = liveVideo.LivePlayerRegistry;
 
@@ -285,6 +344,15 @@
             registry.mount( element );
             assert.strictEqual( element.dataset.state, PlayerState.OFFLINE );
             assert.false( registry.players.has( element ));
+        });
+
+        QUnit.test( 'closeWithin unmounts players before their content is removed', function( assert ) {
+            const element = createPlayerElement({ streamType: 'test-fake' });
+            registry.reconcile();
+            assert.true( registry.players.has( element ));
+            registry.closeWithin( $( '#qunit-fixture' ));
+            assert.false( registry.players.has( element ));
+            assert.strictEqual( registry.inViewObservers.size, 0, 'idle observer released' );
         });
 
         QUnit.test( 'reconcile unmounts removed elements and mounts new ones', function( assert ) {

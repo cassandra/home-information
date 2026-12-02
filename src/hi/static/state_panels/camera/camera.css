@@ -83,7 +83,7 @@
     /* single camera in a tighter chrome.                             */
     min-height: 200px;
 }
-.hi-state-panel-camera--modal .stream .video-container img,
+.hi-state-panel-camera--modal .stream .video-container img:not(.hi-live-player-snapshot),
 .hi-state-panel-camera--modal .stream .video-container video,
 .hi-state-panel-camera--modal .stream img.img-fluid {
     height: auto;
@@ -256,6 +256,6 @@
 }
 
 /* Small tiles: badge dot only, no label text. */
-.collection-tile-grid--small .hi-live-player-badge [data-for-state] {
+.collection-tile-grid--small .hi-live-player .hi-live-player-badge [data-for-state] {
     display: none;
 }

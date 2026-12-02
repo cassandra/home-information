@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 from django.http import Http404
 from requests import get
 
-from .constants import FrigateApi, FrigateTimeouts
+from .constants import FrigateApi, FrigateCameraDictKeys, FrigateTimeouts
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +75,8 @@ class FrigateClient:
         """Camera list, derived from the ``cameras`` map in
         ``/api/config``. Frigate exposes its camera set through the
         live config rather than a dedicated endpoint. Each returned
-        dict carries ``{'name': <camera_name>, 'config': <per-camera
-        config dict>, 'go2rtc_stream_names': <list>}``, the last being
-        the restreamed go2rtc streams a camera's live view can play."""
+        dict carries the camera name, its config, and the go2rtc
+        streams its live view can play (``FrigateCameraDictKeys``)."""
         config_data = self._get_config()
         cameras_map = config_data.get( 'cameras' )
         if not isinstance( cameras_map, dict ):
@@ -90,9 +89,9 @@ class FrigateClient:
         go2rtc_stream_names = list( go2rtc_streams ) if isinstance( go2rtc_streams, dict ) else []
         return [
             {
-                'name': camera_name,
-                'config': camera_config,
-                'go2rtc_stream_names': go2rtc_stream_names,
+                FrigateCameraDictKeys.NAME: camera_name,
+                FrigateCameraDictKeys.CONFIG: camera_config,
+                FrigateCameraDictKeys.GO2RTC_STREAM_NAMES: go2rtc_stream_names,
             }
             for camera_name, camera_config in cameras_map.items()
         ]

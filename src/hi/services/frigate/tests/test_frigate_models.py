@@ -200,6 +200,8 @@ class TestFrigateCamera( SimpleTestCase ):
                   ( 'drive_sub', ) ),
                 ( { 'live': { 'streams': {} } }, ( 'drive', ) ),
                 ( { 'live': { 'streams': [ 'drive_main' ] } }, ( 'drive', ) ),
+                ( { 'live': { 'stream_name': 'drive_main' } }, ( 'drive_main', ) ),  # 0.15
+                ( { 'live': { 'stream_name': '' } }, ( 'drive', ) ),
                 ( { 'live': None }, ( 'drive', ) ),
                 ( {}, ( 'drive', ) ),
                 ( None, ( 'drive', ) ),
@@ -207,7 +209,17 @@ class TestFrigateCamera( SimpleTestCase ):
             with self.subTest( config = config ):
                 camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
                 self.assertEqual( camera.stream_names, expected )
-                self.assertEqual( camera.main_stream_name, expected[ 0 ] )
+            continue
+
+    def test_display_name_prefers_friendly_name(self):
+        for config, expected in [
+                ( { 'friendly_name': 'Driveway' }, 'Driveway' ),
+                ( { 'friendly_name': '' }, 'drive' ),
+                ( {}, 'drive' ),
+        ]:
+            with self.subTest( config = config ):
+                camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
+                self.assertEqual( camera.display_name, expected )
             continue
 
     def test_live_stream_needs_main_stream_restreamed(self):

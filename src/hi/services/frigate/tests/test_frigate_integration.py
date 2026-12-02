@@ -85,18 +85,42 @@ class TestFrigateManagerSnapshotUrls( TestCase ):
             )
 
 
-class TestFrigateManagerLiveStream( TestCase ):
-    """go2rtc stream URLs and the camera cache they are resolved from."""
+class _FrigateCameraMapTestBase( TestCase ):
+    """Resets the singleton manager's camera map around each test and
+    stubs Frigate at the client boundary."""
+
+    API_CAMERAS = [
+        {
+            'name': 'front_yard',
+            'config': { 'live': { 'streams': { 'Main': 'front_main', 'Sub': 'front_sub' } } },
+            'go2rtc_stream_names': [ 'front_main', 'front_sub' ],
+        },
+        { 'config': {} },  # Malformed: no name.
+    ]
 
     def setUp(self):
         self.manager = FrigateManager()
-        self.addCleanup( setattr, self.manager, '_camera_map', {} )
+        self._reset_camera_map()
+        self.addCleanup( self._reset_camera_map )
+
+    def _reset_camera_map(self):
+        self.manager._camera_map = {}
+        self.manager._is_camera_map_loaded = False
 
     def _patch_client( self, client ):
         return patch.object(
             type( self.manager ), 'frigate_client',
             new_callable = lambda: property( lambda _ : client ),
         )
+
+    def _client_with_cameras( self, base_url = 'http://frigate.example' ):
+        client = Mock( base_url = base_url )
+        client.get_cameras.return_value = self.API_CAMERAS
+        return client
+
+
+class TestFrigateManagerLiveStream( _FrigateCameraMapTestBase ):
+    """go2rtc stream URLs and the camera cache they are resolved from."""
 
     def test_live_stream_url_follows_base_url(self):
         for base_url, expected in [
@@ -121,66 +145,83 @@ class TestFrigateManagerLiveStream( TestCase ):
         with self._patch_client( None ):
             self.assertIsNone( self.manager.get_live_stream_url( stream_name = 'front_yard' ))
 
-    def test_camera_map_skips_malformed_and_caches_stream_names(self):
-        api_cameras = [
-            { 'name': 'front_yard', 'config': { 'live': { 'streams': { 'Main': 'front_main' } } } },
-            { 'config': {} },
-        ]
-        self.assertEqual(
-            self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
-            ( 'front_yard', ),
-        )
-        with patch.object( FrigateManager, 'get_cameras', return_value = api_cameras ):
-            camera_map = self.manager.get_camera_map()
+    def test_refresh_skips_malformed_and_caches_stream_names(self):
+        client = self._client_with_cameras()
+        with self._patch_client( client ):
+            camera_map = self.manager.refresh_camera_map()
+            stream_names = self.manager.get_camera_stream_names( camera_name = 'front_yard' )
         self.assertEqual( list( camera_map ), [ 'front_yard' ] )
-        self.assertEqual(
-            self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
-            ( 'front_main', ),
-        )
+        self.assertEqual( stream_names, ( 'front_main', 'front_sub' ))
+        self.assertEqual( client.get_cameras.call_count, 1, 'served from the cache' )
+
+    def test_stream_names_before_any_refresh_fetch_once(self):
+        client = self._client_with_cameras()
+        with self._patch_client( client ):
+            self.assertEqual(
+                self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
+                ( 'front_main', 'front_sub' ),
+            )
+            self.manager.get_camera_stream_names( camera_name = 'unknown' )
+        self.assertEqual( client.get_cameras.call_count, 1 )
+
+    def test_stream_names_default_when_fetch_fails_without_retrying(self):
+        client = Mock( base_url = 'http://frigate.example' )
+        client.get_cameras.side_effect = ConnectionError( 'down' )
+        with self._patch_client( client ):
+            for _ in range( 2 ):
+                self.assertEqual(
+                    self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
+                    ( 'front_yard', ),
+                )
+                continue
+        self.assertEqual( client.get_cameras.call_count, 1 )
 
 
-class TestFrigateGatewayEntityLiveStream( TestCase ):
+class TestFrigateGatewayEntityLiveStream( _FrigateCameraMapTestBase ):
 
     def setUp(self):
+        super().setUp()
         self.gateway = FrigateConnector()
 
     def _make_camera_entity( self,
                              has_video_stream  : bool = True,
-                             integration_id    : str  = None ) -> Entity:
+                             integration_id    : str  = None,
+                             integration_name  : str  = 'camera.front_yard' ) -> Entity:
         return Entity(
             name = 'Front Yard',
             entity_type_str = str( EntityType.CAMERA ),
             integration_id = integration_id or FrigateMetaData.integration_id,
-            integration_name = 'camera.front_yard',
+            integration_name = integration_name,
             has_video_snapshot = True,
             has_video_stream = has_video_stream,
         )
 
     def test_returns_go2rtc_stream_for_main_stream(self):
         entity = self._make_camera_entity()
-        with patch.object( FrigateManager, 'get_camera_stream_names',
-                           return_value = ( 'front_main', 'front_sub' )), \
-             patch.object( FrigateManager, 'get_live_stream_url',
-                           side_effect = lambda stream_name: f'ws://f/{stream_name}' ):
+        with self._patch_client( self._client_with_cameras() ):
             video_stream = self.gateway.get_entity_video_stream( entity = entity )
         self.assertEqual( video_stream.stream_type, VideoStreamType.GO2RTC )
-        self.assertEqual( video_stream.source_url, 'ws://f/front_main' )
+        self.assertEqual( video_stream.source_url,
+                          'ws://frigate.example/live/mse/api/ws?src=front_main' )
         self.assertEqual(
             video_stream.metadata[ VideoStreamMetadataKeys.AVAILABLE_STREAMS ],
             [ 'front_main', 'front_sub' ],
         )
 
     def test_returns_none_when_unavailable(self):
-        for has_video_stream, integration_id, url in [
-                ( False, None, 'ws://f/front_yard' ),
-                ( True, 'some.other.integration', 'ws://f/front_yard' ),
-                ( True, None, None ),
+        client = self._client_with_cameras()
+        for has_video_stream, integration_id, integration_name, active_client in [
+                ( False, None, 'camera.front_yard', client ),
+                ( True, 'some.other.integration', 'camera.front_yard', client ),
+                ( True, None, 'system', client ),
+                ( True, None, 'camera.front_yard', None ),
         ]:
-            with self.subTest( has_video_stream = has_video_stream,
-                               integration_id = integration_id, url = url ):
+            with self.subTest( has_video_stream = has_video_stream, integration_id = integration_id,
+                               integration_name = integration_name, has_client = bool( active_client )):
                 entity = self._make_camera_entity( has_video_stream = has_video_stream,
-                                                   integration_id = integration_id )
-                with patch.object( FrigateManager, 'get_live_stream_url', return_value = url ):
+                                                   integration_id = integration_id,
+                                                   integration_name = integration_name )
+                with self._patch_client( active_client ):
                     self.assertIsNone( self.gateway.get_entity_video_stream( entity = entity ))
             continue
 

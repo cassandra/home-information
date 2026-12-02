@@ -51,8 +51,10 @@ class FrigateApi:
     # --- /api/config per-camera fields ---
     RECORD_FIELD = 'record'
     ENABLED_FIELD = 'enabled'
+    FRIENDLY_NAME_FIELD = 'friendly_name'
     LIVE_FIELD = 'live'
-    STREAMS_FIELD = 'streams'  # Label -> go2rtc stream name; first is the main stream
+    STREAMS_FIELD = 'streams'          # 0.16+: label -> go2rtc stream name; first is the main stream
+    LIVE_STREAM_NAME_FIELD = 'stream_name'  # 0.15: the one go2rtc stream name
 
     # --- /api/config top-level go2rtc fields ---
     GO2RTC_FIELD = 'go2rtc'    # Its STREAMS_FIELD maps stream name -> sources
@@ -72,6 +74,14 @@ class FrigateApi:
     OBJECT_CLASS_DOG = 'dog'
     OBJECT_CLASS_CAT = 'cat'
     OBJECT_CLASS_PACKAGE = 'package'
+
+
+class FrigateCameraDictKeys:
+    """Keys of each ``FrigateClient.get_cameras()`` entry, which
+    ``FrigateCamera.from_api_dict()`` parses."""
+    NAME = 'name'
+    CONFIG = 'config'                            # The camera's own config
+    GO2RTC_STREAM_NAMES = 'go2rtc_stream_names'  # Streams go2rtc restreams
 
 
 class FrigateDetailKeys:

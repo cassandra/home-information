@@ -89,8 +89,8 @@ WebSocket rather than a long-lived web request, so all cameras can play
 at once, e.g., in a collection of every camera.
 
 - **HI** plays the camera's main stream: the first entry of the camera's
-  `live.streams` in Frigate's configuration, or the go2rtc stream named
-  after the camera when there is none.
+  `live.streams` in Frigate's configuration (`live.stream_name` on Frigate
+  0.15), or the go2rtc stream named after the camera when there is none.
 - A camera whose main stream isn't restreamed by go2rtc (Frigate's
   `go2rtc` configuration) shows a still image refreshed every second
   instead. After changing Frigate's go2rtc configuration, click **UPDATE**
@@ -165,7 +165,9 @@ Hover over the camera, or open it, to see the reason:
 - **"Live stream unreachable. Retrying."** **HI** could not get live video
   from Frigate for 20 seconds. Check that Frigate is running and that
   Frigate's own live view works. **HI** switches back to live video on
-  its own once the stream is back.
+  its own once the stream is back. If you open **HI** over `https://` and
+  Frigate's Base URL is `http://`, browsers block the live video
+  connection as mixed content: use the same scheme for both.
 - **No reason shown:** the device is set to use snapshots
   (`live_video=none`; see
   [Device Capabilities](../KioskSetup.md#device-capabilities)).

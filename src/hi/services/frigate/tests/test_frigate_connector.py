@@ -10,6 +10,7 @@ from hi.apps.event.models import EventDefinition
 from hi.apps.sense.models import Sensor
 
 from hi.services.frigate.frigate_manager import FrigateManager
+from hi.services.frigate.frigate_models import FrigateCamera
 from hi.services.frigate.frigate_metadata import FrigateMetaData
 from hi.services.frigate.frigate_connector import FrigateConnector
 
@@ -48,7 +49,9 @@ class _FrigateSyncTestBase( TestCase ):
             go2rtc_stream_names = [ camera[ 'name' ] for camera in normalized ]
         for camera in normalized:
             camera[ 'go2rtc_stream_names' ] = go2rtc_stream_names
-        self.mock_manager.frigate_client.get_cameras.return_value = normalized
+        self.mock_manager.refresh_camera_map.return_value = {
+            camera[ 'name' ]: FrigateCamera.from_api_dict( camera ) for camera in normalized
+        }
 
 
 class TestFrigateSyncImpl( _FrigateSyncTestBase ):

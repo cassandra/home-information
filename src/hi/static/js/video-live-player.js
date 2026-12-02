@@ -50,9 +50,12 @@
         SNAPSHOT_FALLBACK_AFTER_MS : 20000,
     };
 
-    // Players just outside the viewport keep streaming, so scrolling
-    // doesn't reconnect them.
+    // Players just outside their scroll container's visible area keep
+    // streaming, so scrolling doesn't reconnect them. The margin applies
+    // to the observer's root, which must be that container: an ancestor
+    // that scrolls clips its content before a viewport margin could.
     const IN_VIEW_ROOT_MARGIN = '200px';
+    const SCROLL_ROOT_SELECTOR = '.scrollable-column, .modal';
 
     /*
       TRANSPORTS
@@ -111,6 +114,7 @@
             this.pendingSegments = [];
             this.isClosed = false;
             this._handlePlaying = () => this._notify( 'onLive' );
+            this._handleVideoError = () => this._reportVideoError();
         }
 
         open() {
@@ -128,6 +132,7 @@
             this.mediaSource.addEventListener(
                 'sourceopen', () => this._openSocket( codecs ), { once: true } );
             this.video.addEventListener( 'playing', this._handlePlaying );
+            this.video.addEventListener( 'error', this._handleVideoError );
             if ( MediaSourceClass === window.ManagedMediaSource ) {
                 this.video.disableRemotePlayback = true;
                 this.video.srcObject = this.mediaSource;
@@ -140,6 +145,7 @@
         close() {
             this.isClosed = true;
             this.video.removeEventListener( 'playing', this._handlePlaying );
+            this.video.removeEventListener( 'error', this._handleVideoError );
             if ( this.socket ) {
                 this.socket.close();
                 this.socket = null;
@@ -240,7 +246,23 @@
             // on every update.
             const bufferStart = buffered.start( 0 );
             if ( this.video.currentTime - bufferStart > 2 * MSE_BUFFER_KEEP_SECS ) {
-                this.sourceBuffer.remove( bufferStart, this.video.currentTime - MSE_BUFFER_KEEP_SECS );
+                try {
+                    this.sourceBuffer.remove( bufferStart, this.video.currentTime - MSE_BUFFER_KEEP_SECS );
+                } catch ( e ) {
+                    this._notify( 'onFailure', e.message );
+                }
+            }
+        }
+
+        // A stream the decoder rejects outright can't play here. Other
+        // media errors (e.g., a corrupt segment after a restart) may pass,
+        // so they end this connection only.
+        _reportVideoError() {
+            const error = this.video.error;
+            if ( error && error.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED ) {
+                this._notify( 'onUnsupported' );
+            } else {
+                this._notify( 'onFailure', error ? error.message : 'Media error' );
             }
         }
 
@@ -473,8 +495,9 @@
     */
     const LivePlayerRegistry = {
 
-        players: new Map(),  // element -> LivePlayer
-        inViewObserver: null,
+        players: new Map(),          // element -> LivePlayer
+        scrollRoots: new Map(),      // element -> its scroll root at mount (null: the viewport)
+        inViewObservers: new Map(),  // scroll root -> { observer, elementCount }
 
         // Keyed by the string form of VideoStreamType.
         transportsByStreamType: {
@@ -493,13 +516,13 @@
             this.players.set( element, player );
             // The observer reports each element's initial visibility,
             // which starts players that are in view.
-            this._getInViewObserver().observe( element );
+            this._observeInView( element );
         },
 
         unmount: function( element ) {
             const player = this.players.get( element );
             if ( ! player ) return;
-            this._getInViewObserver().unobserve( element );
+            this._unobserveInView( element );
             player.destroy();
             this.players.delete( element );
         },
@@ -532,16 +555,40 @@
             this.players.forEach( ( player ) => player.setPageVisible( isPageVisible ));
         },
 
-        _getInViewObserver: function() {
-            if ( ! this.inViewObserver ) {
-                this.inViewObserver = new IntersectionObserver( ( entries ) => {
-                    entries.forEach( ( entry ) => {
-                        const player = this.players.get( entry.target );
-                        if ( player ) player.setInView( entry.isIntersecting );
-                    });
-                }, { rootMargin: IN_VIEW_ROOT_MARGIN });
+        // One observer per scroll root, disconnected once it observes
+        // nothing (e.g., its modal closed). The root is recorded at mount,
+        // since an element being unmounted may already be detached.
+        _observeInView: function( element ) {
+            const root = element.closest( SCROLL_ROOT_SELECTOR );
+            let rootObserver = this.inViewObservers.get( root );
+            if ( ! rootObserver ) {
+                rootObserver = {
+                    observer: new IntersectionObserver( ( entries ) => {
+                        entries.forEach( ( entry ) => {
+                            const player = this.players.get( entry.target );
+                            if ( player ) player.setInView( entry.isIntersecting );
+                        });
+                    }, { root: root, rootMargin: IN_VIEW_ROOT_MARGIN }),
+                    elementCount: 0,
+                };
+                this.inViewObservers.set( root, rootObserver );
             }
-            return this.inViewObserver;
+            rootObserver.observer.observe( element );
+            rootObserver.elementCount += 1;
+            this.scrollRoots.set( element, root );
+        },
+
+        _unobserveInView: function( element ) {
+            const root = this.scrollRoots.get( element );
+            this.scrollRoots.delete( element );
+            const rootObserver = this.inViewObservers.get( root );
+            if ( ! rootObserver ) return;
+            rootObserver.observer.unobserve( element );
+            rootObserver.elementCount -= 1;
+            if ( rootObserver.elementCount === 0 ) {
+                rootObserver.observer.disconnect();
+                this.inViewObservers.delete( root );
+            }
         },
     };
 
