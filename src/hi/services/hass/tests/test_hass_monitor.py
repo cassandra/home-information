@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-import logging
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -8,8 +7,6 @@ from django.test import SimpleTestCase
 from hi.integrations.transient_models import IntegrationKey
 from hi.services.hass.hass_converter import HassConverter
 from hi.services.hass.monitors import HassMonitor
-
-logging.disable( logging.CRITICAL )
 
 
 class TestHassMonitorSensorResponseMap( SimpleTestCase ):
@@ -36,8 +33,8 @@ class TestHassMonitorSensorResponseMap( SimpleTestCase ):
                 timestamp = self.TIMESTAMP,
             )
         self.assertEqual(
-            { key.integration_name: response.value for key, response in response_map.items() },
-            { 'light.kitchen': 'on', 'sensor.door': 'open' },
+            { key.integration_name: ( response.value, response.timestamp )
+              for key, response in response_map.items() },
+            { 'light.kitchen': ( 'on', self.TIMESTAMP ),
+              'sensor.door': ( 'open', self.TIMESTAMP ) },
         )
-        self.assertTrue( all( response.timestamp == self.TIMESTAMP
-                              for response in response_map.values() ))

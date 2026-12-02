@@ -6,8 +6,8 @@ import json
 class ClientConfig:
     """Structured client-side configuration object.  Provides type safety
     and clear field definitions for server-to-client communication via
-    template injected JS via context processor.  Consumed only by main.css.
-    ALl other JS modules should look to main.css for relaying of these as
+    template injected JS via context processor.  Consumed only by main.js.
+    All other JS modules should look to main.js for relaying of these as
     needed.
 
     """
