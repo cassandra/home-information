@@ -57,14 +57,14 @@ So choose by what the blocking function does:
 | touches the ORM (queries, saves, model attribute access that may query) | `await sync_to_async( func )( ... )` | asgiref's single sync thread |
 | makes a network call and does no ORM access (integration APIs, weather APIs) | `await run_network_io( func, ... )` from `hi.apps.common.network_io` | the `hi-network-io` pool (8 threads) |
 
-A function that does both should be split, so the network part doesn't hold the single thread. In-memory work is fine in either: settings reads, health/API status recording, and Redis.
+A function that does both should be split, so the network part doesn't hold the single thread. In-memory work is fine in either: health/API status recording, Redis, and reads from an already-initialized manager (e.g., `SettingsManager.get_setting_value`). Initialization itself queries the database, so it must not first happen on the pool.
+
+Integration managers (`SingletonManager` subclasses) use `self.run_network_io( ... )`, which runs `ensure_initialized_async()` on the sync thread before handing the call to the pool. A client property's lazy initialization then never queries the database from a pool thread.
 
 ```python
-from hi.apps.common.network_io import run_network_io
-
-class ExampleManager(Singleton):
+class ExampleManager( SingletonManager ):
     async def fetch_states_async(self):
-        return await run_network_io( self.fetch_states_from_api, verbose = False )
+        return await self.run_network_io( self.fetch_states_from_api, verbose = False )
 ```
 
 The pool's threads are named `hi-network-io_N`, so a stack dump (e.g., `py-spy dump --pid <pid>`) shows which upstream a stuck call is waiting on.

@@ -4,7 +4,6 @@ from typing import Any, Dict, List, Optional
 
 from cachetools import LRUCache
 
-from hi.apps.common.network_io import run_network_io
 from hi.apps.common.singleton_manager import SingletonManager
 from hi.apps.common.utils import str_to_bool
 from hi.apps.system.aggregate_health_provider import AggregateHealthProvider
@@ -273,7 +272,7 @@ class HassManager( SingletonManager, AggregateHealthProvider, ApiHealthStatusPro
         """
         Async version of fetch_hass_states_from_api for use in async contexts (monitors).
         """
-        return await run_network_io( self.fetch_hass_states_from_api, verbose = verbose )
+        return await self.run_network_io( self.fetch_hass_states_from_api, verbose = verbose )
     
     def test_client_with_attributes(
             self,

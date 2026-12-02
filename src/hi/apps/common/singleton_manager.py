@@ -8,6 +8,7 @@ from abc import abstractmethod
 from threading import Lock
 
 from asgiref.sync import sync_to_async
+from . import network_io
 from .singleton import Singleton
 
 logger = logging.getLogger(__name__)
@@ -75,4 +76,12 @@ class SingletonManager(Singleton):
             if not self._was_initialized:
                 await sync_to_async(self._reload_implementation, thread_sensitive=True)()
                 self._was_initialized = True
-                
+
+    async def run_network_io( self, func, *args, **kwargs ):
+        """Await this manager's blocking network call ``func`` on the
+        network I/O pool (see ``hi.apps.common.network_io``). Initializes
+        the manager first, on the sync thread: a client property's lazy
+        initialization queries the database, which must not happen on
+        the pool."""
+        await self.ensure_initialized_async()
+        return await network_io.run_network_io( func, *args, **kwargs )

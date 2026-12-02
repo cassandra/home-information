@@ -9,7 +9,6 @@ from .pyzm_client.helpers.globals import logger as pyzm_logger
 from typing import Dict, List, Optional
 
 import hi.apps.common.datetimeproxy as datetimeproxy
-from hi.apps.common.network_io import run_network_io
 from hi.apps.common.singleton_manager import SingletonManager
 from hi.apps.common.utils import str_to_bool
 from hi.apps.system.aggregate_health_provider import AggregateHealthProvider
@@ -65,6 +64,7 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
         # it rebuilds it, whichever thread did the reload.
         self._thread_local = threading.local()
         self._client_generation = 0
+        self._client_generation_lock = threading.Lock()
 
         self._zm_state_list = list()
         self._zm_state_timestamp = datetimeproxy.min()
@@ -129,19 +129,27 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
         if not self._was_initialized:
             self.ensure_initialized()
 
+        # Read the generation before the attributes: a reload assigns the
+        # attributes before bumping it, so a client is never labelled newer
+        # than the settings it was built from.
+        generation = self._client_generation
         client = getattr( self._thread_local, 'zm_client', None )
-        is_current = bool( getattr( self._thread_local, 'generation', None ) == self._client_generation )
-        if client is None or not is_current:
+        if client is None or getattr( self._thread_local, 'generation', None ) != generation:
+            # Drop the stale client before building: if building fails
+            # (ZMApi logs in on creation), the next call retries rather
+            # than reusing a client built from the old settings.
             self._close_client( client )
-            self._thread_local.generation = self._client_generation
-            if self._zm_attr_type_to_attribute:
-                client = self.create_zm_client( self._zm_attr_type_to_attribute )
+            self._thread_local.zm_client = None
+            attributes = self._zm_attr_type_to_attribute
+            if attributes:
+                client = self.create_zm_client( attributes )
                 logger.debug( f'Created new thread-local ZM client for thread:'
                               f' {threading.current_thread().name}' )
             else:
                 logger.warning('Cannot create ZM client - no attributes configured')
                 client = None
             self._thread_local.zm_client = client
+            self._thread_local.generation = generation
 
         return client
     
@@ -149,13 +157,12 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
         try:
             self._zm_attr_type_to_attribute = self._load_attributes()
             self._polling_interval_secs = self._read_polling_interval_secs()
-            # Every thread's client is now stale; each rebuilds on next use.
-            self._client_generation += 1
             self.clear_caches()
             self.record_healthy('Reloaded')
             logger.debug( 'ZoneMinder manager loading completed.' )
 
         except IntegrationDisabledError:
+            self._zm_attr_type_to_attribute = dict()
             msg = 'ZoneMinder integration disabled'
             logger.info(msg)
             self.record_disabled( msg )
@@ -174,6 +181,12 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
             error_msg = f'Unexpected error loading ZoneMinder configuration: {e}'
             logger.exception(error_msg)
             self.record_warning( f"Temporary issue: {error_msg}" )
+
+        finally:
+            # Every thread's client may now be stale (settings changed, or
+            # the integration was disabled); each rebuilds on next use.
+            with self._client_generation_lock:
+                self._client_generation += 1
         return
 
     def clear_caches(self):
@@ -299,19 +312,19 @@ class ZoneMinderManager( SingletonManager, AggregateHealthProvider, ApiHealthSta
         """
         Async version of get_zm_states for use in async contexts (monitors).
         """
-        return await run_network_io( self.get_zm_states, force_load = force_load )
+        return await self.run_network_io( self.get_zm_states, force_load = force_load )
     
     async def get_zm_monitors_async( self, force_load : bool = False ) -> List[ ZmMonitor ]:
         """
         Async version of get_zm_monitors for use in async contexts (monitors).
         """
-        return await run_network_io( self.get_zm_monitors, force_load = force_load )
+        return await self.run_network_io( self.get_zm_monitors, force_load = force_load )
     
     async def get_zm_events_async( self, options : Dict[ str, str ] ) -> List[ ZmEvent ]:
         """
         Async version of get_zm_events for use in async contexts (monitors).
         """
-        return await run_network_io( self.get_zm_events, options = options )
+        return await self.run_network_io( self.get_zm_events, options = options )
     
     def _zm_integration_key( self ) -> IntegrationKey:
         return IntegrationKey(

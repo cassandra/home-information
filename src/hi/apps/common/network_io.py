@@ -11,6 +11,9 @@ database work included.
 instead, so a slow or unreachable upstream only delays its own caller.
 Keep using ``sync_to_async`` for ORM work: Django connections are
 per-thread, and the single thread keeps database access serialized.
+
+Integration managers call this through ``SingletonManager.run_network_io``,
+which initializes the manager on the sync thread first.
 """
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
@@ -18,7 +21,7 @@ from typing import Any, Callable
 from asgiref.sync import sync_to_async
 
 # Enough for the handful of upstreams polled at once (integrations,
-# weather sources, email). Bounded, so concurrent requests to an
+# weather sources). Bounded, so concurrent requests to an
 # upstream stay few, and clients kept per thread (ZoneMinder's) are
 # created, and log in, only a few times.
 NETWORK_IO_MAX_WORKERS = 8
