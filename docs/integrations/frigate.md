@@ -91,6 +91,10 @@ at once, e.g., in a collection of every camera.
 - **HI** plays the camera's main stream: the first entry of the camera's
   `live.streams` in Frigate's configuration, or the go2rtc stream named
   after the camera when there is none.
+- A camera whose main stream isn't restreamed by go2rtc (Frigate's
+  `go2rtc` configuration) shows a still image refreshed every second
+  instead. After changing Frigate's go2rtc configuration, click **UPDATE**
+  on the integration's manage page.
 - A camera's video stops while it is scrolled out of view or the browser
   tab is hidden, and starts again when it comes back.
 - A badge in the corner shows what you are seeing:

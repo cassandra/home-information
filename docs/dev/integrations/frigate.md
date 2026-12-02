@@ -161,7 +161,10 @@ then views fall back to the snapshot, and alert details to the live view.
 
 ### Live video
 
-Camera entities have both `has_video_stream` and `has_video_snapshot`.
+Camera entities always have `has_video_snapshot`, and `has_video_stream`
+when go2rtc restreams the camera's main stream: sync checks for its name
+among the top-level `go2rtc.streams` of `/api/config`
+(`FrigateCamera.has_live_stream`). Other cameras are snapshot-only.
 `get_entity_video_stream()` returns a `VideoStreamType.GO2RTC` stream: the
 WebSocket URL of go2rtc's API, which Frigate's web server proxies at
 `/live/mse/api/ws?src=<stream>` on the Base URL's host (`http` maps to
@@ -208,7 +211,9 @@ tracker does no I/O and is tested directly.
 
 Manual end-to-end testing uses the simulator
 (`src/hi/simulator/services/frigate/`). Each camera has two object slots,
-each with an object type and whether it is moving, and one severity. For
+each with an object type and whether it is moving, and one severity. A
+camera can offer a go2rtc stream the simulator can't serve, to exercise
+the live player's failure paths; live playback needs a real Frigate. For
 the operator workflow and profile descriptions, see
 [`docs/dev/testing/test-simulator.md`](../testing/test-simulator.md).
 

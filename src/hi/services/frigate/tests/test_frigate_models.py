@@ -210,6 +210,24 @@ class TestFrigateCamera( SimpleTestCase ):
                 self.assertEqual( camera.main_stream_name, expected[ 0 ] )
             continue
 
+    def test_live_stream_needs_main_stream_restreamed(self):
+        live_config = { 'live': { 'streams': { 'Main': 'drive_main', 'Sub': 'drive_sub' } } }
+        for config, go2rtc_stream_names, expected in [
+                ( live_config, [ 'drive_main', 'drive_sub' ], True ),
+                ( live_config, [ 'drive_sub' ], False ),
+                ( {}, [ 'drive' ], True ),
+                ( {}, [], False ),
+                ( {}, None, False ),
+        ]:
+            with self.subTest( config = config, go2rtc_stream_names = go2rtc_stream_names ):
+                camera = FrigateCamera.from_api_dict( {
+                    'name': 'drive',
+                    'config': config,
+                    'go2rtc_stream_names': go2rtc_stream_names,
+                } )
+                self.assertEqual( camera.has_live_stream, expected )
+            continue
+
     def test_name_is_required(self):
         for api_dict in [ {}, { 'name': None }, { 'name': '' }, [] ]:
             with self.subTest( api_dict = api_dict ):

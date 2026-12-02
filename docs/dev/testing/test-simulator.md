@@ -89,6 +89,14 @@ Only moving objects with Alert severity show up in HI. Motion stays as set:
 an object added while it is Stationary appears already parked, as after a
 Frigate restart.
 
+The camera's **Has go2rtc stream** field (set when adding or editing the
+camera, not a control) lists it among Frigate's go2rtc streams, so HI
+gives it a live stream after the next sync. The simulator can't serve live
+video, so HI's player shows Reconnecting, then Snapshot after 20 seconds:
+this exercises the player's reconnect, fallback and suspend behavior, but
+not live playback, which needs a real Frigate. Off (the default), the
+camera is snapshot-only.
+
 ## Profile seeding (`seed_sim_profiles`)
 
 The `seed_sim_profiles` management command populates the simulator

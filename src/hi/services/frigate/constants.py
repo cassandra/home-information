@@ -54,6 +54,9 @@ class FrigateApi:
     LIVE_FIELD = 'live'
     STREAMS_FIELD = 'streams'  # Label -> go2rtc stream name; first is the main stream
 
+    # --- /api/config top-level go2rtc fields ---
+    GO2RTC_FIELD = 'go2rtc'    # Its STREAMS_FIELD maps stream name -> sources
+
     # --- /api/stats fields ---
     SERVICE_FIELD = 'service'
     VERSION_FIELD = 'version'

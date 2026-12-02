@@ -195,9 +195,10 @@ class FrigateMovingObject:
 @dataclass( frozen = True )
 class FrigateCamera:
 
-    name          : str
-    stream_names  : Tuple[ str, ... ]
-    is_recording  : bool = True
+    name             : str
+    stream_names     : Tuple[ str, ... ]
+    is_recording     : bool = True
+    has_live_stream  : bool = False
 
     @property
     def main_stream_name(self) -> str:
@@ -221,10 +222,16 @@ class FrigateCamera:
             config = {}
         record = config.get( FrigateApi.RECORD_FIELD )
         is_recording = record.get( FrigateApi.ENABLED_FIELD, True ) if isinstance( record, dict ) else True
+        stream_names = cls._parse_stream_names( camera_name = name, config = config )
+        # Live video needs the main stream restreamed by go2rtc.
+        go2rtc_stream_names = api_dict.get( 'go2rtc_stream_names' )
+        has_live_stream = bool( isinstance( go2rtc_stream_names, list )
+                                and stream_names[ 0 ] in go2rtc_stream_names )
         return cls(
             name = name,
-            stream_names = cls._parse_stream_names( camera_name = name, config = config ),
+            stream_names = stream_names,
             is_recording = bool( is_recording ),
+            has_live_stream = has_live_stream,
         )
 
     @classmethod

@@ -76,7 +76,8 @@ class FrigateClient:
         ``/api/config``. Frigate exposes its camera set through the
         live config rather than a dedicated endpoint. Each returned
         dict carries ``{'name': <camera_name>, 'config': <per-camera
-        config dict>}``."""
+        config dict>, 'go2rtc_stream_names': <list>}``, the last being
+        the restreamed go2rtc streams a camera's live view can play."""
         config_data = self._get_config()
         cameras_map = config_data.get( 'cameras' )
         if not isinstance( cameras_map, dict ):
@@ -84,8 +85,15 @@ class FrigateClient:
                 f'Frigate /api/config response missing or malformed "cameras"'
                 f' field: got {type(cameras_map).__name__}'
             )
+        go2rtc_config = config_data.get( FrigateApi.GO2RTC_FIELD )
+        go2rtc_streams = go2rtc_config.get( FrigateApi.STREAMS_FIELD ) if isinstance( go2rtc_config, dict ) else None
+        go2rtc_stream_names = list( go2rtc_streams ) if isinstance( go2rtc_streams, dict ) else []
         return [
-            { 'name': camera_name, 'config': camera_config }
+            {
+                'name': camera_name,
+                'config': camera_config,
+                'go2rtc_stream_names': go2rtc_stream_names,
+            }
             for camera_name, camera_config in cameras_map.items()
         ]
 

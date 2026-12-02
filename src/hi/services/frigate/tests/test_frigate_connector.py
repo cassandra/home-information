@@ -27,12 +27,15 @@ class _FrigateSyncTestBase( TestCase ):
         self.mock_manager.should_add_alarm_events = False
         self.synchronizer._frigate_manager = self.mock_manager
 
-    def _set_upstream_cameras( self, cameras : list ) -> None:
+    def _set_upstream_cameras( self,
+                               cameras              : list,
+                               go2rtc_stream_names  : list = None ) -> None:
         """Configure the mocked client to return the given camera list.
 
         ``cameras`` accepts either bare camera-name strings or
         ``(name, config_dict)`` tuples for tests that want to set
-        per-camera config fields like ``friendly_name``."""
+        per-camera config fields like ``friendly_name``. By default
+        go2rtc restreams every camera."""
         self.mock_manager.frigate_client = Mock()
         normalized = []
         for entry in cameras:
@@ -41,6 +44,10 @@ class _FrigateSyncTestBase( TestCase ):
             else:
                 name, config = entry, { 'enabled': True }
             normalized.append( { 'name': name, 'config': config } )
+        if go2rtc_stream_names is None:
+            go2rtc_stream_names = [ camera[ 'name' ] for camera in normalized ]
+        for camera in normalized:
+            camera[ 'go2rtc_stream_names' ] = go2rtc_stream_names
         self.mock_manager.frigate_client.get_cameras.return_value = normalized
 
 
@@ -168,21 +175,26 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
         )
         self.assertEqual( result.error_list, [] )
 
-    def test_sync_heals_stale_has_video_stream_flag(self):
-        """The update path re-applies the integration-owned stream
-        flag, so a camera entity without it gets live video back."""
-        self._set_upstream_cameras( [ 'front_yard' ] )
+    def test_sync_follows_go2rtc_restreaming(self):
+        """Live video only for a camera whose main stream go2rtc
+        restreams; a later sync applies changes either way."""
+        self._set_upstream_cameras( [ 'front_yard' ], go2rtc_stream_names = [] )
         self.synchronizer._sync_impl( is_initial_connect = True )
-
         entity = Entity.objects.get(
             integration_id = FrigateMetaData.integration_id,
         )
-        entity.has_video_stream = False  # simulate the stale shape
-        entity.save( update_fields = [ 'has_video_stream' ] )
+        self.assertFalse( entity.has_video_stream )
+        self.assertTrue( entity.has_video_snapshot )
 
+        self._set_upstream_cameras( [ 'front_yard' ] )
         self.synchronizer._sync_impl( is_initial_connect = False )
         entity.refresh_from_db()
         self.assertTrue( entity.has_video_stream )
+
+        self._set_upstream_cameras( [ 'front_yard' ], go2rtc_stream_names = [] )
+        self.synchronizer._sync_impl( is_initial_connect = False )
+        entity.refresh_from_db()
+        self.assertFalse( entity.has_video_stream )
 
     def test_sync_uses_friendly_name_when_present(self):
         """Real Frigate carries a ``friendly_name`` on each camera's

@@ -139,6 +139,23 @@ class TestFrigateClientGetCameras( TestCase ):
                 entry[ 'config' ], { 'enabled': True, 'extra': 'value' },
             )
 
+    def test_get_cameras_carries_go2rtc_stream_names(self):
+        for go2rtc_config, expected in [
+                ( { 'streams': { 'front_yard': [ 'rtsp://cam' ], 'front_sub': [] } },
+                  [ 'front_yard', 'front_sub' ] ),
+                ( { 'streams': None }, [] ),
+                ( None, [] ),
+        ]:
+            with self.subTest( go2rtc_config = go2rtc_config ):
+                payload = { 'cameras': { 'front_yard': {} } }
+                if go2rtc_config is not None:
+                    payload[ 'go2rtc' ] = go2rtc_config
+                with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
+                    mock_get.return_value = _mock_response( body = json.dumps( payload ))
+                    ( entry, ) = self.client.get_cameras()
+                self.assertEqual( entry[ 'go2rtc_stream_names' ], expected )
+            continue
+
     def test_get_cameras_raises_when_cameras_field_missing(self):
         with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
             mock_get.return_value = _mock_response( body = '{}' )

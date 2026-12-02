@@ -90,22 +90,34 @@ class ConfigView( View ):
     """``GET /api/config`` — Frigate's effective configuration.
 
     Real Frigate returns a large nested document; HI's integration
-    only cares about the ``cameras`` map (camera names are the keys).
-    We emit the minimum shape the client needs plus a token of
-    per-camera info so the response is recognizable as Frigate JSON.
+    only cares about the ``cameras`` map (camera names are the keys)
+    and the names in ``go2rtc.streams``. We emit the minimum shape the
+    client needs plus a token of per-camera info so the response is
+    recognizable as Frigate JSON.
     """
 
     def get(self, request, *args, **kwargs):
         try:
             simulator = FrigateSimulator()
             cameras = {}
+            go2rtc_streams = {}
             for sim_camera in simulator.get_sim_cameras():
                 cameras[ sim_camera.camera_name ] = {
                     'name': sim_camera.camera_name,
                     'friendly_name': sim_camera.display_name,
                     'enabled': True,
                 }
-            return JsonResponse( { 'cameras': cameras } )
+                # Without ``live.streams``, Frigate plays the go2rtc
+                # stream named after the camera.
+                if sim_camera.has_go2rtc_stream:
+                    go2rtc_streams[ sim_camera.camera_name ] = [
+                        f'rtsp://simulated/{sim_camera.camera_name}',
+                    ]
+                continue
+            return JsonResponse( {
+                'cameras': cameras,
+                'go2rtc': { 'streams': go2rtc_streams },
+            } )
         except Exception:
             logger.exception( 'Problem processing Frigate /api/config request.' )
             return JsonResponse( { 'cameras': {} } )
