@@ -109,6 +109,12 @@ class FrigateTimeouts:
     POLLING_INTERVAL_SECS = 4
     API_TIMEOUT_SECS = 10.0
 
+    # How long polls reuse the camera list from ``/api/config``. Camera
+    # names change only with Frigate's config file (restart, then sync),
+    # but ``record.enabled`` can be toggled at runtime and decides whether
+    # an activity offers a clip, so it is re-read this often.
+    CAMERA_MAP_MAX_AGE_SECS = 60
+
     HEALTH_CHECK_INTERVAL_SECS = 30
     MONITOR_HEARTBEAT_TIMEOUT_SECS = 20
 

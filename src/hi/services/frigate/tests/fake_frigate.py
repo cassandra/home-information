@@ -110,7 +110,7 @@ class FakeFrigate:
             raise ValueError( 'unavailable' )
         return list( self._timelines[ event_id ] )
 
-    async def refresh_camera_map_async(self):
+    async def get_camera_map_async(self):
         if self.are_cameras_failing:
             raise ValueError( 'unavailable' )
         return {
