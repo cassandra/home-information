@@ -36,10 +36,10 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     camera list from Frigate (via ``/api/config`` since Frigate has
     no dedicated cameras endpoint), reconciles it against existing
     HI entities by integration_key, creates / updates / removes as
-    needed. Frigate v1 has no native moving stream (MJPEG/RTSP
-    require go2rtc on the operator's end), so camera entities are
-    created with ``has_video_snapshot`` + a non-zero
-    ``video_snapshot_stream_fps`` rather than ``has_video_stream``."""
+    needed. Camera entities get ``has_video_stream`` (live video from
+    Frigate's bundled go2rtc) and ``has_video_snapshot`` with a
+    non-zero ``video_snapshot_stream_fps``: the snapshot is the live
+    player's poster and its fallback where the stream can't play."""
 
     CAMERA_SNAPSHOT_STREAM_FPS = 1.0
 
@@ -390,7 +390,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             # on reconnect so the entity reflects current upstream state.
             entity.integration_key = entity_integration_key
             entity.can_user_delete = FrigateMetaData.allow_entity_deletion
-            entity.has_video_stream = False
+            entity.has_video_stream = True
             entity.has_video_snapshot = True
             entity.video_snapshot_stream_fps = self.CAMERA_SNAPSHOT_STREAM_FPS
             entity.save()
@@ -438,8 +438,8 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         treated as user-owned after creation: this method does not
         touch it on update."""
         update_fields = []
-        if entity.has_video_stream:
-            entity.has_video_stream = False
+        if not entity.has_video_stream:
+            entity.has_video_stream = True
             update_fields.append( 'has_video_stream' )
         if not entity.has_video_snapshot:
             entity.has_video_snapshot = True

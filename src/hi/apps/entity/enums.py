@@ -572,6 +572,14 @@ class VideoStreamType(LabeledEnum):
     def default(cls):
         return cls.OTHER
 
+    @property
+    def is_mp4(self):
+        return self == VideoStreamType.MP4
+
+    @property
+    def is_go2rtc(self):
+        return self == VideoStreamType.GO2RTC
+
 
 class EntityGroupType(LabeledEnum):
     """Rollup of leaf ``EntityType`` values into broader buckets that

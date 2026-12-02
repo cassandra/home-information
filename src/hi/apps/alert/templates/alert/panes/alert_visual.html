@@ -16,7 +16,7 @@ Parameters:
 {% endif %}
 {% if video_stream and video_stream.source_url %}
 <div class="hi-video-clip">
-  {% if video_stream.stream_type|stringformat:"s" == "mp4" %}
+  {% if video_stream.stream_type.is_mp4 %}
   <video class="img-fluid" data-video-clip controls {% if autoplay %}autoplay{% endif %} muted playsinline
          src="{{ video_stream.source_url }}" aria-label="{% if source_number %}Source {{ source_number }}{% else %}{{ visual.alarm.title }}{% endif %}"></video>
   {% else %}

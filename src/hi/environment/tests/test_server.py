@@ -246,6 +246,12 @@ class EnvironmentSettingsGetTestCase(BaseTestCase):
         self.assertIn('http://csponly:9411', env.CORS_ALLOWED_ORIGINS)
         self.assertNotIn('csponly', env.ALLOWED_HOSTS)
 
+    def test_extra_csp_websocket_urls_mirror_http_urls(self):
+        env = self._get_with(HI_EXTRA_CSP_URLS='http://frigate:5000 https://nvr:8443')
+        self.assertIn('ws://frigate:5000', env.extra_csp_websocket_urls)
+        self.assertIn('wss://nvr:8443', env.extra_csp_websocket_urls)
+        self.assertFalse(any(url.startswith('http') for url in env.extra_csp_websocket_urls))
+
     def test_email_use_tls_forces_ssl_off(self):
         env = self._get_with(HI_EMAIL_USE_TLS='true', HI_EMAIL_USE_SSL='true')
         self.assertTrue(env.EMAIL_USE_TLS)
