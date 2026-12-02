@@ -81,6 +81,11 @@ Frigate objects (many per camera)
   is `alert` count. Frigate has by then applied labels, required zones and
   enabled flags; HI evaluates none of these. Objects with `detection`
   severity, or none, are ignored.
+  - HI deliberately follows the object's severity, not Frigate's review
+    items (`/api/review`). They usually agree, but an object can be rated
+    an alert without getting a review item. One observed case: the object
+    entered a required zone in the same instant it was gone. HI still
+    reports it.
 - **An activity belongs to a camera**, not to an object. All movement on a
   camera is one activity until none has been seen for
   `ACTIVITY_HOLD_SECS`. Its start and end are HI's own and need not match
