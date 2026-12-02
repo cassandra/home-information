@@ -1,4 +1,6 @@
+from datetime import datetime
 import logging
+import threading
 from typing import Optional
 
 from hi.apps.common.singleton import Singleton
@@ -12,11 +14,13 @@ logger = logging.getLogger(__name__)
 class TransientViewManager(Singleton):
     """
     Singleton class managing view change suggestions from various modules.
-    Stores current suggestion in memory with metadata and provides API for modules to suggest view changes.
+    Stores the current suggestion in memory; status polls hand it to each
+    console once (see ``get_suggestion_created_between``) until it expires.
     """
     
     def __init_singleton__(self):
         self._current_suggestion: Optional[TransientViewSuggestion] = None
+        self._lock = threading.Lock()  # Alerts arrive on monitor threads.
         logger.debug("TransientViewManager initialized")
         
     def suggest_view_change( self,
@@ -26,7 +30,7 @@ class TransientViewManager(Singleton):
                              trigger_reason    : str  = "" ):
         """
         Register a suggestion for transient view change.
-        
+
         Args:
             url: The URL to navigate to (must point to a view that subclasses HiGridView)
             duration_seconds: How long to show the view before reverting
@@ -39,32 +43,41 @@ class TransientViewManager(Singleton):
             priority=priority,
             trigger_reason=trigger_reason
         )
-        
-        # Only replace current suggestion if new one has higher priority
-        # or if there's no current suggestion
-        if (self._current_suggestion is None
-                or suggestion.priority >= self._current_suggestion.priority):
-            self._current_suggestion = suggestion
-            logger.debug( f"New transient view suggestion: {url} for {duration_seconds}s "
-                          f"(reason: {trigger_reason}, priority: {priority})")
-        else:
-            logger.debug( f"Ignoring lower priority suggestion: {url} "
-                          f"(priority {priority} vs current {self._current_suggestion.priority})")
-        
-    def get_current_suggestion(self) -> Optional[TransientViewSuggestion]:
+        with self._lock:
+            current = self._current_suggestion
+            # An expired suggestion no longer competes on priority.
+            if ( current is None
+                 or current.is_expired( at_datetime = suggestion.timestamp )
+                 or suggestion.priority >= current.priority ):
+                self._current_suggestion = suggestion
+                logger.debug( f"New transient view suggestion: {url} for {duration_seconds}s "
+                              f"(reason: {trigger_reason}, priority: {priority})")
+            else:
+                logger.debug( f"Ignoring lower priority suggestion: {url} "
+                              f"(priority {priority} vs current {current.priority})")
+        return
+
+    def get_suggestion_created_between( self,
+                                        after  : Optional[ datetime ],
+                                        up_to  : datetime ) -> Optional[ TransientViewSuggestion ]:
         """
-        Get and clear current suggestion.
-        
-        Returns:
-            Current suggestion if one exists, None otherwise.
-            The suggestion is cleared after being retrieved.
+        The current suggestion, for a console whose previous status poll
+        was answered at ``after`` and whose current one is answered at
+        ``up_to``. Created in that span and not yet expired, so every
+        console receives each suggestion exactly once. A console with no
+        previous poll (just loaded, so in use) receives none.
         """
+        if after is None:
+            return None
         suggestion = self._current_suggestion
-        if suggestion:
-            logger.debug(f"Retrieving and clearing suggestion: {suggestion.url}")
-        self._current_suggestion = None
+        if suggestion is None:
+            return None
+        if not ( after < suggestion.timestamp <= up_to ):
+            return None
+        if suggestion.is_expired( at_datetime = up_to ):
+            return None
         return suggestion
-        
+
     def clear_suggestion(self):
         """Clear current suggestion without returning it."""
         if self._current_suggestion:

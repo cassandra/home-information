@@ -121,17 +121,13 @@ class TestAlertManagerDelegation(BaseTestCase):
             self.assertTrue(self.transient_manager.has_suggestion())
             
             # Verify suggestion was created with correct content
-            suggestion = self.transient_manager.get_current_suggestion()
+            suggestion = self.transient_manager.peek_current_suggestion()
             self.assertIsNotNone(suggestion)
             self.assertIn('/console/entity/video/', suggestion.url)
             self.assertIn(str(entity.id), suggestion.url)
             self.assertEqual(suggestion.duration_seconds, 30)
             self.assertEqual(suggestion.priority, motion_alarm.alarm_level.priority)
             self.assertEqual(suggestion.trigger_reason, 'event_alert')
-            
-            # Verify AlertManager properly delegated to TransientViewManager
-            # The suggestion should be consumed after retrieval
-            self.assertFalse(self.transient_manager.has_suggestion())
 
     def test_alert_manager_no_delegation_when_no_new_alert(self):
         """Test AlertManager doesn't delegate when no new alerts - conditional delegation."""
