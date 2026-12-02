@@ -14,7 +14,7 @@ from hi.apps.entity.enums import (
 from hi.apps.entity.models import Entity, EntityState
 from hi.apps.event.enums import EventClauseOperator, EventType
 from hi.apps.event.event_manager import EventManager
-from hi.apps.event.models import EventDefinition
+from hi.apps.event.models import EventClause, EventDefinition
 from hi.apps.security.enums import SecurityLevel
 from hi.apps.sense.enums import SensorType
 from hi.apps.sense.models import Sensor
@@ -739,16 +739,19 @@ class HiModelHelper:
             name                 : str,
             entity_state         : EntityState,
             integration_key      : IntegrationKey  = None ) -> EventDefinition:
-        # Conservative default: alarm on PERSON only. The
-        # EventClauseOperator vocabulary doesn't yet support NEQ/IN
-        # (see Issue #346), so "any detection" can't be expressed as
-        # a single clause. Operators wanting broader rules (car,
-        # package, etc.) can add EventDefinitions in the UI.
+        # Alarm on people and vehicles, the objects that matter for
+        # security, with the same levels for both: a vehicle usually
+        # brings a person. Animals, packages and other objects would
+        # make the default noisy; users can widen the rule in the UI.
         return EventManager().create_simple_alarm_event_definition(
             name = name,
             event_type = EventType.SECURITY,
             entity_state = entity_state,
-            value = EntityStateValue.OBJECT_PERSON,
+            value = EventClause.serialize_in_members([
+                str( EntityStateValue.OBJECT_PERSON ),
+                str( EntityStateValue.OBJECT_CAR ),
+            ]),
+            value_operator = EventClauseOperator.IN,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
                 SecurityLevel.LOW: AlarmLevel.INFO,
