@@ -1,6 +1,8 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional
+
+import hi.apps.common.datetimeproxy as datetimeproxy
 
 from hi.apps.entity.models import Entity, EntityState
 from hi.apps.sense.models import Sensor
@@ -22,7 +24,12 @@ class TransientViewSuggestion:
     
     def __post_init__(self):
         if self.timestamp is None:
-            self.timestamp = datetime.now()
+            self.timestamp = datetimeproxy.now()
+
+    def is_expired( self, at_datetime : datetime ) -> bool:
+        """Past its own view duration: a console switching now would
+        show the view after it would already have reverted."""
+        return at_datetime >= self.timestamp + timedelta( seconds = self.duration_seconds )
 
 
 @dataclass

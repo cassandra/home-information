@@ -1,5 +1,8 @@
+from datetime import datetime, timedelta, timezone
 import logging
 from unittest.mock import Mock, patch
+
+import hi.apps.common.datetimeproxy as datetimeproxy
 
 from hi.apps.console.transient_view_manager import TransientViewManager
 from hi.testing.base_test_case import BaseTestCase
@@ -8,6 +11,8 @@ logging.disable(logging.CRITICAL)
 
 
 class TestTransientViewManager(BaseTestCase):
+
+    T0 = datetime( 2026, 12, 2, 12, 0, 0, tzinfo = timezone.utc )
 
     def setUp(self):
         super().setUp()
@@ -20,6 +25,7 @@ class TestTransientViewManager(BaseTestCase):
         self.manager.clear_suggestion()
         # Reset singleton for next test
         TransientViewManager._instance = None
+        datetimeproxy.reset()
         super().tearDown()
 
     def test_transient_view_manager_singleton_behavior(self):
@@ -98,29 +104,64 @@ class TestTransientViewManager(BaseTestCase):
         self.assertEqual(suggestion.trigger_reason, 'motion_zone2')
         return
 
-    def test_get_and_clear_pattern_for_api_consumption(self):
-        """Test get_current_suggestion consumption pattern - critical for API endpoint behavior."""
-        # This simulates how the API status endpoint consumes suggestions
-        
+    def _suggest_at( self, created_datetime, priority = 50, duration_seconds = 30 ):
+        datetimeproxy.set( created_datetime )
         self.manager.suggest_view_change(
-            url='/console/sensor/123/video',
-            duration_seconds=30,
-            priority=75,
-            trigger_reason='motion_alarm'
+            url = '/console/sensor/123/video',
+            duration_seconds = duration_seconds,
+            priority = priority,
+            trigger_reason = 'motion_alarm',
         )
-        
-        # First API call gets the suggestion
-        suggestion = self.manager.get_current_suggestion()
-        self.assertIsNotNone(suggestion)
-        self.assertEqual(suggestion.url, '/console/sensor/123/video')
-        
-        # Subsequent API calls should get None (suggestion consumed)
-        next_suggestion = self.manager.get_current_suggestion()
-        self.assertIsNone(next_suggestion)
-        
-        # This prevents the same suggestion from being sent multiple times
-        self.assertFalse(self.manager.has_suggestion())
         return
+
+    def test_every_console_receives_a_suggestion_once(self):
+        """Each console's poll covers (its previous poll, now]: all
+        consoles get the suggestion, none get it twice."""
+        self._suggest_at( self.T0 + timedelta( seconds = 1 ))
+        poll_datetime = self.T0 + timedelta( seconds = 2 )
+        for console in [ 'kitchen', 'hallway' ]:
+            with self.subTest( console = console ):
+                suggestion = self.manager.get_suggestion_created_between(
+                    after = self.T0, up_to = poll_datetime,
+                )
+                self.assertIsNotNone( suggestion )
+            continue
+        next_poll = self.manager.get_suggestion_created_between(
+            after = poll_datetime, up_to = poll_datetime + timedelta( seconds = 2 ),
+        )
+        self.assertIsNone( next_poll )
+
+    def test_suggestion_created_after_response_time_waits_for_next_poll(self):
+        """Created while a poll was being answered (after its timestamp):
+        delivered by the next poll, not this one, so never twice."""
+        self._suggest_at( self.T0 + timedelta( seconds = 3 ))
+        this_poll = self.manager.get_suggestion_created_between(
+            after = self.T0, up_to = self.T0 + timedelta( seconds = 2 ),
+        )
+        next_poll = self.manager.get_suggestion_created_between(
+            after = self.T0 + timedelta( seconds = 2 ), up_to = self.T0 + timedelta( seconds = 4 ),
+        )
+        self.assertIsNone( this_poll )
+        self.assertIsNotNone( next_poll )
+
+    def test_console_without_previous_poll_receives_nothing(self):
+        self._suggest_at( self.T0 + timedelta( seconds = 1 ))
+        self.assertIsNone( self.manager.get_suggestion_created_between(
+            after = None, up_to = self.T0 + timedelta( seconds = 2 ),
+        ))
+
+    def test_expired_suggestion_is_not_delivered(self):
+        self._suggest_at( self.T0 + timedelta( seconds = 1 ), duration_seconds = 30 )
+        self.assertIsNone( self.manager.get_suggestion_created_between(
+            after = self.T0, up_to = self.T0 + timedelta( seconds = 40 ),
+        ))
+
+    def test_expired_suggestion_does_not_block_lower_priority(self):
+        self._suggest_at( self.T0, priority = 100, duration_seconds = 30 )
+        self._suggest_at( self.T0 + timedelta( seconds = 10 ), priority = 10 )
+        self.assertEqual( self.manager.peek_current_suggestion().priority, 100, 'still live' )
+        self._suggest_at( self.T0 + timedelta( seconds = 40 ), priority = 10 )
+        self.assertEqual( self.manager.peek_current_suggestion().priority, 10 )
 
     def test_consider_alert_with_auto_view_enabled(self):
         """Test TransientViewManager considers alerts when auto-view enabled - core business logic."""
@@ -201,16 +242,13 @@ class TestTransientViewManager(BaseTestCase):
             self.assertTrue(self.manager.has_suggestion())
             
             # Verify suggestion content
-            suggestion = self.manager.get_current_suggestion()
+            suggestion = self.manager.peek_current_suggestion()
             self.assertIsNotNone(suggestion)
             self.assertIn('/console/entity/video/', suggestion.url)
             self.assertIn(str(entity.id), suggestion.url)
             self.assertEqual(suggestion.duration_seconds, 30)
             self.assertEqual(suggestion.priority, motion_alarm.alarm_level.priority)
             self.assertEqual(suggestion.trigger_reason, 'event_alert')
-            
-            # Verify suggestion is consumed (cleared after retrieval)
-            self.assertFalse(self.manager.has_suggestion())
 
     def test_consider_alert_with_auto_view_disabled(self):
         """Test TransientViewManager ignores alerts when auto-view disabled - settings integration."""

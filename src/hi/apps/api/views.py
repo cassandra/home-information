@@ -82,9 +82,12 @@ class StatusView( View,
             id_replace_hash_map[id] = md5_hash.hexdigest()
             continue
         
-        # Check for transient view suggestions
-        transient_view_manager = TransientViewManager()
-        suggestion = transient_view_manager.get_current_suggestion()
+        # Each console receives a suggestion once: on the first poll
+        # answered after it was created.
+        suggestion = TransientViewManager().get_suggestion_created_between(
+            after = last_server_datetime,
+            up_to = server_datetime,
+        )
         
         data = {
             self.ServerStartTimestampAttr: server_start_datetime.isoformat(),
