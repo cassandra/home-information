@@ -48,6 +48,8 @@ that gate Frigate behind authentication, see
 |-------|---------------|-------|
 | Base URL | Frigate's API root, e.g. `http://frigate.local:5000` | No trailing slash. |
 | Authorization Header | Optional verbatim `Authorization` header value. | See [Authentication](#authentication). |
+| Add Alarm Events | On to create an alarm rule for each imported camera. | The rule alarms when a person or car is seen, at levels set by the security mode. Edit it afterwards on the **Rules** settings page. |
+| Polling Interval (seconds) | How often **HI** checks Frigate for activity. Default 2. | Lower is more responsive and adds load on Frigate. |
 
 ## Setup walkthrough
 

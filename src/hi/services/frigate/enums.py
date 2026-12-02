@@ -27,7 +27,8 @@ class FrigateAttributeType( IntegrationAttributeType ):
     )
     ADD_ALARM_EVENTS = (
         'Add Alarm Events',
-        '',
+        'Create an alarm rule for each camera that fires when a person '
+        'or car is seen. The rule can be edited afterwards.',
         AttributeValueType.BOOLEAN,
         None,
         True,

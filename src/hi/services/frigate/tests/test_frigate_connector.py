@@ -6,6 +6,7 @@ from django.test import TestCase
 from hi.apps.control.models import Controller
 from hi.apps.entity.enums import EntityStateType, EntityType
 from hi.apps.entity.models import Entity
+from hi.apps.event.enums import EventClauseOperator
 from hi.apps.event.models import EventDefinition
 from hi.apps.sense.models import Sensor
 
@@ -255,13 +256,11 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
             event_definition.integration_name,
             'camera.object.event.front_yard',
         )
-        # One clause keyed on the OBJECT_PRESENCE sensor with the
-        # conservative EQ OBJECT_PERSON default (see Issue #346 for
-        # the broader operator vocabulary that would let this default
-        # widen to "any non-NONE detection").
+        # One clause on the OBJECT_PRESENCE sensor: person or car.
         clauses = list( event_definition.event_clauses.all() )
         self.assertEqual( len( clauses ), 1 )
-        self.assertEqual( clauses[0].value, 'object_person' )
+        self.assertEqual( clauses[0].value_operator, EventClauseOperator.IN )
+        self.assertEqual( clauses[0].in_value_members(), { 'object_person', 'object_car' } )
         self.assertEqual(
             clauses[0].entity_state.entity_state_type_str,
             str( EntityStateType.OBJECT_PRESENCE ),
