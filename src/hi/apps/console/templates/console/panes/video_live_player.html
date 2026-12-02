@@ -14,7 +14,7 @@ Parameters:
 <div class="video-container hi-live-player" data-video-live
      data-stream-type="{{ video_stream.stream_type }}"
      data-source-url="{{ video_stream.source_url }}"
-     data-state="connecting"
+     data-state="suspended"
      role="img" aria-label="{{ entity.name }} Live View">
   <video muted playsinline autoplay{% if snapshot_url %} poster="{{ snapshot_url }}"{% endif %}></video>
   {% if snapshot_url %}
@@ -24,12 +24,15 @@ Parameters:
   <span class="hi-live-player-badge">
     <span class="hi-live-player-badge-dot"></span>
     <span data-for-state="live">Live</span>
+    <span data-for-state="reconnecting">Reconnecting</span>
     <span data-for-state="snapshot">Snapshot</span>
   </span>
   <div class="hi-live-player-reason" data-for-reason="codec">This camera's video format isn't playable in this browser.</div>
+  <div class="hi-live-player-reason" data-for-reason="unreachable">Live stream unreachable. Retrying.</div>
   <div class="hi-live-player-overlay">
     <div class="hi-live-player-spinner"></div>
     <div data-for-state="connecting">Connecting&hellip;</div>
+    <div data-for-state="reconnecting">Reconnecting&hellip;</div>
   </div>
   <div class="hi-live-player-offline">
     {% include "console/panes/video_unavailable_placeholder.html" with heading="Live View Unavailable" subtitle="The integration may be offline or the camera unreachable" %}

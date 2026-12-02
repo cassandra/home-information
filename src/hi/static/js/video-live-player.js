@@ -19,19 +19,34 @@
     const PLAYER_SELECTOR = '[data-video-live]';
 
     const PlayerState = {
-        CONNECTING : 'connecting',
-        LIVE       : 'live',
-        SNAPSHOT   : 'snapshot',
-        OFFLINE    : 'offline',
+        SUSPENDED    : 'suspended',
+        CONNECTING   : 'connecting',
+        LIVE         : 'live',
+        RECONNECTING : 'reconnecting',
+        SNAPSHOT     : 'snapshot',
+        OFFLINE      : 'offline',
     };
 
     // Why a player shows snapshots instead of live video. Each value has
     // a matching ``data-for-reason`` message in the template.
     const FallbackReason = {
-        CODEC : 'codec',
+        CODEC       : 'codec',
+        UNREACHABLE : 'unreachable',
     };
 
-    const FIRST_FRAME_TIMEOUT_MS = 10000;
+    const PlayerTiming = {
+        // No video progress for this long, whether connecting or live,
+        // ends the connection.
+        PROGRESS_TIMEOUT_MS        : 10000,
+        // Wait before each reconnect attempt; the last one repeats.
+        RECONNECT_DELAYS_MS        : [ 1000, 2000, 4000, 8000, 15000 ],
+        // Unreachable for this long: show snapshots while still retrying.
+        SNAPSHOT_FALLBACK_AFTER_MS : 20000,
+    };
+
+    // Players just outside the viewport keep streaming, so scrolling
+    // doesn't reconnect them.
+    const IN_VIEW_ROOT_MARGIN = '200px';
 
     /*
       TRANSPORTS
@@ -232,9 +247,17 @@
     /*
       PLAYER
 
-      One per player element. Runs the transport and decides the
-      displayed state. Falls back to the snapshot <img>, refreshed by
-      Hi.snapshotStream, when the stream can't be decoded here.
+      One per player element. Runs a transport only while the player is
+      active (page visible and element in or near the viewport), and
+      decides the displayed state:
+
+      - A lost or stalled connection reconnects with backoff, showing
+        RECONNECTING, or SNAPSHOT once it has been unreachable for a
+        while (retries continue in the background).
+      - A stream this browser can't decode shows SNAPSHOT for good.
+
+      Snapshots come from the template's <img>, refreshed through
+      Hi.snapshotStream. Without one, those cases show OFFLINE.
     */
     class LivePlayer {
 
@@ -243,50 +266,125 @@
             this.TransportClass = TransportClass;
             this.video = element.querySelector( 'video' );
             this.snapshotImage = element.querySelector( '.hi-live-player-snapshot' );
-            this.firstFrameTimeoutMs = options.firstFrameTimeoutMs ?? FIRST_FRAME_TIMEOUT_MS;
             this.snapshotStream = options.snapshotStream ?? window.Hi.snapshotStream;
+            this.timing = Object.assign( {}, PlayerTiming, options.timing );
+            this.isPageVisible = options.isPageVisible ?? ! document.hidden;
+            this.isInView = false;
+            this.isActive = false;
+            this.isUnsupported = false;
             this.transport = null;
-            this.firstFrameTimer = null;
+            this.progressTimer = null;
+            this.reconnectTimer = null;
+            this.failureCount = 0;
+            this.unreachableSinceMs = null;
             this.isSnapshotStreaming = false;
-            this._handleSnapshotError = () => this._handleSnapshotResult( false );
-            this._handleSnapshotLoad = () => this._handleSnapshotResult( true );
+            this._handleTimeUpdate = () => {
+                if ( this.transport ) this._restartProgressTimer();
+            };
+            this._handleSnapshotError = () => this._setState( PlayerState.OFFLINE );
+            this._handleSnapshotLoad = () => this._setState( PlayerState.SNAPSHOT );
+            this.video.addEventListener( 'timeupdate', this._handleTimeUpdate );
         }
 
         get state() {
             return this.element.dataset.state;
         }
 
-        start() {
+        setPageVisible( isPageVisible ) {
+            this.isPageVisible = isPageVisible;
+            this._updateActivity();
+        }
+
+        setInView( isInView ) {
+            this.isInView = isInView;
+            this._updateActivity();
+        }
+
+        destroy() {
+            this._suspend();
+            this.video.removeEventListener( 'timeupdate', this._handleTimeUpdate );
+        }
+
+        _updateActivity() {
+            const shouldBeActive = this.isPageVisible && this.isInView;
+            if ( shouldBeActive === this.isActive ) return;
+            this.isActive = shouldBeActive;
+            if ( shouldBeActive ) {
+                this._activate();
+            } else {
+                this._suspend();
+            }
+        }
+
+        _activate() {
+            if ( this.isUnsupported ) {
+                this._showSnapshot( FallbackReason.CODEC );
+                return;
+            }
             this._setState( PlayerState.CONNECTING );
+            this._connect();
+        }
+
+        _suspend() {
+            this._closeTransport();
+            this._clearReconnectTimer();
+            this._stopSnapshotStream();
+            this.failureCount = 0;
+            this.unreachableSinceMs = null;
+            this._setState( PlayerState.SUSPENDED );
+        }
+
+        _connect() {
             this.transport = new this.TransportClass( this.video, this.element.dataset.sourceUrl, {
                 onLive: () => this._handleLive(),
                 onUnsupported: () => this._handleUnsupported(),
                 onFailure: ( message ) => this._handleFailure( message ),
             });
-            this.firstFrameTimer = setTimeout(
-                () => this._handleFailure( 'No video received' ), this.firstFrameTimeoutMs );
+            this._restartProgressTimer();
             this.transport.open();
         }
 
-        destroy() {
-            this._closeTransport();
-            this._stopSnapshotStream();
-        }
-
         _handleLive() {
-            this._clearFirstFrameTimer();
+            this.failureCount = 0;
+            this.unreachableSinceMs = null;
+            this._stopSnapshotStream();
+            delete this.element.dataset.fallbackReason;
+            this._restartProgressTimer();
             this._setState( PlayerState.LIVE );
         }
 
         _handleUnsupported() {
+            this.isUnsupported = true;
             this._closeTransport();
+            this._clearReconnectTimer();
             this._showSnapshot( FallbackReason.CODEC );
         }
 
         _handleFailure( message ) {
             console.warn( 'Live video failed:', this.element.dataset.sourceUrl, message );
             this._closeTransport();
-            this._setState( PlayerState.OFFLINE );
+            if ( this.unreachableSinceMs === null ) {
+                this.unreachableSinceMs = Date.now();
+            }
+            const unreachableMs = Date.now() - this.unreachableSinceMs;
+            if ( unreachableMs >= this.timing.SNAPSHOT_FALLBACK_AFTER_MS ) {
+                if ( ! this.isSnapshotStreaming ) {
+                    this._showSnapshot( FallbackReason.UNREACHABLE );
+                }
+            } else {
+                this._setState( PlayerState.RECONNECTING );
+            }
+            this._scheduleReconnect();
+        }
+
+        _scheduleReconnect() {
+            const delays = this.timing.RECONNECT_DELAYS_MS;
+            const delayMs = delays[ Math.min( this.failureCount, delays.length - 1 ) ];
+            this.failureCount += 1;
+            this.reconnectTimer = setTimeout( () => {
+                this.reconnectTimer = null;
+                this._connect();
+            }, delayMs );
         }
 
         _showSnapshot( reason ) {
@@ -299,6 +397,8 @@
             this._startSnapshotStream();
         }
 
+        // A failed snapshot refresh shows the offline placeholder, and
+        // the next good one brings the snapshot back.
         _startSnapshotStream() {
             if ( this.isSnapshotStreaming ) return;
             this.snapshotImage.addEventListener( 'error', this._handleSnapshotError );
@@ -315,24 +415,32 @@
             this.isSnapshotStreaming = false;
         }
 
-        // A failed snapshot refresh shows the offline placeholder, and
-        // the next good one brings the snapshot back.
-        _handleSnapshotResult( isLoaded ) {
-            this._setState( isLoaded ? PlayerState.SNAPSHOT : PlayerState.OFFLINE );
+        _restartProgressTimer() {
+            this._clearProgressTimer();
+            this.progressTimer = setTimeout(
+                () => this._handleFailure( 'No video progress' ),
+                this.timing.PROGRESS_TIMEOUT_MS );
         }
 
         _closeTransport() {
-            this._clearFirstFrameTimer();
+            this._clearProgressTimer();
             if ( this.transport ) {
                 this.transport.close();
                 this.transport = null;
             }
         }
 
-        _clearFirstFrameTimer() {
-            if ( this.firstFrameTimer !== null ) {
-                clearTimeout( this.firstFrameTimer );
-                this.firstFrameTimer = null;
+        _clearProgressTimer() {
+            if ( this.progressTimer !== null ) {
+                clearTimeout( this.progressTimer );
+                this.progressTimer = null;
+            }
+        }
+
+        _clearReconnectTimer() {
+            if ( this.reconnectTimer !== null ) {
+                clearTimeout( this.reconnectTimer );
+                this.reconnectTimer = null;
             }
         }
 
@@ -345,13 +453,15 @@
       REGISTRY
 
       Owns player lifecycle: mounts players for player elements as
-      content renders, and destroys them before their elements are
-      removed and when the page goes away. Never holds an element past
-      its removal: async MAIN re-renders replace these subtrees.
+      content renders, destroys them before their elements are removed
+      and when the page goes away, and tells them when the page is
+      hidden or they scroll out of view. Never holds an element past its
+      removal: async MAIN re-renders replace these subtrees.
     */
     const LivePlayerRegistry = {
 
         players: new Map(),  // element -> LivePlayer
+        inViewObserver: null,
 
         // Keyed by the string form of VideoStreamType.
         transportsByStreamType: {
@@ -368,12 +478,15 @@
             }
             const player = new LivePlayer( element, TransportClass );
             this.players.set( element, player );
-            player.start();
+            // The observer reports each element's initial visibility,
+            // which starts players that are in view.
+            this._getInViewObserver().observe( element );
         },
 
         unmount: function( element ) {
             const player = this.players.get( element );
             if ( ! player ) return;
+            this._getInViewObserver().unobserve( element );
             player.destroy();
             this.players.delete( element );
         },
@@ -401,6 +514,22 @@
                 this.unmount( element );
             }
         },
+
+        setPageVisible: function( isPageVisible ) {
+            this.players.forEach( ( player ) => player.setPageVisible( isPageVisible ));
+        },
+
+        _getInViewObserver: function() {
+            if ( ! this.inViewObserver ) {
+                this.inViewObserver = new IntersectionObserver( ( entries ) => {
+                    entries.forEach( ( entry ) => {
+                        const player = this.players.get( entry.target );
+                        if ( player ) player.setInView( entry.isIntersecting );
+                    });
+                }, { rootMargin: IN_VIEW_ROOT_MARGIN });
+            }
+            return this.inViewObserver;
+        },
     };
 
     function registerHook( hookName, fn ) {
@@ -414,6 +543,8 @@
     registerHook( 'addAfterAsyncRenderFunction', () => LivePlayerRegistry.reconcile() );
     registerHook( 'addAfterModalRenderFunction', () => LivePlayerRegistry.reconcile() );
 
+    document.addEventListener( 'visibilitychange',
+                               () => LivePlayerRegistry.setPageVisible( ! document.hidden ));
     window.addEventListener( 'pagehide', () => LivePlayerRegistry.cleanup() );
     // A page restored from the back/forward cache comes back without
     // the players that pagehide destroyed.

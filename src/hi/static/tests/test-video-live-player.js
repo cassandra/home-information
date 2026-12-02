@@ -8,6 +8,7 @@
 
     const liveVideo = window.Hi.liveVideo;
     const PlayerState = liveVideo.PlayerState;
+    const FallbackReason = liveVideo.FallbackReason;
 
     class FakeTransport {
         constructor( videoElement, sourceUrl, listener ) {
@@ -21,6 +22,10 @@
         close() { this.isClosed = true; }
     }
     FakeTransport.instances = [];
+
+    function latestTransport() {
+        return FakeTransport.instances[ FakeTransport.instances.length - 1 ];
+    }
 
     function createFakeSnapshotStream() {
         return {
@@ -36,6 +41,7 @@
         element.setAttribute( 'data-video-live', '' );
         element.dataset.streamType = options.streamType || 'go2rtc';
         element.dataset.sourceUrl = 'ws://frigate/live/mse/api/ws?src=front';
+        element.dataset.state = PlayerState.SUSPENDED;
         element.appendChild( document.createElement( 'video' ));
         if ( options.hasSnapshot !== false ) {
             const image = document.createElement( 'img' );
@@ -46,112 +52,208 @@
         return element;
     }
 
+    function after( ms ) {
+        return new Promise( ( resolve ) => setTimeout( resolve, ms ));
+    }
+
     QUnit.module( 'LivePlayer', function( hooks ) {
         let snapshotStream;
+        let players;
 
         hooks.beforeEach( function() {
             FakeTransport.instances = [];
             snapshotStream = createFakeSnapshotStream();
+            players = [];
         });
 
-        function startPlayer( element, options = {} ) {
+        hooks.afterEach( function() {
+            players.forEach( ( player ) => player.destroy() );
+        });
+
+        // Active (visible, in view) unless told otherwise. Timings are long
+        // unless a test shortens them.
+        function createPlayer( element, timing = {} ) {
             const player = new liveVideo.LivePlayer( element, FakeTransport, {
                 snapshotStream: snapshotStream,
-                firstFrameTimeoutMs: options.firstFrameTimeoutMs ?? 60000,
+                isPageVisible: true,
+                timing: Object.assign({
+                    PROGRESS_TIMEOUT_MS: 60000,
+                    RECONNECT_DELAYS_MS: [ 60000 ],
+                    SNAPSHOT_FALLBACK_AFTER_MS: 60000,
+                }, timing ),
             });
-            player.start();
-            return { player: player, transport: FakeTransport.instances[ 0 ] };
+            players.push( player );
+            return player;
         }
 
-        QUnit.test( 'start connects to the source URL', function( assert ) {
+        function startPlayer( element, timing = {} ) {
+            const player = createPlayer( element, timing );
+            player.setInView( true );
+            return player;
+        }
+
+        QUnit.test( 'connects only once in view', function( assert ) {
             const element = createPlayerElement();
-            const { player, transport } = startPlayer( element );
+            const player = createPlayer( element );
+            assert.strictEqual( FakeTransport.instances.length, 0 );
+            player.setInView( true );
             assert.strictEqual( player.state, PlayerState.CONNECTING );
-            assert.true( transport.isOpen );
-            assert.strictEqual( transport.sourceUrl, element.dataset.sourceUrl );
-            player.destroy();
+            assert.true( latestTransport().isOpen );
+            assert.strictEqual( latestTransport().sourceUrl, element.dataset.sourceUrl );
         });
 
         QUnit.test( 'playing video goes live', function( assert ) {
-            const { player, transport } = startPlayer( createPlayerElement() );
-            transport.listener.onLive();
+            const player = startPlayer( createPlayerElement() );
+            latestTransport().listener.onLive();
             assert.strictEqual( player.state, PlayerState.LIVE );
-            player.destroy();
         });
 
-        QUnit.test( 'undecodable stream falls back to snapshots with the codec reason', function( assert ) {
+        QUnit.test( 'undecodable stream shows snapshots for good', async function( assert ) {
             const element = createPlayerElement();
-            const { player, transport } = startPlayer( element );
+            const player = startPlayer( element, { RECONNECT_DELAYS_MS: [ 5 ] });
+            const transport = latestTransport();
             transport.listener.onUnsupported();
             assert.strictEqual( player.state, PlayerState.SNAPSHOT );
-            assert.strictEqual( element.dataset.fallbackReason, liveVideo.FallbackReason.CODEC );
+            assert.strictEqual( element.dataset.fallbackReason, FallbackReason.CODEC );
             assert.true( transport.isClosed );
             assert.deepEqual( snapshotStream.started,
                               [ element.querySelector( '.hi-live-player-snapshot' ) ] );
-            player.destroy();
+            await after( 20 );
+            assert.strictEqual( FakeTransport.instances.length, 1, 'no reconnect' );
         });
 
         QUnit.test( 'undecodable stream without a snapshot is offline', function( assert ) {
-            const { player, transport } = startPlayer( createPlayerElement({ hasSnapshot: false }));
-            transport.listener.onUnsupported();
+            const player = startPlayer( createPlayerElement({ hasSnapshot: false }));
+            latestTransport().listener.onUnsupported();
             assert.strictEqual( player.state, PlayerState.OFFLINE );
             assert.deepEqual( snapshotStream.started, [] );
-            player.destroy();
         });
 
-        QUnit.test( 'failure is offline and closes the transport', function( assert ) {
-            const { player, transport } = startPlayer( createPlayerElement() );
-            transport.listener.onLive();
-            transport.listener.onFailure( 'Connection closed' );
-            assert.strictEqual( player.state, PlayerState.OFFLINE );
+        QUnit.test( 'failure reconnects after the backoff delay', async function( assert ) {
+            const player = startPlayer( createPlayerElement(), { RECONNECT_DELAYS_MS: [ 5 ] });
+            const firstTransport = latestTransport();
+            firstTransport.listener.onLive();
+            firstTransport.listener.onFailure( 'Connection closed' );
+            assert.strictEqual( player.state, PlayerState.RECONNECTING );
+            assert.true( firstTransport.isClosed );
+            await after( 20 );
+            assert.strictEqual( FakeTransport.instances.length, 2 );
+            assert.true( latestTransport().isOpen );
+            assert.strictEqual( player.state, PlayerState.RECONNECTING, 'until video plays' );
+            latestTransport().listener.onLive();
+            assert.strictEqual( player.state, PlayerState.LIVE );
+        });
+
+        QUnit.test( 'backoff grows per failure and resets once live', async function( assert ) {
+            startPlayer( createPlayerElement(), { RECONNECT_DELAYS_MS: [ 5, 60 ] });
+            latestTransport().listener.onFailure( 'down' );
+            await after( 20 );
+            assert.strictEqual( FakeTransport.instances.length, 2, 'first delay' );
+            latestTransport().listener.onFailure( 'down' );
+            await after( 20 );
+            assert.strictEqual( FakeTransport.instances.length, 2, 'second delay is longer' );
+            await after( 60 );
+            assert.strictEqual( FakeTransport.instances.length, 3 );
+            latestTransport().listener.onLive();
+            latestTransport().listener.onFailure( 'down' );
+            await after( 20 );
+            assert.strictEqual( FakeTransport.instances.length, 4, 'back to the first delay' );
+        });
+
+        QUnit.test( 'unreachable long enough shows snapshots and keeps retrying', async function( assert ) {
+            const element = createPlayerElement();
+            const player = startPlayer( element, {
+                RECONNECT_DELAYS_MS: [ 5 ],
+                SNAPSHOT_FALLBACK_AFTER_MS: 0,
+            });
+            latestTransport().listener.onFailure( 'down' );
+            assert.strictEqual( player.state, PlayerState.SNAPSHOT );
+            assert.strictEqual( element.dataset.fallbackReason, FallbackReason.UNREACHABLE );
+            assert.strictEqual( snapshotStream.started.length, 1 );
+            await after( 20 );
+            assert.strictEqual( FakeTransport.instances.length, 2, 'still retrying' );
+            assert.strictEqual( player.state, PlayerState.SNAPSHOT, 'while retrying' );
+            latestTransport().listener.onLive();
+            assert.strictEqual( player.state, PlayerState.LIVE );
+            assert.strictEqual( snapshotStream.stopped.length, 1 );
+            assert.strictEqual( element.dataset.fallbackReason, undefined );
+        });
+
+        QUnit.test( 'no video progress counts as a failure', async function( assert ) {
+            const player = startPlayer( createPlayerElement(), { PROGRESS_TIMEOUT_MS: 5 });
+            const transport = latestTransport();
+            await after( 20 );
+            assert.strictEqual( player.state, PlayerState.RECONNECTING );
             assert.true( transport.isClosed );
-            player.destroy();
         });
 
-        QUnit.test( 'no first frame in time is offline', function( assert ) {
-            const done = assert.async();
-            const { player, transport } = startPlayer( createPlayerElement(), { firstFrameTimeoutMs: 5 });
-            setTimeout( function() {
-                assert.strictEqual( player.state, PlayerState.OFFLINE );
-                assert.true( transport.isClosed );
-                player.destroy();
-                done();
-            }, 30 );
+        QUnit.test( 'video progress keeps a live stream alive', async function( assert ) {
+            const element = createPlayerElement();
+            const player = startPlayer( element, { PROGRESS_TIMEOUT_MS: 30 });
+            latestTransport().listener.onLive();
+            await after( 20 );
+            element.querySelector( 'video' ).dispatchEvent( new Event( 'timeupdate' ));
+            await after( 20 );
+            assert.strictEqual( player.state, PlayerState.LIVE );
         });
 
-        QUnit.test( 'going live cancels the first-frame timeout', function( assert ) {
-            const done = assert.async();
-            const { player, transport } = startPlayer( createPlayerElement(), { firstFrameTimeoutMs: 5 });
+        QUnit.test( 'leaving view suspends and coming back reconnects', async function( assert ) {
+            const player = startPlayer( createPlayerElement(), { RECONNECT_DELAYS_MS: [ 5 ] });
+            const firstTransport = latestTransport();
+            firstTransport.listener.onFailure( 'down' );
+            player.setInView( false );
+            assert.strictEqual( player.state, PlayerState.SUSPENDED );
+            await after( 20 );
+            assert.strictEqual( FakeTransport.instances.length, 1, 'pending reconnect cancelled' );
+            player.setInView( true );
+            assert.strictEqual( player.state, PlayerState.CONNECTING );
+            assert.strictEqual( FakeTransport.instances.length, 2 );
+        });
+
+        QUnit.test( 'hidden page suspends and closes the transport', function( assert ) {
+            const player = startPlayer( createPlayerElement() );
+            const transport = latestTransport();
             transport.listener.onLive();
-            setTimeout( function() {
-                assert.strictEqual( player.state, PlayerState.LIVE );
-                player.destroy();
-                done();
-            }, 30 );
+            player.setPageVisible( false );
+            assert.strictEqual( player.state, PlayerState.SUSPENDED );
+            assert.true( transport.isClosed );
+        });
+
+        QUnit.test( 'undecodable stream resumes as snapshots without connecting', function( assert ) {
+            const player = startPlayer( createPlayerElement() );
+            latestTransport().listener.onUnsupported();
+            player.setInView( false );
+            assert.strictEqual( snapshotStream.stopped.length, 1 );
+            player.setInView( true );
+            assert.strictEqual( player.state, PlayerState.SNAPSHOT );
+            assert.strictEqual( FakeTransport.instances.length, 1 );
         });
 
         QUnit.test( 'snapshot refresh failure is offline until the next good one', function( assert ) {
             const element = createPlayerElement();
             const image = element.querySelector( '.hi-live-player-snapshot' );
-            const { player, transport } = startPlayer( element );
-            transport.listener.onUnsupported();
+            const player = startPlayer( element );
+            latestTransport().listener.onUnsupported();
             image.dispatchEvent( new Event( 'error' ));
             assert.strictEqual( player.state, PlayerState.OFFLINE );
             image.dispatchEvent( new Event( 'load' ));
             assert.strictEqual( player.state, PlayerState.SNAPSHOT );
-            player.destroy();
         });
 
-        QUnit.test( 'destroy closes the transport and stops snapshots', function( assert ) {
+        QUnit.test( 'destroy releases the transport, timers and snapshots', async function( assert ) {
             const element = createPlayerElement();
             const image = element.querySelector( '.hi-live-player-snapshot' );
-            const { player, transport } = startPlayer( element );
-            transport.listener.onUnsupported();
+            const player = startPlayer( element, {
+                RECONNECT_DELAYS_MS: [ 5 ],
+                SNAPSHOT_FALLBACK_AFTER_MS: 0,
+            });
+            latestTransport().listener.onFailure( 'down' );
             player.destroy();
-            assert.true( transport.isClosed );
             assert.deepEqual( snapshotStream.stopped, [ image ] );
+            await after( 20 );
+            assert.strictEqual( FakeTransport.instances.length, 1, 'no reconnect' );
             image.dispatchEvent( new Event( 'error' ));
-            assert.strictEqual( player.state, PlayerState.SNAPSHOT, 'no longer listening' );
+            assert.strictEqual( player.state, PlayerState.SUSPENDED, 'no longer listening' );
         });
     });
 
