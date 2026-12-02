@@ -1,4 +1,6 @@
+from datetime import datetime
 import logging
+from typing import Dict
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
@@ -9,11 +11,13 @@ from hi.apps.monitor.periodic_monitor import PeriodicMonitor
 from hi.apps.sense.sensor_response_manager import SensorResponseMixin
 from hi.apps.sense.transient_models import SensorResponse
 from hi.apps.system.provider_info import ProviderInfo
+from hi.integrations.transient_models import IntegrationKey
 from hi.testing.dev_overrides import DevOverrideManager
 
 from .constants import HassTimeouts
 from .hass_converter import HassConverter
 from .hass_mixins import HassMixin
+from .hass_models import HassState
 
 logger = logging.getLogger(__name__)
 
@@ -103,20 +107,39 @@ class HassMonitor( PeriodicMonitor, HassMixin, SensorResponseMixin ):
 
         hass_manager.update_latest_attrs_cache( id_to_hass_state_map )
 
-        current_datetime = datetimeproxy.now()
-        sensor_response_latest_map = dict()
-        
         # The converter chain is sync; the IntegrationMetadataCache it
-        # consults may trigger DB queries on cold-cache or new-entity
-        # paths. Wrap each per-state translation through sync_to_async
-        # so any DB work happens in a thread pool rather than raising
-        # SynchronousOnlyOperation in this async monitor context.
-        translate = sync_to_async(
-            HassConverter.hass_state_to_sensor_value_map,
+        # consults may query the DB on cold-cache or new-entity paths, which
+        # an async context must not do directly. One sync_to_async call for
+        # the whole batch: per-state calls cost far more in thread hops
+        # than the conversion itself.
+        to_sensor_response_map = sync_to_async(
+            self._to_sensor_response_map,
             thread_sensitive = True,
         )
+        sensor_response_latest_map = await to_sensor_response_map(
+            id_to_hass_state_map = id_to_hass_state_map,
+            timestamp = datetimeproxy.now(),
+        )
+
+        await self.sensor_response_manager().update_with_latest_sensor_responses(
+            sensor_response_map = sensor_response_latest_map,
+        )
+
+        message = f'Processed {len(id_to_hass_state_map)} Home Assistant states.'
+        self.record_healthy( message )
+        # Manager picks up our status via add_subordinate_health_status_provider
+        # registration; no explicit push needed here.
+        return
+
+    @staticmethod
+    def _to_sensor_response_map( id_to_hass_state_map  : Dict[ str, HassState ],
+                                 timestamp             : datetime
+                                 ) -> Dict[ IntegrationKey, SensorResponse ]:
+        """One response per sensor value of each state, skipping empty
+        values."""
+        sensor_response_map = dict()
         for hass_state in id_to_hass_state_map.values():
-            value_map = await translate( hass_state )
+            value_map = HassConverter.hass_state_to_sensor_value_map( hass_state )
             if settings.DEBUG and settings.DEBUG_TRACE_STATE:
                 DevOverrideManager.trace_state(
                     'hi.ha_poll.in',
@@ -128,22 +151,12 @@ class HassMonitor( PeriodicMonitor, HassMixin, SensorResponseMixin ):
             for integration_key, sensor_value_str in value_map.items():
                 if not sensor_value_str:
                     continue
-                sensor_response = SensorResponse(
+                sensor_response_map[ integration_key ] = SensorResponse(
                     integration_key = integration_key,
                     value = sensor_value_str,
-                    timestamp = current_datetime,
+                    timestamp = timestamp,
                 )
-                sensor_response_latest_map[integration_key] = sensor_response
                 continue
             continue
-
-        await self.sensor_response_manager().update_with_latest_sensor_responses(
-            sensor_response_map = sensor_response_latest_map,
-        )
-
-        message = f'Processed {len(id_to_hass_state_map)} Home Assistant states.'
-        self.record_healthy( message )
-        # Manager picks up our status via add_subordinate_health_status_provider
-        # registration; no explicit push needed here.
-        return
+        return sensor_response_map
     

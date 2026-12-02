@@ -108,6 +108,6 @@ class ConsoleSetting( SettingEnum ):
         value_range = [ 1, 3600 ],
         is_editable = True,
         is_required = True,
-        initial_value = '3',
+        initial_value = '2',
     )
 

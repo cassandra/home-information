@@ -76,8 +76,6 @@ class ConsoleSettingsHelper( Singleton, SettingsMixin ):
     def get_auto_view_duration( self ) -> int:
         return int( self.settings_manager().get_setting_value( ConsoleSetting.AUTO_VIEW_DURATION ) )
 
-    DEFAULT_STATUS_POLLING_INTERVAL_MS = 3000
-
     def get_status_polling_interval_ms( self ) -> int:
         # Stored in seconds (user-friendly); the client contract is in ms.
         # Robust to an uninitialized/blank setting so the per-request
@@ -86,7 +84,7 @@ class ConsoleSettingsHelper( Singleton, SettingsMixin ):
         try:
             return int( raw_value ) * 1000
         except ( TypeError, ValueError ):
-            return self.DEFAULT_STATUS_POLLING_INTERVAL_MS
+            return int( ConsoleSetting.STATUS_POLLING_INTERVAL.definition.initial_value ) * 1000
 
     @staticmethod
     def compute_camera_short_names( entity_list : Iterable[ Entity ] ) -> Dict[ int, str ]:
