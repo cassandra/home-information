@@ -25,6 +25,8 @@ class DeviceCapability(LabeledEnum):
                      'This device cannot open or return from other browser pages or tabs.' )
     LOCAL_FILES  = ( 'Local Files',
                      'This device has no user files to choose from or save to.' )
+    LIVE_VIDEO   = ( 'Live Video',
+                     'This device is set to show camera snapshots instead of live video.' )
 
 
 class DeviceRequirementHandler(LabeledEnum):

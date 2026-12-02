@@ -1,7 +1,8 @@
 from datetime import datetime
 import logging
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from asgiref.sync import sync_to_async
 
@@ -27,7 +28,7 @@ from .enums import FrigateAttributeType
 from .frigate_client import FrigateClient
 from .frigate_client_factory import FrigateClientFactory
 from .frigate_metadata import FrigateMetaData
-from .frigate_models import FrigateVersion
+from .frigate_models import FrigateCamera, FrigateVersion
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,8 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         self._change_listeners = set()
         self._frigate_client : Optional[ FrigateClient ] = None
         self._attribute_map : Dict[ FrigateAttributeType, IntegrationAttribute ] = {}
+        self._camera_map : Dict[ str, FrigateCamera ] = {}
+        self._is_camera_map_loaded = False
         self._polling_interval_secs = FrigateTimeouts.POLLING_INTERVAL_SECS
         self.add_api_health_status_provider( self )
         return
@@ -81,6 +84,8 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         gate on ``frigate_client is not None`` before calling out."""
         self._frigate_client = None
         self._attribute_map = {}
+        self._camera_map = {}
+        self._is_camera_map_loaded = False
         try:
             integration = Integration.objects.get(
                 integration_id = FrigateMetaData.integration_id,
@@ -194,11 +199,45 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         with self.api_call_context( 'frigate_cameras' ):
             return client.get_cameras()
 
-    async def get_cameras_async( self ) -> List[ Dict ]:
+    def refresh_camera_map( self ) -> Dict[ str, FrigateCamera ]:
+        """Cameras by name, parsed from ``get_cameras()``, skipping
+        malformed ones. Also kept for ``get_camera_stream_names()``, so
+        page renders read the latest sync or monitor poll instead of
+        calling Frigate."""
+        camera_map = {}
+        for api_camera in self.get_cameras():
+            try:
+                camera = FrigateCamera.from_api_dict( api_camera )
+            except ValueError as e:
+                logger.warning( f'Skipping malformed Frigate camera: {e}' )
+                continue
+            camera_map[ camera.name ] = camera
+            continue
+        self._camera_map = camera_map
+        self._is_camera_map_loaded = True
+        return camera_map
+
+    async def refresh_camera_map_async( self ) -> Dict[ str, FrigateCamera ]:
         return await sync_to_async(
-            self.get_cameras,
+            self.refresh_camera_map,
             thread_sensitive = True,
         )()
+
+    def get_camera_stream_names( self, camera_name : str ) -> Tuple[ str, ... ]:
+        """A camera's go2rtc stream names, main stream first, as of the
+        latest refresh. With none since the client was built (e.g., a
+        render before the monitor's first poll), refreshes once. Frigate's
+        default names when that fails or the camera is unknown."""
+        if not self._is_camera_map_loaded:
+            self._is_camera_map_loaded = True  # One attempt, not one per render.
+            try:
+                self.refresh_camera_map()
+            except Exception as e:
+                logger.warning( f'Could not fetch Frigate cameras: {e}' )
+        camera = self._camera_map.get( camera_name )
+        if camera is None:
+            return FrigateCamera.default_stream_names( camera_name = camera_name )
+        return camera.stream_names
 
     def get_events( self,
                     after        : Optional[ float ] = None,
@@ -273,6 +312,26 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             camera_name = camera_name,
         )
         return f'{client.base_url}{path}?_t={int(time.time())}'
+
+    def get_live_stream_url( self, stream_name : str ) -> Optional[ str ]:
+        """go2rtc WebSocket URL for a stream, on the same host and path
+        prefix as the base URL. Returns ``None`` when the client isn't
+        available or the base URL's scheme has no WebSocket equivalent."""
+        client = self.frigate_client
+        if client is None:
+            return None
+        base_parts = urlsplit( client.base_url )
+        websocket_scheme = FrigateApi.WEBSOCKET_SCHEME_MAP.get( base_parts.scheme )
+        if websocket_scheme is None:
+            logger.warning( f'No WebSocket scheme for Frigate base URL "{client.base_url}"' )
+            return None
+        return urlunsplit((
+            websocket_scheme,
+            base_parts.netloc,
+            base_parts.path.rstrip( '/' ) + FrigateApi.GO2RTC_WS_PATH,
+            urlencode({ FrigateApi.GO2RTC_SOURCE_PARAM: stream_name }),
+            '',
+        ))
 
     def get_event_snapshot_url( self, event_id : str ) -> Optional[ str ]:
         """Event-frame JPEG URL. Returns ``None`` when the client

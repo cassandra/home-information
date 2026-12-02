@@ -53,7 +53,8 @@ User-facing setup lives in
 ## API patterns
 
 Frigate's REST API is the only command/query protocol; live snapshots
-are JPEG bytes from `/api/<camera>/latest.jpg`. The integration was
+are JPEG bytes from `/api/<camera>/latest.jpg`, and live video comes from
+Frigate's bundled go2rtc (see [Live video](#live-video)). The integration was
 validated only against installs with Frigate's authentication
 disabled. An optional verbatim `Authorization` header field is
 plumbed through but untested. No login flow, token refresh, or JWT
@@ -158,6 +159,34 @@ the END response's details. It is offered only after
 `CLIP_READY_DELAY_SECS`, since Frigate writes recordings in segments. Until
 then views fall back to the snapshot, and alert details to the live view.
 
+### Live video
+
+Camera entities always have `has_video_snapshot`, and `has_video_stream`
+when go2rtc restreams the camera's main stream: sync checks for its name
+among the top-level `go2rtc.streams` of `/api/config`
+(`FrigateCamera.has_live_stream`). Other cameras are snapshot-only.
+`get_entity_video_stream()` returns a `VideoStreamType.GO2RTC` stream: the
+WebSocket URL of go2rtc's API, which Frigate's web server proxies at
+`/live/mse/api/ws?src=<stream>` on the Base URL's host (`http` maps to
+`ws`, `https` to `wss`). The browser player is generic, not
+Frigate-specific: see [Live Video](../frontend/live-video.md).
+
+- **Stream name.** `FrigateCamera.stream_names` comes from the camera's
+  `live.streams` (label to go2rtc stream name, main first; Frigate 0.16+),
+  its single `live.stream_name` (0.15), or the camera name when there is
+  neither, which is Frigate's default. All names go in the
+  stream's `AVAILABLE_STREAMS` metadata; the main one is played.
+- **No API call per render.** `get_entity_video_stream()` runs for every
+  camera on every render, so it reads the camera map that
+  `FrigateManager.refresh_camera_map()` keeps from the latest sync, sync
+  check or monitor poll. With none since the client was built (e.g., right
+  after startup), the first render fetches it once; if that fails, the
+  camera name is used.
+- **No credentials.** The browser connects directly, without the
+  configured `Authorization` header, as it does for snapshots and clips.
+- The snapshot stays: it is the player's poster, and its fallback when the
+  stream can't play.
+
 ## Implementation notes
 
 - **Object detection mapping.** Frigate's raw object class set is
@@ -185,7 +214,9 @@ tracker does no I/O and is tested directly.
 
 Manual end-to-end testing uses the simulator
 (`src/hi/simulator/services/frigate/`). Each camera has two object slots,
-each with an object type and whether it is moving, and one severity. For
+each with an object type and whether it is moving, and one severity. A
+camera can offer a go2rtc stream the simulator can't serve, to exercise
+the live player's failure paths; live playback needs a real Frigate. For
 the operator workflow and profile descriptions, see
 [`docs/dev/testing/test-simulator.md`](../testing/test-simulator.md).
 

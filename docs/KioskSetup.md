@@ -31,8 +31,9 @@ Home Information assumes a device has a keyboard, browser navigation (back butto
 | `keyboard` | The sign-in email address is typed with an on-screen keyboard. Other features that need typing show a message instead of a text field you can't use. |
 | `browser_nav` | Links that would leave Home Information (open another site or a new tab) show a message instead, since there would be no way back. |
 | `local_files` | Adding files and other uploads or downloads show a message instead. |
+| `live_video` | Cameras show a still image refreshed every second instead of live video. For devices that struggle to play many cameras at once, e.g., an older tablet showing a collection of all cameras. |
 
-Features that need a missing capability stay visible. When you tap one, a "Not Available on This Device" message explains why, rather than the feature silently not working or disappearing.
+Features that need a missing keyboard, browser navigation or files stay visible. When you tap one, a "Not Available on This Device" message explains why, rather than the feature silently not working or disappearing.
 
 ### Declaring Capabilities
 
@@ -58,7 +59,8 @@ If the kiosk's browser opens a fixed start address every time it starts, use thi
 | Touch display with no keyboard, no browser controls, no file access | `/console/device?keyboard=none&browser_nav=none&local_files=none` |
 | Laptop in a full-screen kiosk mode (has a keyboard, no browser controls) | `/console/device?keyboard=present&browser_nav=none&local_files=none` |
 | Tablet or computer in a normal browser | Nothing to declare |
-| Undo all declarations on a device | `/console/device?keyboard=default&browser_nav=default&local_files=default` |
+| Older tablet that can't keep up with live video | `/console/device?live_video=none` |
+| Undo all declarations on a device | `/console/device?keyboard=default&browser_nav=default&local_files=default&live_video=default` |
 
 ## Using a Kiosk Without a Keyboard
 

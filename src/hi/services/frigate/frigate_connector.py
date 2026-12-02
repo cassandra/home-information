@@ -23,6 +23,7 @@ from .constants import FrigateDetailKeys, FrigateTimeouts
 from .frigate_controller import FrigateController
 from .frigate_manager import FrigateManager
 from .frigate_metadata import FrigateMetaData
+from .frigate_models import FrigateCamera
 from .frigate_mixins import FrigateMixin
 from .monitors import FrigateMonitor
 
@@ -36,10 +37,12 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     camera list from Frigate (via ``/api/config`` since Frigate has
     no dedicated cameras endpoint), reconciles it against existing
     HI entities by integration_key, creates / updates / removes as
-    needed. Frigate v1 has no native moving stream (MJPEG/RTSP
-    require go2rtc on the operator's end), so camera entities are
-    created with ``has_video_snapshot`` + a non-zero
-    ``video_snapshot_stream_fps`` rather than ``has_video_stream``."""
+    needed. Camera entities get ``has_video_stream`` when go2rtc
+    restreams their main stream (live video from Frigate's bundled
+    go2rtc), and always ``has_video_snapshot`` with a non-zero
+    ``video_snapshot_stream_fps``: the snapshot is the live player's
+    poster, its fallback where the stream can't play, and the whole
+    view for cameras without a live stream."""
 
     CAMERA_SNAPSHOT_STREAM_FPS = 1.0
 
@@ -54,6 +57,37 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
 
     def get_health_status_provider(self) -> HealthStatusProvider:
         return FrigateManager()
+
+    def get_entity_video_stream(self, entity : Entity) -> Optional[ VideoStream ]:
+        """Live go2rtc stream for the Frigate camera backing this entity,
+        using the camera's main stream. Returns ``None`` when the entity
+        isn't a Frigate camera with a video stream, or when the
+        integration client isn't ready."""
+        if not entity.has_video_stream:
+            return None
+        if entity.integration_id != FrigateMetaData.integration_id:
+            return None
+
+        camera_name = self._get_camera_name(
+            integration_key = entity.integration_key,
+            prefix = FrigateManager.FRIGATE_CAMERA_INTEGRATION_NAME_PREFIX,
+        )
+        if not camera_name:
+            return None
+
+        frigate_manager = FrigateManager()
+        stream_names = frigate_manager.get_camera_stream_names( camera_name = camera_name )
+        source_url = frigate_manager.get_live_stream_url( stream_name = stream_names[ 0 ] )
+        if source_url is None:
+            return None
+        return VideoStream(
+            stream_type = VideoStreamType.GO2RTC,
+            source_url = source_url,
+            metadata = {
+                VideoStreamMetadataKeys.STREAM_MODE: str( VideoStreamMode.LIVE ),
+                VideoStreamMetadataKeys.AVAILABLE_STREAMS: list( stream_names ),
+            },
+        )
 
     def get_entity_video_snapshot(self, entity : Entity) -> Optional[ VideoSnapshot ]:
         """Live still-frame for the Frigate camera backing this entity
@@ -181,20 +215,17 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             return None
         prefix = FrigateManager.FRIGATE_CAMERA_INTEGRATION_NAME_PREFIX
 
-        def _fetch_cameras():
-            return frigate_manager.frigate_client.get_cameras()
-
         try:
-            cameras = await sync_to_async( _fetch_cameras, thread_sensitive = True )()
+            camera_map = await frigate_manager.refresh_camera_map_async()
         except Exception:
             logger.exception( 'Frigate check_needs_sync: failed to fetch cameras' )
             return None
         upstream_keys = {
             FrigateManager._to_integration_key(
                 prefix = prefix,
-                camera_name = camera[ 'name' ],
+                camera_name = camera_name,
             )
-            for camera in cameras
+            for camera_name in camera_map
         }
         current_keys = await sync_to_async( self._get_current_camera_integration_keys )(
             prefix = prefix,
@@ -273,7 +304,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
 
     def _rebuild_integration_components( self,
                                          entity   : Entity,
-                                         upstream : dict,
+                                         upstream : FrigateCamera,
                                          result   : IntegrationSyncResult ):
         """Issue #281: dispatch to the camera-entity converter with
         the existing-entity parameter set, so the converter repopulates
@@ -286,16 +317,15 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         )
         return
 
-    def _fetch_frigate_cameras( self, result : IntegrationSyncResult ) -> Dict[ IntegrationKey, dict ]:
+    def _fetch_frigate_cameras( self, result : IntegrationSyncResult ) -> Dict[ IntegrationKey, FrigateCamera ]:
         frigate_manager = self.frigate_manager()
         prefix = FrigateManager.FRIGATE_CAMERA_INTEGRATION_NAME_PREFIX
         logger.debug( 'Getting current Frigate cameras.' )
         integration_key_to_camera = dict()
-        cameras = frigate_manager.frigate_client.get_cameras()
-        for camera in cameras:
+        for camera in frigate_manager.refresh_camera_map().values():
             integration_key = FrigateManager._to_integration_key(
                 prefix = prefix,
-                camera_name = camera[ 'name' ],
+                camera_name = camera.name,
             )
             integration_key_to_camera[ integration_key ] = camera
             continue
@@ -327,7 +357,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         return integration_key_to_entity
 
     def _create_camera_entity( self,
-                               camera   : dict,
+                               camera   : FrigateCamera,
                                result   : IntegrationSyncResult,
                                entity   : Optional[ Entity ] = None ) -> Entity:
         """Create or repopulate the integration-owned components for
@@ -337,21 +367,14 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         the user-editable ``name`` is preserved across the
         intervening disconnect."""
         is_fresh_create = entity is None
-        camera_name = camera[ 'name' ]
-        # Frigate's camera key (snake_case) is the technical identifier;
-        # the ``friendly_name`` on the per-camera config is the operator's
-        # display label. Prefer it for the HI entity name and fall back
-        # to the snake_case key when no friendly_name is set.
-        camera_config = camera.get( 'config' ) or {}
-        display_name = camera_config.get( 'friendly_name' ) or camera_name
         with transaction.atomic():
             entity_integration_key = FrigateManager._to_integration_key(
                 prefix = FrigateManager.FRIGATE_CAMERA_INTEGRATION_NAME_PREFIX,
-                camera_name = camera_name,
+                camera_name = camera.name,
             )
             if entity is None:
                 entity = Entity(
-                    name = display_name,
+                    name = camera.display_name,
                     entity_type_str = str( EntityType.CAMERA ),
                 )
 
@@ -359,7 +382,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             # on reconnect so the entity reflects current upstream state.
             entity.integration_key = entity_integration_key
             entity.can_user_delete = FrigateMetaData.allow_entity_deletion
-            entity.has_video_stream = False
+            entity.has_video_stream = camera.has_live_stream
             entity.has_video_snapshot = True
             entity.video_snapshot_stream_fps = self.CAMERA_SNAPSHOT_STREAM_FPS
             entity.save()
@@ -374,7 +397,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                 entity = entity,
                 integration_key = FrigateManager._to_integration_key(
                     prefix = FrigateManager.OBJECT_PRESENCE_SENSOR_PREFIX,
-                    camera_name = camera_name,
+                    camera_name = camera.name,
                 ),
                 provides_event_video_clip = True,
                 provides_event_video_snapshot = True,
@@ -386,7 +409,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                     entity_state = object_presence_sensor.entity_state,
                     integration_key = FrigateManager._to_integration_key(
                         prefix = FrigateManager.OBJECT_PRESENCE_EVENT_PREFIX,
-                        camera_name = camera_name,
+                        camera_name = camera.name,
                     ),
                 )
 
@@ -400,15 +423,15 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
 
     def _update_entity( self,
                         entity  : Entity,
-                        camera  : dict,
+                        camera  : FrigateCamera,
                         result  : IntegrationSyncResult ):
         """Refresh integration-owned capability flags on an existing
         camera entity. Like the ZM integration, ``entity.name`` is
         treated as user-owned after creation: this method does not
         touch it on update."""
         update_fields = []
-        if entity.has_video_stream:
-            entity.has_video_stream = False
+        if entity.has_video_stream != camera.has_live_stream:
+            entity.has_video_stream = camera.has_live_stream
             update_fields.append( 'has_video_stream' )
         if not entity.has_video_snapshot:
             entity.has_video_snapshot = True

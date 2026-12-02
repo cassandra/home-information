@@ -1,0 +1,39 @@
+{% load video_tags %}
+{% comment %}
+Live player for stream types that need a client-side protocol (see
+video-live-player.js). The script only sets ``data-state`` and, in the
+snapshot state, ``data-fallback-reason``. All text is rendered here and
+CSS shows the parts matching those attributes.
+
+Parameters:
+  entity       : The camera Entity.
+  video_stream : Its live VideoStream.
+{% endcomment %}
+{% entity_video_snapshot entity as video_snapshot %}
+{% if video_snapshot and video_snapshot.source_url %}{% cache_bust_url video_snapshot.source_url as snapshot_url %}{% endif %}
+<div class="video-container hi-live-player" data-video-live
+     data-stream-type="{{ video_stream.stream_type }}"
+     data-source-url="{{ video_stream.source_url }}"
+     data-state="suspended">
+  <video muted playsinline autoplay aria-label="{{ entity.name }} Live View"{% if snapshot_url %} poster="{{ snapshot_url }}"{% endif %}></video>
+  {% if snapshot_url %}
+  <img class="hi-live-player-snapshot" src="{{ snapshot_url }}"
+       data-stream-fps="{{ entity.video_snapshot_stream_fps }}" alt="{{ entity.name }} Snapshot">
+  {% endif %}
+  <span class="hi-live-player-badge" role="status">
+    <span class="hi-live-player-badge-dot"></span>
+    <span data-for-state="live">Live</span>
+    <span data-for-state="reconnecting">Reconnecting</span>
+    <span data-for-state="snapshot">Snapshot</span>
+  </span>
+  <div class="hi-live-player-reason" data-for-reason="codec">This camera's video format isn't playable in this browser.</div>
+  <div class="hi-live-player-reason" data-for-reason="unreachable">Live stream unreachable. Retrying.</div>
+  <div class="hi-live-player-overlay">
+    <div class="hi-live-player-spinner"></div>
+    <div data-for-state="connecting">Connecting&hellip;</div>
+    <div data-for-state="reconnecting">Reconnecting&hellip;</div>
+  </div>
+  <div class="hi-live-player-offline">
+    {% include "console/panes/video_unavailable_placeholder.html" with heading="Live View Unavailable" subtitle="The integration may be offline or the camera unreachable" %}
+  </div>
+</div>

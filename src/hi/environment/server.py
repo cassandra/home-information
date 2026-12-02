@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 import os
 import re
 import sys
-from typing import Tuple
+from typing import ClassVar, Dict, Tuple
 import urllib.parse
 
 from django.core.exceptions import ImproperlyConfigured
@@ -49,7 +49,27 @@ class EnvironmentSettings:
     EMAIL_HOST_PASSWORD        : str           = ''
     EMAIL_USE_TLS              : bool          = False
     EMAIL_USE_SSL              : bool          = False
-    
+
+    # A CSP http(s) source does not reliably allow ws(s) connections to
+    # the same origin on older WebKit, so those are listed explicitly.
+    WEBSOCKET_SCHEME_MAP       : ClassVar[ Dict[ str, str ] ] = {
+        'http': 'ws',
+        'https': 'wss',
+    }
+
+    @property
+    def extra_csp_websocket_urls(self) -> Tuple[ str, ... ]:
+        """WebSocket equivalents of the http(s) EXTRA_CSP_URLS, for
+        connect-src (e.g., live video served over WebSocket)."""
+        websocket_urls = []
+        for url in self.EXTRA_CSP_URLS:
+            parsed_url = urllib.parse.urlsplit( url )
+            websocket_scheme = self.WEBSOCKET_SCHEME_MAP.get( parsed_url.scheme )
+            if websocket_scheme:
+                websocket_urls.append( parsed_url._replace( scheme = websocket_scheme ).geturl() )
+            continue
+        return tuple( websocket_urls )
+
     @property
     def environment_name(self) -> str:
         """

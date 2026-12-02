@@ -178,7 +178,7 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
         timing = FrigateActivityTiming.for_polling_interval(
             polling_interval_secs = self.get_polling_interval_secs(),
         )
-        camera_map = await self._get_camera_map()
+        camera_map = await self.frigate_manager().refresh_camera_map_async()
         moving_objects = await self._object_observer.observe(
             poll_datetime = poll_datetime,
             max_gap_secs = timing.max_gap_secs,
@@ -222,18 +222,6 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
                 sensor_response_list_map[ responses[ 0 ].integration_key ] = responses
             continue
         return sensor_response_list_map
-
-    async def _get_camera_map(self) -> Dict[ str, FrigateCamera ]:
-        camera_map = {}
-        for api_camera in await self.frigate_manager().get_cameras_async():
-            try:
-                camera = FrigateCamera.from_api_dict( api_camera )
-            except ValueError as e:
-                logger.warning( f'Skipping malformed Frigate camera: {e}' )
-                continue
-            camera_map[ camera.name ] = camera
-            continue
-        return camera_map
 
     def _create_change_response( self,
                                  change  : FrigateActivityChange,

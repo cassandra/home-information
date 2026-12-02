@@ -10,6 +10,7 @@ from hi.apps.event.models import EventDefinition
 from hi.apps.sense.models import Sensor
 
 from hi.services.frigate.frigate_manager import FrigateManager
+from hi.services.frigate.frigate_models import FrigateCamera
 from hi.services.frigate.frigate_metadata import FrigateMetaData
 from hi.services.frigate.frigate_connector import FrigateConnector
 
@@ -27,12 +28,15 @@ class _FrigateSyncTestBase( TestCase ):
         self.mock_manager.should_add_alarm_events = False
         self.synchronizer._frigate_manager = self.mock_manager
 
-    def _set_upstream_cameras( self, cameras : list ) -> None:
+    def _set_upstream_cameras( self,
+                               cameras              : list,
+                               go2rtc_stream_names  : list = None ) -> None:
         """Configure the mocked client to return the given camera list.
 
         ``cameras`` accepts either bare camera-name strings or
         ``(name, config_dict)`` tuples for tests that want to set
-        per-camera config fields like ``friendly_name``."""
+        per-camera config fields like ``friendly_name``. By default
+        go2rtc restreams every camera."""
         self.mock_manager.frigate_client = Mock()
         normalized = []
         for entry in cameras:
@@ -41,7 +45,13 @@ class _FrigateSyncTestBase( TestCase ):
             else:
                 name, config = entry, { 'enabled': True }
             normalized.append( { 'name': name, 'config': config } )
-        self.mock_manager.frigate_client.get_cameras.return_value = normalized
+        if go2rtc_stream_names is None:
+            go2rtc_stream_names = [ camera[ 'name' ] for camera in normalized ]
+        for camera in normalized:
+            camera[ 'go2rtc_stream_names' ] = go2rtc_stream_names
+        self.mock_manager.refresh_camera_map.return_value = {
+            camera[ 'name' ]: FrigateCamera.from_api_dict( camera ) for camera in normalized
+        }
 
 
 class TestFrigateSyncImpl( _FrigateSyncTestBase ):
@@ -71,9 +81,7 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
         self.assertEqual( entity.name, 'front_yard' )
         self.assertEqual( entity.entity_type_str, str( EntityType.CAMERA ) )
         self.assertEqual( entity.integration_name, 'camera.front_yard' )
-        # Frigate v1 has no native MJPEG/RTSP — the camera presents
-        # as a pollable snapshot, not a native stream.
-        self.assertFalse( entity.has_video_stream )
+        self.assertTrue( entity.has_video_stream )
         self.assertTrue( entity.has_video_snapshot )
         self.assertEqual(
             entity.video_snapshot_stream_fps,
@@ -170,21 +178,23 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
         )
         self.assertEqual( result.error_list, [] )
 
-    def test_sync_heals_stale_has_video_stream_flag(self):
-        """Self-heal: entities created by the earlier sync revision
-        flagged ``has_video_stream=True``, but Frigate v1 has no
-        native stream. The update path must flip that off so the
-        Live View pane routes to the snapshot-as-stream branch
-        instead of the (broken) native-stream branch."""
-        self._set_upstream_cameras( [ 'front_yard' ] )
+    def test_sync_follows_go2rtc_restreaming(self):
+        """Live video only for a camera whose main stream go2rtc
+        restreams; a later sync applies changes either way."""
+        self._set_upstream_cameras( [ 'front_yard' ], go2rtc_stream_names = [] )
         self.synchronizer._sync_impl( is_initial_connect = True )
-
         entity = Entity.objects.get(
             integration_id = FrigateMetaData.integration_id,
         )
-        entity.has_video_stream = True  # simulate the stale shape
-        entity.save( update_fields = [ 'has_video_stream' ] )
+        self.assertFalse( entity.has_video_stream )
+        self.assertTrue( entity.has_video_snapshot )
 
+        self._set_upstream_cameras( [ 'front_yard' ] )
+        self.synchronizer._sync_impl( is_initial_connect = False )
+        entity.refresh_from_db()
+        self.assertTrue( entity.has_video_stream )
+
+        self._set_upstream_cameras( [ 'front_yard' ], go2rtc_stream_names = [] )
         self.synchronizer._sync_impl( is_initial_connect = False )
         entity.refresh_from_db()
         self.assertFalse( entity.has_video_stream )

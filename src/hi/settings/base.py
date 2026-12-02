@@ -46,7 +46,7 @@ CONTENT_SECURITY_POLICY = {
         ) + ENV.EXTRA_CSP_URLS,
         'connect-src': (
             "'self'",
-        ) + ENV.EXTRA_CSP_URLS,
+        ) + ENV.EXTRA_CSP_URLS + ENV.extra_csp_websocket_urls,
         'frame-src': (
             "'self'",
         ) + ENV.EXTRA_CSP_URLS,
@@ -60,11 +60,13 @@ CONTENT_SECURITY_POLICY = {
             "'unsafe-inline'",
             "'unsafe-eval'",
         ) + ENV.EXTRA_CSP_URLS,
+        # blob: for live video played through Media Source Extensions.
         'media-src': (
             "'self'",
             "'unsafe-inline'",
             "'unsafe-eval'",
             'data:',
+            'blob:',
         ) + ENV.EXTRA_CSP_URLS,
         'img-src': (
             "'self'",
@@ -312,6 +314,7 @@ PIPELINE = {
                 'js/settings.js',
                 'js/audio.js',
                 'js/video-timeline.js',
+                'js/video-live-player.js',
                 'js/attr.js',
                 'js/attr-dirty-tracking.js',
                 'js/attr-unsaved-guard.js',

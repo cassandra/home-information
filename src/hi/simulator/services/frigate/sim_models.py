@@ -34,10 +34,22 @@ class FrigateCameraSimEntityFields( SimEntityFields ):
     ``camera_name`` is the per-camera identifier used in Frigate's
     URL paths (``/api/<camera_name>/latest.jpg``) and as the
     ``camera`` field on events. Mirrors Frigate's own config-file
-    naming (``cameras:`` map keyed by name)."""
+    naming (``cameras:`` map keyed by name).
 
-    name         : str  = 'Frigate Camera'
-    camera_name  : str  = 'sim_camera_1'
+    ``has_go2rtc_stream`` lists the camera among the go2rtc streams in
+    ``/api/config``, so HI gives it a live stream after its next sync.
+    The simulator can't serve that stream (no WebSockets), which
+    exercises HI's reconnect and snapshot fallback. Off, the camera is
+    snapshot-only, as with a real Frigate that doesn't restream it."""
+
+    name               : str   = 'Frigate Camera'
+    camera_name        : str   = 'sim_camera_1'
+    has_go2rtc_stream  : bool  = field(
+        default = False,
+        metadata = { 'help_text': 'Offer a live stream to HI (after its next sync).'
+                                  ' The simulator cannot serve it, so HI shows'
+                                  ' Reconnecting, then Snapshot.' },
+    )
 
 
 # Raw Frigate-style object labels presented to the operator on the
@@ -204,6 +216,10 @@ class FrigateSimCamera:
     @property
     def display_name(self) -> str:
         return self.sim_entity.sim_entity_fields.name
+
+    @property
+    def has_go2rtc_stream(self) -> bool:
+        return self.sim_entity.sim_entity_fields.has_go2rtc_stream
 
     @property
     def severity(self) -> str:

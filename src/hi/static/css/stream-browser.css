@@ -721,3 +721,162 @@
         font-size: 0.8rem;
     }
 }
+
+/* ==========================================
+   Live Video Player (video_live_player.html)
+   ========================================== */
+
+/* video-live-player.js sets data-state (and data-fallback-reason in the
+   snapshot state); everything visual follows from those attributes. The
+   video stays in flow and sizes the player; the other layers cover it. */
+.hi-live-player {
+    position: relative;
+}
+.hi-live-player video {
+    aspect-ratio: 16 / 9;
+}
+
+/* Visibility rather than display: camera panels give their images
+   display:block with higher specificity. */
+.hi-live-player .hi-live-player-snapshot {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    object-fit: contain;
+    background-color: var(--hi-video-letterbox-bg);
+    visibility: hidden;
+}
+.hi-live-player[data-state="snapshot"] .hi-live-player-snapshot {
+    visibility: visible;
+}
+
+/* Elements tied to a state show only in that state. */
+.hi-live-player [data-for-state] {
+    display: none;
+}
+.hi-live-player[data-state="connecting"] [data-for-state="connecting"],
+.hi-live-player[data-state="reconnecting"] [data-for-state="reconnecting"],
+.hi-live-player[data-state="live"] [data-for-state="live"],
+.hi-live-player[data-state="snapshot"] [data-for-state="snapshot"] {
+    display: inline;
+}
+
+.hi-live-player-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 1;
+    display: none;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    pointer-events: none;
+}
+.hi-live-player[data-state="live"] .hi-live-player-badge,
+.hi-live-player[data-state="reconnecting"] .hi-live-player-badge,
+.hi-live-player[data-state="snapshot"] .hi-live-player-badge {
+    display: inline-flex;
+}
+.hi-live-player[data-state="reconnecting"] .hi-live-player-badge {
+    background: var(--warning-color);
+    color: #222;
+}
+.hi-live-player[data-state="reconnecting"] .hi-live-player-badge-dot {
+    background: #222;
+}
+.hi-live-player[data-state="snapshot"] .hi-live-player-badge {
+    background: rgba(126, 126, 129, 0.85);
+}
+.hi-live-player-badge-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #e33;
+}
+.hi-live-player[data-state="live"] .hi-live-player-badge-dot {
+    animation: hi-live-player-pulse 1.6s ease-in-out infinite;
+}
+.hi-live-player[data-state="snapshot"] .hi-live-player-badge-dot {
+    background: #ddd;
+}
+
+.hi-live-player-reason {
+    position: absolute;
+    top: 34px;
+    left: 8px;
+    right: 8px;
+    z-index: 1;
+    display: none;
+    padding: 3px 7px;
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-size: 0.72rem;
+    pointer-events: none;
+}
+.hi-live-player[data-state="snapshot"][data-fallback-reason="codec"] [data-for-reason="codec"],
+.hi-live-player[data-state="snapshot"][data-fallback-reason="unreachable"] [data-for-reason="unreachable"] {
+    display: block;
+}
+
+.hi-live-player-overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    font-size: 0.9rem;
+    text-shadow: 0 1px 2px #000;
+    pointer-events: none;
+}
+.hi-live-player[data-state="connecting"] .hi-live-player-overlay,
+.hi-live-player[data-state="reconnecting"] .hi-live-player-overlay {
+    display: flex;
+}
+.hi-live-player-spinner {
+    width: 28px;
+    height: 28px;
+    border: 3px solid rgba(255, 255, 255, 0.35);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: hi-live-player-spin 0.9s linear infinite;
+}
+
+.hi-live-player-offline {
+    position: absolute;
+    inset: 0;
+    display: none;
+}
+.hi-live-player[data-state="offline"] .hi-live-player-offline {
+    display: block;
+}
+.hi-live-player-offline .video-placeholder {
+    height: 100%;
+    min-height: 0;
+}
+
+@keyframes hi-live-player-pulse {
+    50% { opacity: 0.25; }
+}
+@keyframes hi-live-player-spin {
+    to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .hi-live-player-badge-dot,
+    .hi-live-player-spinner {
+        animation: none !important;
+    }
+}

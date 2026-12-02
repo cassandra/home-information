@@ -16,7 +16,7 @@ Sensor Response Details
       {% if video_stream and video_stream.source_url %}
       <div>
         <div class="hi-video-clip">
-          {% if video_stream.stream_type|stringformat:"s" == "mp4" %}
+          {% if video_stream.stream_type.is_mp4 %}
           <video class="img-fluid" data-video-clip controls autoplay muted playsinline
                  src="{{ video_stream.source_url }}" aria-label="Sensor History"></video>
           {% else %}

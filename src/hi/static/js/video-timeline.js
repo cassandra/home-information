@@ -463,6 +463,17 @@
         }
     };
 
+    // Snapshot polling for one <img> that carries ``data-stream-fps``
+    // but not the ``data-video-snapshot`` marker, for callers that
+    // decide themselves when it should poll (e.g., the live video
+    // player's snapshot fallback). The caller must stop it before the
+    // element is removed.
+    window.Hi = window.Hi || {};
+    window.Hi.snapshotStream = {
+        start: ( element ) => SnapshotStreamManager.register( element ),
+        stop: ( element ) => SnapshotStreamManager.unregister( element ),
+    };
+
     function initVideoSubsystems() {
         VideoTimelineScrollManager.init();
         VideoTimelineScrollManager.tagCurrentVideoWithEventId();

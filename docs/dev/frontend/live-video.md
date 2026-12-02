@@ -1,0 +1,70 @@
+# Live Video
+
+How a camera's video gets from an integration to the browser, and how to add a new kind of video stream.
+
+## Streams and Snapshots
+
+An integration provides video through two independent gateway methods on its connector:
+
+- `get_entity_video_stream( entity )` returns a `VideoStream` (`hi/apps/entity/transient_models.py`): a `stream_type`, a `source_url` and `metadata`. Only for entities with `has_video_stream`.
+- `get_entity_video_snapshot( entity )` returns a `VideoSnapshot`: the URL of a still image. Only for entities with `has_video_snapshot`.
+
+An entity may have either, both or neither. The console live view (`console/panes/entity_live_view.html`) chooses by the flags: an entity with `has_video_stream` shows its stream, or the "Live Stream Unavailable" placeholder when the gateway returns none; otherwise it shows the snapshot, refreshed at the entity's `video_snapshot_stream_fps` when that is set. Falling back to the snapshot at runtime is the live player's job (below).
+
+## Stream Types
+
+`VideoStreamType` (`hi/apps/entity/enums.py`) names the protocol of the endpoint at `source_url`, not how the browser plays it. `console/panes/entity_video_stream.html` dispatches on it:
+
+| Type | Endpoint | Rendered by |
+|---|---|---|
+| `MJPEG` | `multipart/x-mixed-replace` over HTTP, e.g., ZoneMinder | `<img data-video-stream>`, managed by `VideoConnectionManager` in `video-timeline.js` |
+| `MP4` | A recorded clip | `<video>` (event and alert clips, not live views) |
+| `GO2RTC` | go2rtc's WebSocket API, e.g., Frigate | The live player below |
+
+An MJPEG stream holds one of the browser's six HTTP/1.1 connections per host for as long as it is shown, which limits how many cameras from one host can play at once. The live player streams over WebSockets, which don't count against that limit. The two paths share no code: live player elements carry `data-video-live`, not `data-video-stream`, so the MJPEG connection manager and error handler never see them.
+
+## The Live Player
+
+Markup comes from `console/panes/video_live_player.html` and behavior from `src/hi/static/js/video-live-player.js`. The script only sets `data-state` (and `data-fallback-reason` in the snapshot state) on the player element. All text is in the template, and CSS in `stream-browser.css` shows the parts that match those attributes.
+
+The script has three parts:
+
+- **Transports** play one source URL into the `<video>` element and report `onLive`, `onUnsupported` (the browser can't decode the stream) or `onFailure`. `Go2rtcMseTransport` uses Media Source Extensions: it offers go2rtc the codecs the browser can decode, then appends the fMP4 segments go2rtc sends, keeping playback near the live edge and trimming old buffer.
+- **`LivePlayer`**, one per element, runs a transport while the player is active and decides the state shown.
+- **`LivePlayerRegistry`** owns lifecycle. It mounts players as content renders and destroys them before antinode removes their elements and on `pagehide`. It also tells them when the page is hidden (`visibilitychange`) or they are out of view (an `IntersectionObserver` with a 200px margin). It maps each `data-stream-type` value to a transport class in `transportsByStreamType`.
+
+### States
+
+| State | Shown | Entered when |
+|---|---|---|
+| `suspended` | The poster | Page hidden or player out of view. The initial state: a player connects only once in view. |
+| `connecting` | Dimmed poster, spinner | Became active. |
+| `live` | Video, LIVE badge | Video is playing. |
+| `reconnecting` | Dimmed last frame, spinner, RECONNECTING badge | The connection failed or no video arrived for 10 seconds. Retries after 1, 2, 4, 8, then every 15 seconds. |
+| `snapshot` | Refreshed snapshot, SNAPSHOT badge | See below. |
+| `offline` | "Live View Unavailable" placeholder | Snapshot needed but unavailable or failing. |
+
+The `snapshot` state has three reasons (`FallbackReason`):
+
+- `codec`: the browser can't decode the stream. Permanent for this player: it never retries, though a re-render creates a new player that tries again.
+- `unreachable`: reconnecting for 20 seconds. Retries continue, and the player goes live when one succeeds.
+- `device`: the device lacks the `live_video` [device capability](device-capabilities.md). It never connects, and no reason text is shown, since the device was set up that way.
+
+Snapshots refresh through `Hi.snapshotStream` (`video-timeline.js`), the same poller used for snapshot-only cameras. The player stops it when it suspends or is destroyed.
+
+## Adding a Stream Type
+
+- **A new endpoint protocol** (e.g., HLS or a WHEP endpoint): add a `VideoStreamType` value, a transport class implementing the interface above, and its entry in `transportsByStreamType`. Make `entity_video_stream.html` render the live player for it. The player, states and lifecycle need no changes.
+- **Another way to play an existing endpoint** (e.g., WebRTC, which go2rtc also offers on the same WebSocket): this is a transport choice for the same stream type, not a new type. Nothing chooses between transports yet; that choice would belong with the registry's transport lookup.
+- **Cameras without a browser-playable endpoint** (e.g., RTSP or ONVIF cameras): browsers can't play RTSP, so restream them through go2rtc and reuse `GO2RTC`.
+
+## Testing
+
+- QUnit: `src/hi/static/tests/test-video-live-player.js` drives `LivePlayer` through a fake transport and checks the registry's lifecycle.
+- Manual: go2rtc lists its current consumers, one per playing browser player, which shows whether connections are closed when they should be:
+
+```shell
+curl -s http://<frigate-host>:5000/api/go2rtc/streams
+```
+
+Consumers with a `format_name` of `mse/fmp4` are browser players; `rtsp` ones are Frigate's own.

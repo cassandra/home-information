@@ -192,6 +192,54 @@ class TestFrigateCamera( SimpleTestCase ):
                 self.assertEqual( camera.is_recording, expected )
             continue
 
+    def test_stream_names_from_live_streams_main_first(self):
+        for config, expected in [
+                ( { 'live': { 'streams': { 'Main': 'drive_main', 'Sub': 'drive_sub' } } },
+                  ( 'drive_main', 'drive_sub' ) ),
+                ( { 'live': { 'streams': { 'Main': '', 'Sub': 'drive_sub', 'Bad': 7 } } },
+                  ( 'drive_sub', ) ),
+                ( { 'live': { 'streams': {} } }, ( 'drive', ) ),
+                ( { 'live': { 'streams': [ 'drive_main' ] } }, ( 'drive', ) ),
+                ( { 'live': { 'stream_name': 'drive_main' } }, ( 'drive_main', ) ),  # 0.15
+                ( { 'live': { 'stream_name': '' } }, ( 'drive', ) ),
+                ( { 'live': None }, ( 'drive', ) ),
+                ( {}, ( 'drive', ) ),
+                ( None, ( 'drive', ) ),
+        ]:
+            with self.subTest( config = config ):
+                camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
+                self.assertEqual( camera.stream_names, expected )
+            continue
+
+    def test_display_name_prefers_friendly_name(self):
+        for config, expected in [
+                ( { 'friendly_name': 'Driveway' }, 'Driveway' ),
+                ( { 'friendly_name': '' }, 'drive' ),
+                ( {}, 'drive' ),
+        ]:
+            with self.subTest( config = config ):
+                camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
+                self.assertEqual( camera.display_name, expected )
+            continue
+
+    def test_live_stream_needs_main_stream_restreamed(self):
+        live_config = { 'live': { 'streams': { 'Main': 'drive_main', 'Sub': 'drive_sub' } } }
+        for config, go2rtc_stream_names, expected in [
+                ( live_config, [ 'drive_main', 'drive_sub' ], True ),
+                ( live_config, [ 'drive_sub' ], False ),
+                ( {}, [ 'drive' ], True ),
+                ( {}, [], False ),
+                ( {}, None, False ),
+        ]:
+            with self.subTest( config = config, go2rtc_stream_names = go2rtc_stream_names ):
+                camera = FrigateCamera.from_api_dict( {
+                    'name': 'drive',
+                    'config': config,
+                    'go2rtc_stream_names': go2rtc_stream_names,
+                } )
+                self.assertEqual( camera.has_live_stream, expected )
+            continue
+
     def test_name_is_required(self):
         for api_dict in [ {}, { 'name': None }, { 'name': '' }, [] ]:
             with self.subTest( api_dict = api_dict ):

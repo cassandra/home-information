@@ -52,6 +52,7 @@
     min-height: 0;
 }
 .hi-state-panel-camera .stream .video-container img,
+.hi-state-panel-camera .stream .video-container video,
 .hi-state-panel-camera .stream img.img-fluid {
     width: 100%;
     height: 100%;
@@ -82,7 +83,8 @@
     /* single camera in a tighter chrome.                             */
     min-height: 200px;
 }
-.hi-state-panel-camera--modal .stream .video-container img,
+.hi-state-panel-camera--modal .stream .video-container img:not(.hi-live-player-snapshot),
+.hi-state-panel-camera--modal .stream .video-container video,
 .hi-state-panel-camera--modal .stream img.img-fluid {
     height: auto;
 }
@@ -236,4 +238,24 @@
     box-shadow: none;
     top: auto;
     right: auto;
+}
+
+/* ============================================================== */
+/* Live player in grid tiles                                      */
+/* ============================================================== */
+
+/* Many tiles share a screen: the snapshot-fallback reason shows   */
+/* only for the tile being hovered or focused. The badge alone     */
+/* marks the others as degraded.                                   */
+.hi-state-panel-camera--tile .hi-live-player-reason {
+    visibility: hidden;
+}
+.hi-state-panel-camera--tile a:hover .hi-live-player-reason,
+.hi-state-panel-camera--tile a:focus-visible .hi-live-player-reason {
+    visibility: visible;
+}
+
+/* Small tiles: badge dot only, no label text. */
+.collection-tile-grid--small .hi-live-player .hi-live-player-badge [data-for-state] {
+    display: none;
 }

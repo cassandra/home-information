@@ -19,6 +19,15 @@ class FrigateApi:
         '/api/{camera_name}/start/{start_epoch}/end/{end_epoch}/clip.mp4'
     )
 
+    # go2rtc's WebSocket API, proxied by Frigate's web server. The
+    # browser connects directly, so the scheme follows the base URL's.
+    GO2RTC_WS_PATH = '/live/mse/api/ws'
+    GO2RTC_SOURCE_PARAM = 'src'
+    WEBSOCKET_SCHEME_MAP = {
+        'http': 'ws',
+        'https': 'wss',
+    }
+
     # --- /api/events query parameters and response fields ---
     AFTER_PARAM = 'after'
     IN_PROGRESS_PARAM = 'in_progress'
@@ -42,6 +51,13 @@ class FrigateApi:
     # --- /api/config per-camera fields ---
     RECORD_FIELD = 'record'
     ENABLED_FIELD = 'enabled'
+    FRIENDLY_NAME_FIELD = 'friendly_name'
+    LIVE_FIELD = 'live'
+    STREAMS_FIELD = 'streams'          # 0.16+: label -> go2rtc stream name; first is the main stream
+    LIVE_STREAM_NAME_FIELD = 'stream_name'  # 0.15: the one go2rtc stream name
+
+    # --- /api/config top-level go2rtc fields ---
+    GO2RTC_FIELD = 'go2rtc'    # Its STREAMS_FIELD maps stream name -> sources
 
     # --- /api/stats fields ---
     SERVICE_FIELD = 'service'
@@ -58,6 +74,14 @@ class FrigateApi:
     OBJECT_CLASS_DOG = 'dog'
     OBJECT_CLASS_CAT = 'cat'
     OBJECT_CLASS_PACKAGE = 'package'
+
+
+class FrigateCameraDictKeys:
+    """Keys of each ``FrigateClient.get_cameras()`` entry, which
+    ``FrigateCamera.from_api_dict()`` parses."""
+    NAME = 'name'
+    CONFIG = 'config'                            # The camera's own config
+    GO2RTC_STREAM_NAMES = 'go2rtc_stream_names'  # Streams go2rtc restreams
 
 
 class FrigateDetailKeys:

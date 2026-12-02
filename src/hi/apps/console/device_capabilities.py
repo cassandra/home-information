@@ -50,6 +50,7 @@ class DeviceCapabilitiesCodec:
         DeviceCapability.KEYBOARD     : 'keyboard',
         DeviceCapability.BROWSER_NAV  : 'browser_nav',
         DeviceCapability.LOCAL_FILES  : 'local_files',
+        DeviceCapability.LIVE_VIDEO   : 'live_video',
     }
     NAME_TO_CAPABILITY = { name: capability for capability, name in CAPABILITY_TO_NAME.items() }
 

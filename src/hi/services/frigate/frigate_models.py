@@ -2,9 +2,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
 import re
-from typing import Any, ClassVar, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
-from .constants import FrigateApi
+from .constants import FrigateApi, FrigateCameraDictKeys
 from .enums import FrigateObjectMotion, FrigateSeverity
 from .frigate_converter import FrigateConverter
 
@@ -195,20 +195,70 @@ class FrigateMovingObject:
 @dataclass( frozen = True )
 class FrigateCamera:
 
-    name          : str
-    is_recording  : bool = True
+    name             : str
+    stream_names     : Tuple[ str, ... ]
+    friendly_name    : Optional[ str ] = None
+    is_recording     : bool = True
+    has_live_stream  : bool = False
+
+    @property
+    def display_name(self) -> str:
+        """The operator's label for the camera, else its technical
+        (snake_case) name."""
+        return self.friendly_name or self.name
+
+    @classmethod
+    def default_stream_names( cls, camera_name : str ) -> Tuple[ str, ... ]:
+        """Without a ``live.streams`` mapping, Frigate plays the go2rtc
+        stream named after the camera."""
+        return ( camera_name, )
 
     @classmethod
     def from_api_dict( cls, api_dict : Dict[ str, Any ] ) -> 'FrigateCamera':
         """Parse one entry of ``FrigateClient.get_cameras()``. Raises
         ``ValueError`` without a name; other malformed fields are ignored."""
-        name = api_dict.get( 'name' ) if isinstance( api_dict, dict ) else None
+        name = api_dict.get( FrigateCameraDictKeys.NAME ) if isinstance( api_dict, dict ) else None
         if not isinstance( name, str ) or not name:
             raise ValueError( f'Frigate camera has no name: {api_dict!r}' )
-        config = api_dict.get( 'config' )
-        record = config.get( FrigateApi.RECORD_FIELD ) if isinstance( config, dict ) else None
+        config = api_dict.get( FrigateCameraDictKeys.CONFIG )
+        if not isinstance( config, dict ):
+            config = {}
+        friendly_name = config.get( FrigateApi.FRIENDLY_NAME_FIELD )
+        record = config.get( FrigateApi.RECORD_FIELD )
         is_recording = record.get( FrigateApi.ENABLED_FIELD, True ) if isinstance( record, dict ) else True
-        return cls( name = name, is_recording = bool( is_recording ))
+        stream_names = cls._parse_stream_names( camera_name = name, config = config )
+        # Live video needs the main stream restreamed by go2rtc.
+        go2rtc_stream_names = api_dict.get( FrigateCameraDictKeys.GO2RTC_STREAM_NAMES )
+        has_live_stream = bool( isinstance( go2rtc_stream_names, list )
+                                and stream_names[ 0 ] in go2rtc_stream_names )
+        return cls(
+            name = name,
+            stream_names = stream_names,
+            friendly_name = friendly_name if isinstance( friendly_name, str ) and friendly_name else None,
+            is_recording = bool( is_recording ),
+            has_live_stream = has_live_stream,
+        )
+
+    @classmethod
+    def _parse_stream_names( cls,
+                             camera_name  : str,
+                             config       : Dict[ str, Any ] ) -> Tuple[ str, ... ]:
+        """go2rtc stream names, main first: from ``live.streams`` (label
+        -> stream name, in config order) on Frigate 0.16+, or the single
+        ``live.stream_name`` on 0.15."""
+        live = config.get( FrigateApi.LIVE_FIELD )
+        if not isinstance( live, dict ):
+            return cls.default_stream_names( camera_name = camera_name )
+        streams = live.get( FrigateApi.STREAMS_FIELD )
+        if isinstance( streams, dict ):
+            stream_names = tuple(
+                stream_name for stream_name in streams.values()
+                if isinstance( stream_name, str ) and stream_name
+            )
+        else:
+            stream_name = live.get( FrigateApi.LIVE_STREAM_NAME_FIELD )
+            stream_names = ( stream_name, ) if isinstance( stream_name, str ) and stream_name else ()
+        return stream_names or cls.default_stream_names( camera_name = camera_name )
 
 
 @dataclass( frozen = True, order = True )
