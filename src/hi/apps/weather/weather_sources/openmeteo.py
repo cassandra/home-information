@@ -5,6 +5,7 @@ from typing import Any, Dict, List
 
 
 import hi.apps.common.datetimeproxy as datetimeproxy
+from hi.apps.common.network_io import run_network_io
 from hi.apps.weather.weather_data_source import WeatherDataSource
 from hi.apps.weather.transient_models import (
     BooleanDataPoint,
@@ -84,7 +85,8 @@ class OpenMeteo(WeatherDataSource, WeatherMixin):
             return
 
         try:
-            current_conditions_data = self.get_current_conditions(
+            current_conditions_data = await run_network_io(
+                self.get_current_conditions,
                 geographic_location = geographic_location,
             )
             if current_conditions_data:
@@ -97,7 +99,8 @@ class OpenMeteo(WeatherDataSource, WeatherMixin):
             self._log_fetch_error( 'current conditions', e )
 
         try:
-            interval_hourly_forecast_list = self.get_forecast_hourly(
+            interval_hourly_forecast_list = await run_network_io(
+                self.get_forecast_hourly,
                 geographic_location = geographic_location,
             )
             if interval_hourly_forecast_list:
@@ -110,7 +113,8 @@ class OpenMeteo(WeatherDataSource, WeatherMixin):
             self._log_fetch_error( 'hourly forecast', e )
 
         try:
-            interval_daily_forecast_list = self.get_forecast_daily(
+            interval_daily_forecast_list = await run_network_io(
+                self.get_forecast_daily,
                 geographic_location = geographic_location,
             )
             if interval_daily_forecast_list:
@@ -124,7 +128,8 @@ class OpenMeteo(WeatherDataSource, WeatherMixin):
 
         try:
             logger.debug('Fetching OpenMeteo historical weather data for 7 days')
-            interval_daily_history_list = self.get_historical_weather(
+            interval_daily_history_list = await run_network_io(
+                self.get_historical_weather,
                 geographic_location = geographic_location,
                 days_back = 7,
             )

@@ -1,6 +1,5 @@
 import logging
 import threading
-from asgiref.sync import sync_to_async
 from typing import Any, Dict, List, Optional
 
 from cachetools import LRUCache
@@ -272,12 +271,8 @@ class HassManager( SingletonManager, AggregateHealthProvider, ApiHealthStatusPro
     async def fetch_hass_states_from_api_async( self, verbose : bool = True ) -> Dict[ str, HassState ]:
         """
         Async version of fetch_hass_states_from_api for use in async contexts (monitors).
-        Uses sync_to_async to properly handle the synchronous API call.
         """
-        return await sync_to_async(
-            self.fetch_hass_states_from_api,
-            thread_sensitive=True
-        )(verbose=verbose)
+        return await self.run_network_io( self.fetch_hass_states_from_api, verbose = verbose )
     
     def test_client_with_attributes(
             self,

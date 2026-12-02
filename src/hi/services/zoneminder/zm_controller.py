@@ -42,7 +42,7 @@ class ZoneMinderController( IntegrationController, ZoneMinderMixin ):
             zm_manager.clear_caches()
 
     def set_run_state( self, run_state_value : str ):
-        response = self.zm_manager()._zm_client.set_state( run_state_value )
+        response = self.zm_manager().zm_client.set_state( run_state_value )
         logger.debug( f'ZM Set run state to "{run_state_value}" = {response}' )
         return IntegrationControlResult(
             new_value = run_state_value,

@@ -364,6 +364,64 @@ class ZoneMinderManagerReloadTest(TransactionTestCase):
         # Should have been called twice (initial + after reload)
         self.assertEqual(mock_create_client.call_count, 2)
 
+    def _run_on_worker( self, func ):
+        """Run ``func`` on one persistent worker thread, standing in for a
+        network I/O pool thread that keeps its own ZM client."""
+        if not hasattr( self, '_worker' ):
+            self._worker = ThreadPoolExecutor( max_workers = 1 )
+            self.addCleanup( self._worker.shutdown )
+        return self._worker.submit( func ).result()
+
+    @patch('hi.services.zoneminder.zm_client_factory.ZmClientFactory.create_client')
+    def test_reload_on_another_thread_replaces_this_threads_client(self, mock_create_client):
+        """Settings reloads run on the request thread that saved them,
+        while monitor calls run on other threads: those must not keep
+        a client built from the old settings."""
+        mock_create_client.side_effect = lambda *args, **kwargs: Mock()
+        manager = ZoneMinderManager()
+        manager.ensure_initialized()  # DB access stays on the test thread.
+
+        first = self._run_on_worker( lambda: manager.zm_client )
+        second = self._run_on_worker( lambda: manager.zm_client )
+        manager.reload()
+        third = self._run_on_worker( lambda: manager.zm_client )
+
+        self.assertIs( first, second, 'reused until reload' )
+        self.assertIsNot( second, third, 'rebuilt after reload' )
+        second.session.close.assert_called_once()
+        third.session.close.assert_not_called()
+
+    @patch('hi.services.zoneminder.zm_client_factory.ZmClientFactory.create_client')
+    def test_failed_rebuild_retries_instead_of_reusing_old_client(self, mock_create_client):
+        """ZMApi logs in on creation, so a rebuild can fail (e.g., new
+        server briefly down): the next call must retry, not fall back
+        to the client built from the old settings."""
+        old_client = Mock()
+        new_client = Mock()
+        mock_create_client.side_effect = [ old_client, ConnectionError( 'down' ), new_client ]
+        manager = ZoneMinderManager()
+        manager.ensure_initialized()
+
+        self.assertIs( self._run_on_worker( lambda: manager.zm_client ), old_client )
+        manager.reload()
+        with self.assertRaises( ConnectionError ):
+            self._run_on_worker( lambda: manager.zm_client )
+        self.assertIs( self._run_on_worker( lambda: manager.zm_client ), new_client )
+
+    @patch('hi.services.zoneminder.zm_client_factory.ZmClientFactory.create_client')
+    def test_disabling_drops_other_threads_clients(self, mock_create_client):
+        mock_create_client.side_effect = lambda *args, **kwargs: Mock()
+        manager = ZoneMinderManager()
+        manager.ensure_initialized()
+        client = self._run_on_worker( lambda: manager.zm_client )
+
+        self.integration.is_enabled = False
+        self.integration.save()
+        manager.reload()
+
+        self.assertIsNone( self._run_on_worker( lambda: manager.zm_client ))
+        client.session.close.assert_called_once()
+
     def test_notify_settings_changed_triggers_reload(self):
         """notify_settings_changed should trigger reload."""
         manager = ZoneMinderManager()

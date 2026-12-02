@@ -37,7 +37,7 @@ class TestZoneMinderController(TestCase):
 
         mock_client = Mock()
         mock_client.set_state.return_value = {'status': 'success'}
-        mock_manager._zm_client = mock_client
+        mock_manager.zm_client = mock_client
 
         integration_details = self._create_integration_details('run.state')
         control_value = 'active'
@@ -186,7 +186,7 @@ class TestZoneMinderController(TestCase):
         # Make the client raise an exception
         mock_client = Mock()
         mock_client.set_state.side_effect = ConnectionError("Network error")
-        mock_manager._zm_client = mock_client
+        mock_manager.zm_client = mock_client
 
         integration_details = self._create_integration_details('run.state')
         control_value = 'active'
@@ -249,7 +249,7 @@ class TestZoneMinderController(TestCase):
 
         mock_client = Mock()
         mock_client.set_state.return_value = {'status': 'ok'}
-        mock_manager._zm_client = mock_client
+        mock_manager.zm_client = mock_client
 
         # Act
         result = self.controller.set_run_state('stopped')
