@@ -58,6 +58,9 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
         self._activity_trackers : Dict[ str, FrigateCameraActivityTracker ] = {}
         self._was_version_verified = False
         self._was_initialized = False
+        # Activity changes not yet accepted downstream, kept so that they
+        # are not lost: the activity they belong to has moved on already.
+        self._unsaved_responses : Dict[ IntegrationKey, List[ SensorResponse ] ] = {}
         return
 
     def get_polling_interval_secs(self) -> int:
@@ -118,19 +121,48 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
         if not await self._verify_version():
             return
 
-        sensor_response_list_map = await self._poll()
-
+        sensor_response_list_map = self._with_unsaved_responses( await self._poll() )
         await self.sensor_response_manager().update_with_latest_sensor_response_lists(
             sensor_response_list_map = sensor_response_list_map,
         )
+        self._unsaved_responses = {}
+
+        failed_request_count = self._object_observer.failed_request_count
+        if failed_request_count:
+            # Each failure only delays that object, but if they persist
+            # everything looks quiet.
+            self.record_warning( f'{failed_request_count} Frigate object requests failed.' )
+            return
         response_count = sum( len( v ) for v in sensor_response_list_map.values() )
         self.record_healthy( f'Processed {response_count} Frigate states.' )
         return
 
+    def _with_unsaved_responses(
+            self,
+            sensor_response_list_map : Dict[ IntegrationKey, List[ SensorResponse ] ],
+    ) -> Dict[ IntegrationKey, List[ SensorResponse ] ]:
+        """Puts this poll's responses after any that could not be saved, and
+        keeps the activity changes among them until saved. Idle reports
+        need no keeping: the next poll repeats them."""
+        merged_map : Dict[ IntegrationKey, List[ SensorResponse ] ] = {}
+        for integration_key in set( self._unsaved_responses ) | set( sensor_response_list_map ):
+            merged_map[ integration_key ] = (
+                self._unsaved_responses.get( integration_key, [] )
+                + sensor_response_list_map.get( integration_key, [] )
+            )
+            continue
+        self._unsaved_responses = {
+            integration_key: [ x for x in responses if x.correlation_id ]
+            for integration_key, responses in merged_map.items()
+            if any( x.correlation_id for x in responses )
+        }
+        return merged_map
+
     async def _verify_version(self) -> bool:
         """Older versions do not report severity, so nothing would ever be an
         alert. That must not pass for a quiet house. Also checked when the
-        integration is configured, but Frigate can change after that."""
+        integration is configured; checked again here after each restart or
+        settings change, but not while running."""
         if self._was_version_verified:
             return True
         version_str = await self.frigate_manager().get_version_async()
@@ -192,11 +224,16 @@ class FrigateMonitor( PeriodicMonitor, FrigateMixin, SensorResponseMixin ):
         return sensor_response_list_map
 
     async def _get_camera_map(self) -> Dict[ str, FrigateCamera ]:
-        cameras = [
-            FrigateCamera.from_api_dict( api_camera )
-            for api_camera in await self.frigate_manager().get_cameras_async()
-        ]
-        return { camera.name: camera for camera in cameras }
+        camera_map = {}
+        for api_camera in await self.frigate_manager().get_cameras_async():
+            try:
+                camera = FrigateCamera.from_api_dict( api_camera )
+            except ValueError as e:
+                logger.warning( f'Skipping malformed Frigate camera: {e}' )
+                continue
+            camera_map[ camera.name ] = camera
+            continue
+        return camera_map
 
     def _create_change_response( self,
                                  change  : FrigateActivityChange,

@@ -125,9 +125,11 @@ There is no start-time cursor. Frigate lists an object only once saved, but
 with its original start time, so a cursor would miss objects saved late.
 
 Between polls, HI remembers each camera's activity, the open objects, and
-the recently closed ones already counted. New timeline entries are
-recognized by comparing Frigate's timestamps with each other, not with HI's
-clock.
+the recently closed ones already counted. New entries in a known object's
+timeline are recognized by Frigate's own timestamps. Elsewhere HI and
+Frigate clocks are compared: for an object first seen already stopped, for
+the lookback of step 2, and for a clip's time range. A difference of a few
+seconds does not matter; much more needs the clocks synchronized.
 
 ### Boundaries
 
@@ -137,8 +139,15 @@ clock.
 - **Gap of more than `MAX_POLL_GAP_SECS` between polls:** the activity
   ends, and what moved meanwhile is not reported.
 - **Failed requests:** if a list fails, the poll fails and emits nothing. If
-  a request for one object fails, that object is left out until the next
-  poll.
+  a request for one object fails, its movement is counted once a later
+  request succeeds; one under way during an outage is not. Failed requests
+  are reported as a health warning. Activity changes that could not be
+  saved are kept and saved with the next poll.
+- **Timelines without motion entries:** Frigate writes an object's first
+  entries late and discards old ones. An object with none is taken to be
+  moving only while younger than an hour.
+- **Slow polling:** at intervals of a few minutes, a clip may miss the
+  movement, since an activity's time range is bounded by poll times.
 - **Frigate older than 0.15** does not report severity. This is checked
   when the integration is configured and when the monitor starts.
 

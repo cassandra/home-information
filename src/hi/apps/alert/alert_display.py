@@ -35,10 +35,6 @@ class AlertVisual:
         return bool( self.visual_type == AlertVisualType.LIVE_VIEW )
 
     @property
-    def is_snapshot(self) -> bool:
-        return bool( self.visual_type == AlertVisualType.SNAPSHOT )
-
-    @property
     def entity(self) -> Entity:
         return self.sensor_response.entity
 
@@ -118,8 +114,8 @@ class AlertDisplayBuilder( SensorResponseMixin ):
     Some integrations provide a clip only with the response that ends an
     activity, while an alarm holds the one that started it. The clip is then
     found through the correlation id the two share. Until it can be played,
-    the live view stands in for it. Only one live view is shown, for the
-    latest alarm: it says nothing about earlier ones."""
+    the live view stands in for it. One live view at most, for the latest
+    alarm with an activity still under way."""
 
     # A clip not playable this long after the end of its activity is not
     # just being written, so what is live no longer has to do with it.
@@ -133,13 +129,12 @@ class AlertDisplayBuilder( SensorResponseMixin ):
 
     def build(self) -> AlertDisplay:
         alarm_displays = []
-        for index, alarm in enumerate( self._alert.alarm_list ):
+        for alarm in self._alert.alarm_list:
             alarm_display = AlarmDisplay( alarm = alarm )
             for sensor_response in alarm.sensor_response_list:
                 visual = self._create_visual(
                     alarm = alarm,
                     sensor_response = sensor_response,
-                    is_latest_alarm = bool( index == 0 ),
                 )
                 alarm_display.sources.append( AlarmSourceDisplay(
                     sensor_response = sensor_response,
@@ -152,8 +147,7 @@ class AlertDisplayBuilder( SensorResponseMixin ):
 
     def _create_visual( self,
                         alarm            : Alarm,
-                        sensor_response  : SensorResponse,
-                        is_latest_alarm  : bool ) -> Optional[ AlertVisual ]:
+                        sensor_response  : SensorResponse ) -> Optional[ AlertVisual ]:
         if get_sensor_response_video_stream( sensor_response ):
             return AlertVisual(
                 visual_type = AlertVisualType.CLIP,
@@ -179,8 +173,7 @@ class AlertDisplayBuilder( SensorResponseMixin ):
                     alarm = alarm,
                 )
             can_show_live_view = bool(
-                is_latest_alarm
-                and ( not self._has_live_view )
+                ( not self._has_live_view )
                 and sensor_response.entity.has_live_view
                 and self._is_live_view_relevant( sensor_response, end_response )
             )
@@ -206,6 +199,7 @@ class AlertDisplayBuilder( SensorResponseMixin ):
             sensor = sensor_response.sensor,
             correlation_id = sensor_response.correlation_id,
             correlation_role_str = str( CorrelationRole.END ),
+            response_datetime__gte = sensor_response.timestamp,
         ).select_related( 'sensor__entity_state__entity' ).first()
         if end_history is None:
             return None

@@ -193,13 +193,14 @@ class TestFrigateClientGetEvents( TestCase ):
             self.assertEqual( kwargs[ 'params' ][ 'limit' ], 50 )
 
     def test_get_events_passes_in_progress_as_int(self):
-        for in_progress, expected in [ ( True, 1 ), ( False, 0 ) ]:
+        for in_progress, expected in [ ( True, '1' ), ( False, '0' ) ]:
             with self.subTest( in_progress = in_progress ):
                 with patch( 'hi.services.frigate.frigate_client.get' ) as mock_get:
                     mock_get.return_value = _mock_response( body = '[]' )
                     self.client.get_events( in_progress = in_progress )
                     params = mock_get.call_args.kwargs[ 'params' ]
-                    self.assertEqual( params[ 'in_progress' ], expected )
+                    # As sent on the wire: True would be 'True'.
+                    self.assertEqual( str( params[ 'in_progress' ] ), expected )
             continue
 
     def test_get_events_without_filters_sets_limit_and_omits_thumbnails(self):

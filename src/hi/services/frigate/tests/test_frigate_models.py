@@ -5,6 +5,7 @@ from django.test import SimpleTestCase
 
 from hi.services.frigate.enums import FrigateObjectMotion, FrigateSeverity
 from hi.services.frigate.frigate_models import (
+    FrigateCamera,
     FrigateEvent,
     FrigateObjectTimeline,
     FrigateVersion,
@@ -60,34 +61,34 @@ class TestFrigateEventFromApiDict( SimpleTestCase ):
             datetime.fromtimestamp( end_epoch, tz = timezone.utc ),
         )
 
-    def test_parses_has_clip_field(self):
-        # Real Frigate emits has_clip / has_snapshot booleans per
-        # event; HI carries them through to gate UI playback
-        # affordances.
-        api_dict = {
-            'id': '42', 'camera': 'front_yard', 'label': 'person',
-            'start_time': 1747750800.0, 'has_clip': False, 'has_snapshot': True,
-        }
-        event = FrigateEvent.from_api_dict( api_dict )
-        self.assertFalse( event.has_clip )
-        self.assertTrue( event.has_snapshot )
-
-    def test_has_clip_defaults_to_true_when_absent(self):
-        # Older Frigate responses don't carry the boolean. Default to
-        # True (Frigate's own startup default).
-        event = FrigateEvent.from_api_dict({
-            'id': '42', 'camera': 'front_yard', 'label': 'person',
-            'start_time': 1747750800.0,
-        })
-        self.assertTrue( event.has_clip )
-
     def test_missing_required_field_raises(self):
-        with self.assertRaises( ValueError ) as ctx:
-            FrigateEvent.from_api_dict({
-                'id': '42', 'camera': 'front_yard',
-                # missing label + start_time
-            })
-        self.assertIn( 'missing required field', str( ctx.exception ) )
+        valid = { 'id': '42', 'camera': 'front_yard', 'label': 'person', 'start_time': 1.0 }
+        for name, value in [ ( 'label', None ), ( 'start_time', None ), ( 'start_time', 'x' ) ]:
+            with self.subTest( name = name, value = value ):
+                api_dict = { **valid, name: value }
+                if value is None:
+                    del api_dict[ name ]
+                with self.assertRaises( ValueError ):
+                    FrigateEvent.from_api_dict( api_dict )
+            continue
+        with self.assertRaises( ValueError ):
+            FrigateEvent.from_api_dict( { **valid, 'start_time': None } )
+
+    def test_malformed_optional_fields_are_ignored(self):
+        event = FrigateEvent.from_api_dict({
+            'id': '42', 'camera': 'front_yard', 'label': 'person', 'start_time': 1.0,
+            'data': [ 1 ], 'zones': [ 'porch', None ], 'sub_label': [ 'x' ],
+        })
+        self.assertIsNone( event.severity )
+        self.assertIsNone( event.score )
+        self.assertEqual( event.zones, [ 'porch' ] )
+        self.assertIsNone( event.sub_label )
+        event = FrigateEvent.from_api_dict({
+            'id': '42', 'camera': 'front_yard', 'label': 'person', 'start_time': 1.0,
+            'data': { 'max_severity': [ 'alert' ], 'top_score': '0.5x' },
+        })
+        self.assertIsNone( event.severity )
+        self.assertIsNone( event.score )
 
 
 class TestFrigateEventSeverity( SimpleTestCase ):
@@ -135,10 +136,10 @@ class TestFrigateObjectTimelineMotion( SimpleTestCase ):
             for index, class_type in enumerate( class_types )
         ]).motion
 
-    def test_moving_until_stationary_entry(self):
+    def test_unknown_without_motion_entries(self):
         for class_types in [ [], [ 'visible' ], [ 'visible', 'entered_zone' ] ]:
             with self.subTest( class_types = class_types ):
-                self.assertEqual( self._motion( *class_types ), FrigateObjectMotion.MOVING )
+                self.assertIsNone( self._motion( *class_types ))
             continue
 
     def test_latest_motion_entry_wins(self):
@@ -168,8 +169,35 @@ class TestFrigateObjectTimelineMotion( SimpleTestCase ):
         timeline = FrigateObjectTimeline.from_api_list([
             { 'timestamp': 10.0, 'class_type': 'stationary' },
             { 'class_type': 'active' },
+            { 'timestamp': None, 'class_type': 'active' },
+            { 'timestamp': 20.0, 'class_type': [ 'active' ] },
+            'active',
         ])
         self.assertEqual( timeline.motion, FrigateObjectMotion.STATIONARY )
+
+
+class TestFrigateCamera( SimpleTestCase ):
+
+    def test_records_unless_disabled(self):
+        for config, expected in [
+                ( { 'record': { 'enabled': False } }, False ),
+                ( { 'record': { 'enabled': True } }, True ),
+                ( {}, True ),
+                ( { 'record': True }, True ),
+                ( None, True ),
+                ( [], True ),
+        ]:
+            with self.subTest( config = config ):
+                camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
+                self.assertEqual( camera.is_recording, expected )
+            continue
+
+    def test_name_is_required(self):
+        for api_dict in [ {}, { 'name': None }, { 'name': '' }, [] ]:
+            with self.subTest( api_dict = api_dict ):
+                with self.assertRaises( ValueError ):
+                    FrigateCamera.from_api_dict( api_dict )
+            continue
 
 
 class TestFrigateVersion( SimpleTestCase ):

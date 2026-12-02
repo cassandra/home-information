@@ -39,11 +39,6 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
     IntegrationAttribute records), brokers configuration validation and
     connection probes, and dispatches settings-changed notifications to
     registered listeners. Mirrors ``ZoneMinderManager`` in role.
-
-    Scaffolding stub: ``_reload_implementation`` is a no-op,
-    ``validate_access`` returns a "not yet implemented" failure, and
-    ``validate_configuration`` does the minimum schema check (BASE_URL
-    must be present). Filled out incrementally during feature work.
     """
 
     FRIGATE_ENTITY_NAME = 'Frigate'
@@ -363,10 +358,12 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         attributes, probes it, and checks Frigate's version. Bounded by ``timeout_secs``
         so the Configure form can fail interactively rather than
         wait on a stalled host."""
+        # Two requests are made, which together must stay within the bound.
+        request_timeout_secs = timeout_secs / 2 if timeout_secs else timeout_secs
         try:
             client = FrigateClientFactory.create_client(
                 integration_attributes = integration_attributes,
-                timeout_secs = timeout_secs,
+                timeout_secs = request_timeout_secs,
             )
         except ValueError as e:
             return ConnectionTestResult.failure( str( e ) )

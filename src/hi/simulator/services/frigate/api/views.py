@@ -215,23 +215,6 @@ class CameraLatestJpegView( View ):
         return response
 
 
-class EventClipMp4View( View ):
-    """``GET /api/events/<id>/clip.mp4`` — event clip playback.
-
-    Serves the pre-rendered ``clip.mp4`` of the event camera's selected
-    ``event_clip`` (built offline by the import tool — no runtime transcoding).
-    Falls back to the fixed-content placeholder MP4 when the clip has no mp4,
-    the selection is ``synthetic``, or the event is unknown.
-
-    Unknown event ids are NOT 404'd: HI history/alarms persist and can
-    reference events the (ephemeral, in-memory) simulator no longer has after
-    a restart, and a 404 here renders as an unplayable ``<video>`` ("No video
-    with supported format")."""
-
-    def get(self, request, event_id : str, *args, **kwargs):
-        return _event_clip_response( _find_sim_camera_for_event( event_id ) )
-
-
 class RecordingClipMp4View( View ):
     """``GET /api/<camera>/start/<s>/end/<e>/clip.mp4`` - recording clip for
     a time range. Serves the camera's event clip whatever the range."""

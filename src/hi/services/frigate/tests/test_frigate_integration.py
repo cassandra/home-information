@@ -195,18 +195,16 @@ class TestFrigateGatewayEventSnapshotUrl( TestCase ):
             has_event_video_snapshot = has_snapshot,
         )
 
-    def test_returns_url_for_snapshot_bearing_response(self):
+    def test_url_is_that_of_the_frigate_event_in_the_details(self):
         response = self._make_response()
         with patch.object(
-            FrigateManager, 'get_event_snapshot_url',
-            return_value = 'http://frigate.example/api/events/evt-1/snapshot.jpg?_t=1',
+            FrigateManager, 'frigate_client',
+            new_callable = lambda: property( lambda _ : Mock( base_url = 'http://frigate.example' )),
         ):
             url = self.gateway.get_sensor_response_event_snapshot_url(
                 sensor_response = response,
             )
-        self.assertEqual(
-            url, 'http://frigate.example/api/events/evt-1/snapshot.jpg?_t=1',
-        )
+        self.assertTrue( url.startswith( 'http://frigate.example/api/events/evt-1/snapshot.jpg' ))
 
     def test_returns_none_when_response_has_no_snapshot(self):
         response = self._make_response( has_snapshot = False )
@@ -442,6 +440,14 @@ class TestFrigateManagerValidateAccess( TestCase ):
     def test_supported_version_succeeds(self):
         self.assertTrue( self._validate().is_success )
 
+    def test_both_requests_together_stay_within_the_timeout(self):
+        with patch(
+            'hi.services.frigate.frigate_manager.FrigateClientFactory.create_client',
+            return_value = Mock( **{ 'get_version.return_value': '0.18.2' }),
+        ) as create_client:
+            FrigateManager().validate_access( integration_attributes = [], timeout_secs = 5.0 )
+        self.assertEqual( create_client.call_args.kwargs[ 'timeout_secs' ], 2.5 )
+
     def test_unsupported_version_fails_naming_both_versions(self):
         result = self._validate( version = '0.14.1-f4f3cfa' )
         self.assertFalse( result.is_success )
@@ -454,3 +460,16 @@ class TestFrigateManagerValidateAccess( TestCase ):
     def test_version_fetch_failure_fails(self):
         result = self._validate( **{ 'get_version.side_effect': ValueError( 'no version' ) } )
         self.assertFalse( result.is_success )
+
+
+class TestFrigateManagerEventRequests( TestCase ):
+
+    def test_event_filters_reach_the_client(self):
+        client = Mock( **{ 'get_events.return_value': [] } )
+        manager = FrigateManager()
+        with patch.object(
+            type( manager ), 'frigate_client',
+            new_callable = lambda: property( lambda _ : client ),
+        ):
+            manager.get_events( after = 12.5, in_progress = False )
+        client.get_events.assert_called_once_with( after = 12.5, in_progress = False )

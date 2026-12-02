@@ -176,6 +176,13 @@
     object-fit: contain;
 }
 
+/* Alert details: media sized to its own aspect, without the minimum height
+   the live view and placeholder have elsewhere. */
+.hi-alert-visual .video-container,
+.hi-alert-visual .video-placeholder {
+    min-height: 0;
+}
+
 /* Event Header */
 .response-header {
     border-bottom: 1px solid var(--line-color);

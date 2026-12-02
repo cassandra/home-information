@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 from django.template.loader import render_to_string
 from django.test import TestCase
+from django.urls import reverse
 
 from hi.apps.alert.alarm import Alarm
 from hi.apps.alert.alert import Alert
@@ -51,6 +52,15 @@ class _AlertDisplayTestBase( TestCase ):
             integration_name = self.key.integration_name,
             provides_event_video_clip = True,
         )
+        self.other_key = IntegrationKey( integration_id = 'test', integration_name = 'camera.yard' )
+        self.other_sensor = Sensor.objects.create(
+            entity_state = entity_state,
+            name = 'Yard Objects',
+            integration_id = self.other_key.integration_id,
+            integration_name = self.other_key.integration_name,
+            provides_event_video_clip = True,
+        )
+        self.latest_response_map = {}
 
         self.are_clips_ready = True
         self.connector = Mock()
@@ -71,11 +81,12 @@ class _AlertDisplayTestBase( TestCase ):
             self.addCleanup( patcher.stop )
             continue
 
-        self.latest_response = None
         patcher = patch(
             'hi.apps.sense.sensor_response_manager.SensorResponseManager'
             '.get_latest_sensor_response_map',
-            side_effect = lambda integration_keys : { self.key: self.latest_response },
+            side_effect = lambda integration_keys : {
+                x: self.latest_response_map.get( x ) for x in integration_keys
+            },
         )
         patcher.start()
         self.addCleanup( patcher.stop )
@@ -94,24 +105,46 @@ class _AlertDisplayTestBase( TestCase ):
             source_url = f'http://test/{sensor_response.correlation_id}.mp4',
         )
 
-    def start( self, activity_id : str, secs : float = 0, has_clip : bool = False ):
-        """Response that starts an activity, as an alarm would hold it."""
-        self.latest_response = SensorResponse(
-            integration_key = self.key,
+    @property
+    def latest_response(self):
+        return self.latest_response_map.get( self.key )
+
+    @latest_response.setter
+    def latest_response( self, response ):
+        self.latest_response_map[ self.key ] = response
+        return
+
+    def start( self,
+               activity_id  : str,
+               secs         : float  = 0,
+               has_clip     : bool   = False,
+               sensor       : Sensor = None ) -> SensorResponse:
+        """Response that starts an activity, as an alarm would hold it, and
+        as recorded in history."""
+        sensor = sensor or self.sensor
+        history = SensorHistory.objects.create(
+            sensor = sensor,
             value = 'object_person',
-            timestamp = T0 + timedelta( seconds = secs ),
-            sensor = self.sensor,
+            response_datetime = T0 + timedelta( seconds = secs ),
             has_event_video_clip = has_clip,
             has_event_video_snapshot = True,
-            correlation_role = CorrelationRole.START,
+            correlation_role_str = str( CorrelationRole.START ) if activity_id else None,
             correlation_id = activity_id,
         )
-        return self.latest_response
+        response = SensorResponse.from_sensor_history( history )
+        response.sensor = sensor
+        self.latest_response_map[ sensor.integration_key ] = response
+        return response
 
-    def end( self, activity_id : str, secs : float, has_clip : bool = True ):
-        self.latest_response = SensorResponse.from_sensor_history(
+    def end( self,
+             activity_id  : str,
+             secs         : float,
+             has_clip     : bool   = True,
+             sensor       : Sensor = None ):
+        sensor = sensor or self.sensor
+        self.latest_response_map[ sensor.integration_key ] = SensorResponse.from_sensor_history(
             SensorHistory.objects.create(
-                sensor = self.sensor,
+                sensor = sensor,
                 value = 'object_none',
                 response_datetime = T0 + timedelta( seconds = secs ),
                 has_event_video_clip = has_clip,
@@ -193,7 +226,7 @@ class TestVisualForStartWithoutClip( _AlertDisplayTestBase ):
         start = self.start( 'a' )
         self.start( 'b', 60 )
         self.assertEqual( self.visual_types( self.display( start )), [ SNAPSHOT ] )
-        self.latest_response = None
+        self.latest_response_map.clear()
         self.assertEqual( self.visual_types( self.display( start )), [ SNAPSHOT ] )
 
     def test_snapshot_when_camera_has_no_live_view(self):
@@ -224,6 +257,7 @@ class TestVisualOtherwise( _AlertDisplayTestBase ):
     def test_nothing_without_media_or_sensor(self):
         response = self.start( 'a' )
         response.sensor = None
+        response.has_event_video_snapshot = False
         display = self.display( response )
         self.assertEqual( display.visuals, [] )
         self.assertIsNone( display.primary_visual )
@@ -234,7 +268,40 @@ class TestMultipleAlarms( _AlertDisplayTestBase ):
     def _clip_responses( self, count : int ) -> List[ SensorResponse ]:
         return [ self.start( str( i ), secs = i, has_clip = True ) for i in range( count ) ]
 
-    def test_live_view_only_for_latest_alarm(self):
+    def test_newer_unrelated_alarm_does_not_hide_live_view(self):
+        camera = self.start( 'a' )
+        door = SensorResponse(
+            integration_key = IntegrationKey( integration_id = 'test', integration_name = 'door' ),
+            value = 'open',
+            timestamp = T0 + timedelta( seconds = 3 ),
+        )
+        display = self.display( camera, door )
+        self.assertEqual( self.visual_types( display ), [ LIVE_VIEW ] )
+        self.assertFalse( display.is_primary_from_latest_alarm )
+
+    def test_only_one_live_view(self):
+        first = self.start( 'a' )
+        second = self.start( 'b', 4, sensor = self.other_sensor )
+        self.assertEqual( self.visual_types( self.display( first, second )), [ LIVE_VIEW, SNAPSHOT ] )
+
+    def test_end_of_another_sensor_with_same_id_is_not_used(self):
+        start = self.start( 'a' )
+        self.end( 'a', 5, sensor = self.other_sensor )
+        self.assertEqual( self.visual_types( self.display( start )), [ LIVE_VIEW ] )
+
+    def test_same_id_on_two_sensors_is_two_activities(self):
+        first = self.start( 'a' )
+        self.end( 'a', 5 )
+        second = self.start( 'a', 6, sensor = self.other_sensor )
+        self.end( 'a', 9, sensor = self.other_sensor )
+        self.assertEqual( self.visual_types( self.display( first, second )), [ CLIP, CLIP ] )
+
+    def test_latest_snapshot_is_primary(self):
+        first = self.start( None )
+        latest = self.start( None, 60 )
+        self.assertIs( self.display( first, latest ).primary_visual.sensor_response, latest )
+
+    def test_live_view_with_earlier_clip_shows_the_clip_inline(self):
         first = self.start( 'a' )
         self.end( 'a', 5 )
         latest = self.start( 'b', 8 )
@@ -242,9 +309,11 @@ class TestMultipleAlarms( _AlertDisplayTestBase ):
         self.assertEqual( self.visual_types( display ), [ LIVE_VIEW, CLIP ] )
         self.assertEqual( display.primary_visual.visual_type, LIVE_VIEW )
         self.assertTrue( display.is_primary_from_latest_alarm )
+        self.assertEqual( [ x.visual_type for x in display.secondary_clips ], [ CLIP ] )
         self.assertTrue( display.shows_visuals_inline )
+        self.assertEqual( display.listed_clips, [] )
 
-    def test_earlier_alarm_of_lost_activity_gets_no_live_view(self):
+    def test_alarm_of_lost_activity_gets_no_live_view(self):
         first = self.start( 'a' )
         latest = self.start( 'b', 8 )
         self.assertEqual( self.visual_types( self.display( first, latest )), [ LIVE_VIEW, SNAPSHOT ] )
@@ -262,6 +331,8 @@ class TestMultipleAlarms( _AlertDisplayTestBase ):
         display = self.display( first, latest )
         self.assertIs( display.primary_visual.sensor_response, first )
         self.assertFalse( display.is_primary_from_latest_alarm )
+        self.assertEqual( display.secondary_clips, [] )
+        self.assertFalse( display.shows_visuals_inline )
 
     def test_few_clips_are_inline_and_many_are_listed(self):
         for count, is_inline, listed_count in [ ( 2, True, 0 ), ( 3, True, 0 ), ( 4, False, 4 ) ]:
@@ -283,10 +354,25 @@ class TestAlertDetailsTemplate( _AlertDisplayTestBase ):
             'USER_TIMEZONE': 'UTC',
         })
 
-    def test_live_view(self):
+    def test_live_view_names_its_camera(self):
         content = self.render( self.start( 'a' ))
         self.assertIn( 'http://test/live.jpg', content )
+        self.assertIn( 'Live View: Drive', content )
         self.assertNotIn( '<video', content )
+
+    def test_live_view_and_inline_clip_each_appear_once(self):
+        first = self.start( 'a' )
+        self.end( 'a', 5 )
+        content = self.render( first, self.start( 'b', 8 ))
+        self.assertEqual( content.count( 'http://test/live.jpg' ), 1 )
+        self.assertEqual( content.count( 'http://test/a.mp4' ), 1 )
+
+    def test_listed_clips_are_named_by_number(self):
+        responses = [ self.start( f'x{i}', secs = i, has_clip = True ) for i in range( 4 ) ]
+        content = self.render( *responses )
+        for i in range( 1, 5 ):
+            self.assertIn( f'aria-label="Source {i}"', content )
+            continue
 
     def test_clip_once_ended(self):
         start = self.start( 'a' )
@@ -310,3 +396,14 @@ class TestAlertDetailsTemplate( _AlertDisplayTestBase ):
                     self.assertEqual( content.count( f'http://test/x{i}.mp4' ), 1 )
                     continue
             continue
+
+
+class TestAlertDetailsView( _AlertDisplayTestBase ):
+
+    def test_shows_the_alert_visual(self):
+        alert = self.alert( self.start( 'a' ))
+        with patch( 'hi.apps.alert.views.AlertDetailsView.alert_manager' ) as alert_manager:
+            alert_manager.return_value.get_alert.return_value = alert
+            response = self.client.get( reverse( 'alert_details', kwargs = { 'alert_id': alert.id } ))
+        self.assertEqual( response.status_code, 200 )
+        self.assertIn( b'http://test/live.jpg', response.content )

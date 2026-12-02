@@ -13,7 +13,7 @@
 {% block body %}
 {% timezone USER_TIMEZONE %}
 
-<!-- Alert Summary Header -->
+{# Alert Summary Header #}
 <div class="row mb-3">
   <div class="col-12">
     <div class="card border-0 bg-light">
@@ -52,7 +52,7 @@
     <div class="card">
       <div class="card-header bg-primary text-white">
         <h6 class="mb-0">
-          {% icon "camera" css_class="hi-icon-left" %}{% if visual.is_live_view %}Live View{% elif visual.is_clip %}Video{% else %}Image{% endif %}
+          {% icon "camera" css_class="hi-icon-left" %}{% if visual.is_live_view %}Live View: {{ visual.entity.name }}{% elif visual.is_clip %}Video{% else %}Image{% endif %}
         </h6>
       </div>
       <div class="card-body p-2">
@@ -89,7 +89,7 @@
                   <small class="text-muted">Source {{ forloop.counter }} - {{ visual.alarm.timestamp|localtime|date:"M j H:i" }}</small>
                 </div>
                 <div class="card-body p-2">
-                  {% include "alert/panes/alert_visual.html" with visual=visual autoplay=False %}
+                  {% include "alert/panes/alert_visual.html" with visual=visual autoplay=False source_number=forloop.counter %}
                 </div>
               </div>
             </div>
@@ -102,7 +102,7 @@
 </div>
 {% endif %}
 
-<!-- Recent Alarm Details -->
+{# Recent Alarm Details #}
 <div class="row mb-3">
   <div class="col-12">
     <div class="card">
@@ -126,7 +126,7 @@
   </div>
 </div>
 
-<!-- Additional Alarms (Collapsible) -->
+{# Additional Alarms (Collapsible) #}
 {% if alert.alarm_count > 1 %}
 <div class="row">
   <div class="col-12">

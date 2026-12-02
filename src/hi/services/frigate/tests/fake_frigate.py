@@ -20,6 +20,8 @@ class FakeFrigate:
         self.failing_event_ids = set()
         self.failing_timeline_ids = set()
         self.are_lists_failing = False
+        self.are_cameras_failing = False
+        self.event_call_ids = []
         self.version = '0.18.2-cfa08c5'
         self.camera_names = [ 'drive' ]
         self.is_recording = True
@@ -66,6 +68,19 @@ class FakeFrigate:
         self._events[ event_id ][ 'end_time' ] = epoch( secs if end_secs is None else end_secs )
         return
 
+    def set_field( self, event_id : str, name : str, value ):
+        """Overwrite a field of an object's API record, e.g., to malform it."""
+        self._events[ event_id ][ name ] = value
+        return
+
+    def remove_field( self, event_id : str, name : str ):
+        del self._events[ event_id ][ name ]
+        return
+
+    def clear_timeline( self, event_id : str ):
+        self._timelines[ event_id ].clear()
+        return
+
     def forget( self, event_id : str ):
         del self._events[ event_id ]
         return
@@ -80,6 +95,7 @@ class FakeFrigate:
         ]
 
     async def get_event_async( self, event_id ):
+        self.event_call_ids.append( event_id )
         if event_id in self.failing_event_ids:
             raise ValueError( 'unavailable' )
         if event_id not in self._events:
@@ -93,6 +109,8 @@ class FakeFrigate:
         return list( self._timelines[ event_id ] )
 
     async def get_cameras_async(self):
+        if self.are_cameras_failing:
+            raise ValueError( 'unavailable' )
         return [
             { 'name': name, 'config': { 'record': { 'enabled': self.is_recording } } }
             for name in self.camera_names

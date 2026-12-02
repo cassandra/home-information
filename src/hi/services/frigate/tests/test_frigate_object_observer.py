@@ -62,14 +62,12 @@ class TestOpenObjects( _ObserverTestBase ):
         self.moving_ids( 0 )
         self.frigate.resume( 'a', 2 )
         moving_object = self.observe( 4 )[ 0 ]
-        self.assertTrue( moving_object.is_resumed )
         self.assertEqual( moving_object.moving_since, T0 + timedelta( seconds = 2 ))
 
-    def test_first_movement_is_not_resumed(self):
+    def test_first_movement_is_since_appearing(self):
         self.moving_ids( 0 )
         self.frigate.appear( 'a', 1 )
         moving_object = self.observe( 4 )[ 0 ]
-        self.assertFalse( moving_object.is_resumed )
         self.assertEqual( moving_object.moving_since, T0 + timedelta( seconds = 1 ))
 
     def test_resumed_and_stopped_between_polls_counts_once(self):
@@ -142,7 +140,7 @@ class TestClosedObjects( _ObserverTestBase ):
         self.frigate.leave( 'a', 3 )
         moving_object = self.observe( 4 )[ 0 ]
         self.assertEqual( moving_object.event_id, 'a' )
-        self.assertTrue( moving_object.is_resumed )
+        self.assertEqual( moving_object.moving_since, T0 + timedelta( seconds = 1 ))
         self.assertEqual( self.moving_ids( 8 ), [] )
 
     def test_stationary_object_that_closes_without_moving(self):
@@ -165,6 +163,7 @@ class TestClosedObjects( _ObserverTestBase ):
         self.frigate.forget( 'a' )
         self.assertEqual( self.moving_ids( 4 ), [] )
         self.assertEqual( self.moving_ids( 8 ), [] )
+        self.assertEqual( self.frigate.event_call_ids, [ 'a' ] )
 
     def test_frigate_restart_with_parked_car(self):
         """At startup Frigate closes open events at start_time + 30."""
@@ -250,18 +249,78 @@ class TestFailures( _ObserverTestBase ):
         self.assertEqual( self.moving_ids( 8 ), [ 'a' ] )
         self.assertEqual( self.moving_ids( 12 ), [] )
 
-    def test_stationary_object_outliving_its_timeline_stays_stationary(self):
+    def test_timeline_without_motion_entries_means_moving_only_while_young(self):
+        """Frigate writes entries late, and discards old ones."""
+        self.frigate.appear( 'young', -3000 )
+        self.frigate.clear_timeline( 'young' )
+        self.frigate.appear( 'old', -7200 )
+        self.frigate.clear_timeline( 'old' )
+        self.assertEqual( self.moving_ids( 0 ), [ 'young' ] )
+        self.frigate.resume( 'old', 2 )
+        self.assertEqual( self.moving_ids( 4 ), [ 'young', 'old' ] )
+
+    def test_stopping_while_its_requests_fail_is_counted_once_they_succeed(self):
+        self.moving_ids( 0 )
+        self.frigate.appear( 'a', 1 )
+        self.frigate.failing_timeline_ids = { 'a' }
+        self.assertEqual( [ self.moving_ids( x ) for x in [ 4, 8, 12 ]], [ [], [], [] ] )
+        self.assertEqual( self.observer.failed_request_count, 1 )
+        self.frigate.stop( 'a', 11 )
+        self.frigate.failing_timeline_ids = set()
+        self.assertEqual( self.moving_ids( 16 ), [ 'a' ] )
+        self.assertEqual( self.observer.failed_request_count, 0 )
+        self.assertEqual( self.moving_ids( 20 ), [] )
+
+    def test_movement_during_outage_is_not_counted_when_request_after_fails(self):
         self.frigate.appear( 'a', -100 )
         self.frigate.stop( 'a', -50 )
         self.moving_ids( 0 )
-        self.frigate._timelines[ 'a' ].clear()
-        self.assertEqual( self.moving_ids( 4 ), [] )
-        self.frigate.resume( 'a', 7 )
-        self.assertEqual( self.moving_ids( 8 ), [ 'a' ] )
+        self.frigate.resume( 'a', 600 )
+        self.frigate.stop( 'a', 620 )
+        self.frigate.failing_timeline_ids = { 'a' }
+        self.assertEqual( self.moving_ids( 1800 ), [] )
+        self.frigate.failing_timeline_ids = set()
+        self.assertEqual( self.moving_ids( 1804 ), [] )
+        self.frigate.resume( 'a', 1806 )
+        self.assertEqual( self.moving_ids( 1808 ), [ 'a' ] )
+
+    def test_departure_is_counted_when_requests_failed_while_it_moved(self):
+        self.moving_ids( 0 )
+        self.frigate.appear( 'a', -1 )
+        self.assertEqual( self.moving_ids( 4 ), [ 'a' ] )
+        self.frigate.stop( 'a', 5 )
+        self.frigate.failing_timeline_ids = { 'a' }
+        self.moving_ids( 8 )
+        self.frigate.resume( 'a', 9 )
+        self.frigate.leave( 'a', 11 )
+        self.frigate.failing_timeline_ids = set()
+        self.assertEqual( self.moving_ids( 12 ), [ 'a' ] )
+
+    def test_unresolved_vanished_object_is_given_up_after_max_gap(self):
+        self.frigate.appear( 'a', -100 )
+        self.frigate.stop( 'a', -50 )
+        self.moving_ids( 0 )
+        self.frigate.resume( 'a', 1 )
+        self.frigate.leave( 'a', 3 )
+        self.frigate.failing_event_ids = { 'a' }
+        for secs in range( 4, 49, 4 ):
+            self.assertEqual( self.moving_ids( secs ), [] )
+            continue
+        self.frigate.failing_event_ids = set()
+        calls_before = len( self.frigate.event_call_ids )
+        self.assertEqual( self.moving_ids( 52 ), [] )
+        self.assertEqual( len( self.frigate.event_call_ids ), calls_before )
+
+    def test_clock_going_back_counts_only_what_is_moving(self):
+        self.moving_ids( 0 )
+        self.frigate.appear( 'a', 1 )
+        self.frigate.leave( 'a', 3 )
+        self.frigate.appear( 'b', -200 )
+        self.assertEqual( self.moving_ids( -100 ), [ 'b' ] )
 
     def test_malformed_event_is_skipped(self):
         self.moving_ids( 0 )
         self.frigate.appear( 'a', 1 )
         self.frigate.appear( 'b', 1 )
-        del self.frigate._events[ 'a' ][ 'camera' ]
+        self.frigate.remove_field( 'a', 'label' )
         self.assertEqual( self.moving_ids( 4 ), [ 'b' ] )

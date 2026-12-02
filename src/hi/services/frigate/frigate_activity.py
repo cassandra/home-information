@@ -146,9 +146,11 @@ class FrigateCameraActivityTracker:
         hold = timedelta( seconds = timing.hold_secs )
         max_gap = timedelta( seconds = timing.max_gap_secs )
         changes = []
+        # A clock that went back counts as an interruption too.
         was_polling_interrupted = bool(
             ( self._last_poll_datetime is not None )
-            and (( poll_datetime - self._last_poll_datetime ) > max_gap )
+            and (( poll_datetime - self._last_poll_datetime ) > max_gap
+                 or poll_datetime < self._last_poll_datetime )
         )
         self._last_poll_datetime = poll_datetime
         if self.is_active and was_polling_interrupted:

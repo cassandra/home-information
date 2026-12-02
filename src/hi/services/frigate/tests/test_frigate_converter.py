@@ -10,7 +10,7 @@ logging.disable( logging.CRITICAL )
 
 
 class TestFrigateConverterObjectClassMapping( SimpleTestCase ):
-    """Raw Frigate label → canonical OBJECT_PRESENCE bucket. The
+    """Raw Frigate label to canonical OBJECT_PRESENCE bucket. The
     table is integration-specific (no other integration maps to this
     enum yet) but the contract is stable: unknown labels bucket into
     ``OBJECT_OTHER`` rather than disappearing as ``OBJECT_NONE``."""
