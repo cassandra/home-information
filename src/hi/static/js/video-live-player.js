@@ -605,9 +605,15 @@
 
     document.addEventListener( 'visibilitychange',
                                () => LivePlayerRegistry.setPageVisible( ! document.hidden ));
+    // On a full page navigation the browser closes the sockets during
+    // teardown, and some browsers report those closes before pagehide:
+    // players would log them as failures and schedule reconnects.
+    // Closing on beforeunload comes first; pagehide still covers
+    // browsers that skip beforeunload (iOS).
+    window.addEventListener( 'beforeunload', () => LivePlayerRegistry.cleanup() );
     window.addEventListener( 'pagehide', () => LivePlayerRegistry.cleanup() );
     // A page restored from the back/forward cache comes back without
-    // the players that pagehide destroyed.
+    // the players destroyed on leaving it.
     window.addEventListener( 'pageshow', ( event ) => {
         if ( event.persisted ) LivePlayerRegistry.reconcile();
     });
