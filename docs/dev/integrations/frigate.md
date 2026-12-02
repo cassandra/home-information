@@ -53,7 +53,8 @@ User-facing setup lives in
 ## API patterns
 
 Frigate's REST API is the only command/query protocol; live snapshots
-are JPEG bytes from `/api/<camera>/latest.jpg`. The integration was
+are JPEG bytes from `/api/<camera>/latest.jpg`, and live video comes from
+Frigate's bundled go2rtc (see [Live video](#live-video)). The integration was
 validated only against installs with Frigate's authentication
 disabled. An optional verbatim `Authorization` header field is
 plumbed through but untested. No login flow, token refresh, or JWT
@@ -157,6 +158,28 @@ A clip is the camera's footage for the activity's time range, taken from
 the END response's details. It is offered only after
 `CLIP_READY_DELAY_SECS`, since Frigate writes recordings in segments. Until
 then views fall back to the snapshot, and alert details to the live view.
+
+### Live video
+
+Camera entities have both `has_video_stream` and `has_video_snapshot`.
+`get_entity_video_stream()` returns a `VideoStreamType.GO2RTC` stream: the
+WebSocket URL of go2rtc's API, which Frigate's web server proxies at
+`/live/mse/api/ws?src=<stream>` on the Base URL's host (`http` maps to
+`ws`, `https` to `wss`). The browser player is generic, not
+Frigate-specific: see [Live Video](../frontend/live-video.md).
+
+- **Stream name.** `FrigateCamera.stream_names` comes from the camera's
+  `live.streams` (label to go2rtc stream name, main first), or the camera
+  name when there is none, which is Frigate's default. All names go in the
+  stream's `AVAILABLE_STREAMS` metadata; the main one is played.
+- **No API call per render.** `get_entity_video_stream()` runs for every
+  camera on every render, so it reads the camera map that
+  `FrigateManager.get_camera_map()` keeps from the monitor's latest poll.
+  Before the first poll it falls back to the camera name.
+- **No credentials.** The browser connects directly, without the
+  configured `Authorization` header, as it does for snapshots and clips.
+- The snapshot stays: it is the player's poster, and its fallback when the
+  stream can't play.
 
 ## Implementation notes
 

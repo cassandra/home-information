@@ -2,7 +2,7 @@
 
 Home Information runs on devices that may lack things a normal desktop browser has: a keyboard, browser navigation (back button, tabs, address bar) or user files to choose from and save to. A wall-mounted touch display in a kiosk browser typically lacks all three. A device declares what it lacks through capability flags; the user-facing side is in [Kiosk Setup](../../KioskSetup.md).
 
-Flags describe the device (`keyboard`, `browser_nav`, `local_files`), never a kind of deployment. There is no "kiosk" or "touch" mode to branch on: an iPad is touch but has a keyboard and tabs, and one kiosk differs from another.
+Flags describe the device (`keyboard`, `browser_nav`, `local_files`, `live_video`), never a kind of deployment. There is no "kiosk" or "touch" mode to branch on: an iPad is touch but has a keyboard and tabs, and one kiosk differs from another.
 
 ## Design Rule
 
@@ -34,6 +34,10 @@ Text-entry controls (`textarea` and `input` types that can only be typed: text, 
 - **Client:** `src/hi/static/js/device.js` (`Hi.device`) blocks actions with unmet requirements in capture-phase listeners and asks the server for the explanation modal (`DeviceCapabilityUnavailableView`, rendered server-side). Handlers such as `onscreen-keyboard.js` register themselves when loaded. Code that acts on a field programmatically (e.g. focusing it), which the click gate never sees, should check `Hi.device.getUnmetRequirementsFor( element )` first.
 
 **Known limit:** a browser's own long-press "open in new tab" menu can't be intercepted reliably.
+
+### Display Capabilities
+
+`live_video` gates no action, so it is never declared as a requirement. It selects how something is shown: on a device without it, the live video player (`video-live-player.js`) shows refreshed snapshots instead of connecting, with the SNAPSHOT badge but no explanation, since the device was set up that way. A capability like this is read with `Hi.device.isAvailable( name )` in JavaScript or `{% device_capability_available %}` in templates. See [Live Video](live-video.md).
 
 ### Adding a Capability
 

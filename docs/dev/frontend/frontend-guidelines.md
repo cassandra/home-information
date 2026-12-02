@@ -297,6 +297,7 @@ def test_modal_view_async_request(self):
 
 ## Related Documentation
 - Device capabilities (keyboardless and kiosk devices): [Device Capabilities](device-capabilities.md)
+- Camera video, streams and the live player: [Live Video](live-video.md)
 - Icon system: [Icon System](icon-system.md)
 - Style guidelines: [Style Guidelines](style-guidelines.md)
 - Template conventions: [Template Conventions](template-conventions.md)

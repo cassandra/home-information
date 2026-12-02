@@ -7,7 +7,7 @@
 [Frigate](https://frigate.video/) is an open-source NVR with built-in
 object detection. The Frigate integration imports each Frigate camera
 into **Home Information (HI)** as a camera item with an
-object-presence sensor and alerting area. **HI** consumes Frigate's HTTP API only (no
+object-presence sensor, alerting area and live video. **HI** consumes Frigate's HTTP API only (no
 MQTT). It best serves users who want their security-camera events to
 participate in HI's spatial display and rule-based alarms alongside
 other integrations.
@@ -26,11 +26,14 @@ motion bit and label.
 - Recording enabled in Frigate for the cameras whose event clips you want
   to see.
 - The Frigate host must be reachable from the **HI** server and, for
-  video playback, from the user's browser.
+  video, from the user's browser. The browser loads video straight from
+  Frigate, without credentials (see [Authentication](#authentication)).
 - A camera that produces a **browser-playable codec** (H.264 or
   H.265) on the stream Frigate uses for recording. Older cameras
   that only output MPEG-4 produce clips browsers cannot decode. See
   [Event clip will not play](#event-clip-will-not-play) below.
+- For live video, an **H.264** stream in Frigate's go2rtc. See
+  [Live video shows Snapshot](#live-video-shows-snapshot) below.
 
 ## Obtaining credentials
 
@@ -78,6 +81,33 @@ matters in Frigate's own configuration, with
 - An alert shows the live view while its event is going on, and the recorded
   clip afterwards.
 
+## Live video
+
+Each camera plays live through the go2rtc server bundled with Frigate,
+the same way Frigate's own live view does. Video is sent over a
+WebSocket rather than a long-lived web request, so all cameras can play
+at once, e.g., in a collection of every camera.
+
+- **HI** plays the camera's main stream: the first entry of the camera's
+  `live.streams` in Frigate's configuration, or the go2rtc stream named
+  after the camera when there is none.
+- A camera's video stops while it is scrolled out of view or the browser
+  tab is hidden, and starts again when it comes back.
+- A badge in the corner shows what you are seeing:
+
+| Badge | Meaning |
+|---|---|
+| **LIVE** | Live video. |
+| **RECONNECTING** | The connection dropped, e.g., Frigate restarted. **HI** retries by itself. |
+| **SNAPSHOT** | A still image refreshed every second, instead of live video. Hovering over the camera (or opening it) says why. |
+
+**HI** shows snapshots when the browser can't play the camera's video
+format, when the live stream has been unreachable for 20 seconds (it
+keeps retrying and switches back on its own), or on a device set to use
+snapshots. An older tablet that struggles to play many cameras at once
+can be set to use snapshots everywhere: see
+[Device Capabilities](../KioskSetup.md#device-capabilities).
+
 ## Troubleshooting
 
 ### Nothing is reported for a camera
@@ -97,9 +127,12 @@ excludes the parking spot is the usual fix.
 A clip becomes available about 20 seconds after an event ends. Frigate must
 also be recording that camera, and must not have deleted the footage since.
 
-### Camera streams or event clips will not play (CSP)
+### Live video, snapshots or event clips will not play (CSP)
 
-Browsers refuse to load video frames from a different origin unless
+Symptom: cameras show "Live View Unavailable", and the browser's
+console reports Content Security Policy errors.
+
+Browsers refuse to load video from a different origin unless
 the server's Content Security Policy (CSP) explicitly allows it. If
 your Frigate host is at a different origin than **HI**, add the
 Frigate origin to **HI**'s allowed CSP URLs:
@@ -108,8 +141,30 @@ Frigate origin to **HI**'s allowed CSP URLs:
 export HI_EXTRA_CSP_URLS="${SCHEME}://${HOST}:${PORT}"
 ```
 
+For example, `http://frigate.local:5000`. **HI** also allows the
+matching WebSocket address (`ws://frigate.local:5000`) that live video
+uses, so there is no need to list it.
+
 Set this in the environment of the running **HI** process (e.g.,
 your service unit file or shell profile) and restart **HI**.
+
+### Live video shows Snapshot
+
+Hover over the camera, or open it, to see the reason:
+
+- **"This camera's video format isn't playable in this browser."** The
+  camera's main go2rtc stream is most likely H.265, which most browsers
+  can't play live. Set the camera to stream H.264, or have go2rtc
+  transcode it (see go2rtc's
+  [ffmpeg source documentation](https://github.com/AlexxIT/go2rtc#source-ffmpeg)).
+  Transcoding costs CPU on the Frigate host.
+- **"Live stream unreachable. Retrying."** **HI** could not get live video
+  from Frigate for 20 seconds. Check that Frigate is running and that
+  Frigate's own live view works. **HI** switches back to live video on
+  its own once the stream is back.
+- **No reason shown:** the device is set to use snapshots
+  (`live_video=none`; see
+  [Device Capabilities](../KioskSetup.md#device-capabilities)).
 
 ### Event clip will not play
 
@@ -159,6 +214,8 @@ about).
 - Objects that become an alert only by staying in a zone (`loitering_time`)
   are not reported if they are no longer moving by then.
 - After **HI** restarts, movement from before the restart is not reported.
+- Live video has no sound, and always plays the main stream (no choice
+  of a lower-resolution sub stream). It is not available over WebRTC.
 - No PTZ control.
 - No continuous-recording playback. Only event clips are played.
 - **HI** does not run any image analysis itself — all detection
@@ -180,7 +237,11 @@ Frigate behind auth, the supported options are:
 | Frigate's built-in username/password login | **Not supported in v1.** Frigate issues short-lived JWTs that require a login flow not implemented here. Workaround: front Frigate with a reverse proxy that handles auth and either expose the unauthenticated backend to **HI** on an internal network, or use one of the static schemes above. |
 
 The value you provide is sent verbatim as the `Authorization` HTTP
-header on every request to Frigate.
+header on every request from the **HI** server to Frigate. The
+browser does not send it: live video, snapshots and event clips load
+straight from Frigate at the **Base URL**, so the browser must be able
+to reach that address without authentication, e.g., Frigate's
+unauthenticated port 5000 on your local network.
 
 ## References
 

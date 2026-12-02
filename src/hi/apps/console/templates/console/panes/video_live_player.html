@@ -1,3 +1,4 @@
+{% load video_tags %}
 {% comment %}
 Live player for stream types that need a client-side protocol (see
 video-live-player.js). The script only sets ``data-state`` and, in the
@@ -8,7 +9,6 @@ Parameters:
   entity       : The camera Entity.
   video_stream : Its live VideoStream.
 {% endcomment %}
-{% load video_tags %}
 {% entity_video_snapshot entity as video_snapshot %}
 {% if video_snapshot and video_snapshot.source_url %}{% cache_bust_url video_snapshot.source_url as snapshot_url %}{% endif %}
 <div class="video-container hi-live-player" data-video-live
