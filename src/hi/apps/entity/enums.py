@@ -554,13 +554,18 @@ class VideoStreamMode(LabeledEnum):
 
 
 class VideoStreamType(LabeledEnum):
-    """Discrimination of what kind of media lives at ``VideoStream.source_url``.
-    Drives the HI render layer's choice between ``<img>`` (browsers
-    render multipart/x-mixed-replace MJPEG inside <img>) and
-    ``<video>`` (for actual MP4 / HLS / WebM clips)."""
+    """Discrimination of what kind of endpoint lives at
+    ``VideoStream.source_url``. Drives the HI render layer's choice of
+    element and player: ``<img>`` for MJPEG (browsers render
+    multipart/x-mixed-replace inside <img>), ``<video>`` for MP4 clips,
+    and the HI live player for endpoints that need a client-side
+    protocol. A type names the server endpoint protocol, not the
+    browser transport: where an endpoint offers several transports
+    (e.g., go2rtc's MSE and WebRTC), the player negotiates one."""
 
     MJPEG = ('MJPEG', 'multipart/x-mixed-replace stream rendered by <img>')
     MP4 = ('MP4', 'MP4 clip rendered by <video>')
+    GO2RTC = ('go2rtc', 'go2rtc WebSocket API rendered by the HI live player')
     OTHER = ('Other', 'Other video stream type for future extensibility')
 
     @classmethod

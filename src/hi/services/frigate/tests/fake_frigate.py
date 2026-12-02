@@ -3,6 +3,8 @@ from typing import Dict, List, Optional
 
 from django.http import Http404
 
+from hi.services.frigate.frigate_models import FrigateCamera
+
 T0 = datetime( 2026, 5, 20, 12, 0, 0, tzinfo = timezone.utc )
 
 
@@ -108,13 +110,17 @@ class FakeFrigate:
             raise ValueError( 'unavailable' )
         return list( self._timelines[ event_id ] )
 
-    async def get_cameras_async(self):
+    async def get_camera_map_async(self):
         if self.are_cameras_failing:
             raise ValueError( 'unavailable' )
-        return [
-            { 'name': name, 'config': { 'record': { 'enabled': self.is_recording } } }
+        return {
+            name: FrigateCamera(
+                name = name,
+                stream_names = FrigateCamera.default_stream_names( camera_name = name ),
+                is_recording = self.is_recording,
+            )
             for name in self.camera_names
-        ]
+        }
 
     async def get_version_async(self):
         return self.version

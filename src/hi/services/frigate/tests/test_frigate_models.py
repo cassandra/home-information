@@ -192,6 +192,24 @@ class TestFrigateCamera( SimpleTestCase ):
                 self.assertEqual( camera.is_recording, expected )
             continue
 
+    def test_stream_names_from_live_streams_main_first(self):
+        for config, expected in [
+                ( { 'live': { 'streams': { 'Main': 'drive_main', 'Sub': 'drive_sub' } } },
+                  ( 'drive_main', 'drive_sub' ) ),
+                ( { 'live': { 'streams': { 'Main': '', 'Sub': 'drive_sub', 'Bad': 7 } } },
+                  ( 'drive_sub', ) ),
+                ( { 'live': { 'streams': {} } }, ( 'drive', ) ),
+                ( { 'live': { 'streams': [ 'drive_main' ] } }, ( 'drive', ) ),
+                ( { 'live': None }, ( 'drive', ) ),
+                ( {}, ( 'drive', ) ),
+                ( None, ( 'drive', ) ),
+        ]:
+            with self.subTest( config = config ):
+                camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
+                self.assertEqual( camera.stream_names, expected )
+                self.assertEqual( camera.main_stream_name, expected[ 0 ] )
+            continue
+
     def test_name_is_required(self):
         for api_dict in [ {}, { 'name': None }, { 'name': '' }, [] ]:
             with self.subTest( api_dict = api_dict ):

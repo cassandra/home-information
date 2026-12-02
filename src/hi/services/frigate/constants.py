@@ -19,6 +19,15 @@ class FrigateApi:
         '/api/{camera_name}/start/{start_epoch}/end/{end_epoch}/clip.mp4'
     )
 
+    # go2rtc's WebSocket API, proxied by Frigate's web server. The
+    # browser connects directly, so the scheme follows the base URL's.
+    GO2RTC_WS_PATH = '/live/mse/api/ws'
+    GO2RTC_SOURCE_PARAM = 'src'
+    WEBSOCKET_SCHEME_MAP = {
+        'http': 'ws',
+        'https': 'wss',
+    }
+
     # --- /api/events query parameters and response fields ---
     AFTER_PARAM = 'after'
     IN_PROGRESS_PARAM = 'in_progress'
@@ -42,6 +51,8 @@ class FrigateApi:
     # --- /api/config per-camera fields ---
     RECORD_FIELD = 'record'
     ENABLED_FIELD = 'enabled'
+    LIVE_FIELD = 'live'
+    STREAMS_FIELD = 'streams'  # Label -> go2rtc stream name; first is the main stream
 
     # --- /api/stats fields ---
     SERVICE_FIELD = 'service'

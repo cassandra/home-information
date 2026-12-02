@@ -55,6 +55,37 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     def get_health_status_provider(self) -> HealthStatusProvider:
         return FrigateManager()
 
+    def get_entity_video_stream(self, entity : Entity) -> Optional[ VideoStream ]:
+        """Live go2rtc stream for the Frigate camera backing this entity,
+        using the camera's main stream. Returns ``None`` when the entity
+        isn't a Frigate camera with a video stream, or when the
+        integration client isn't ready."""
+        if not entity.has_video_stream:
+            return None
+        if entity.integration_id != FrigateMetaData.integration_id:
+            return None
+
+        camera_name = self._get_camera_name(
+            integration_key = entity.integration_key,
+            prefix = FrigateManager.FRIGATE_CAMERA_INTEGRATION_NAME_PREFIX,
+        )
+        if not camera_name:
+            return None
+
+        frigate_manager = FrigateManager()
+        stream_names = frigate_manager.get_camera_stream_names( camera_name = camera_name )
+        source_url = frigate_manager.get_live_stream_url( stream_name = stream_names[ 0 ] )
+        if source_url is None:
+            return None
+        return VideoStream(
+            stream_type = VideoStreamType.GO2RTC,
+            source_url = source_url,
+            metadata = {
+                VideoStreamMetadataKeys.STREAM_MODE: str( VideoStreamMode.LIVE ),
+                VideoStreamMetadataKeys.AVAILABLE_STREAMS: list( stream_names ),
+            },
+        )
+
     def get_entity_video_snapshot(self, entity : Entity) -> Optional[ VideoSnapshot ]:
         """Live still-frame for the Frigate camera backing this entity
         (``/api/<camera>/latest.jpg``). Returns ``None`` when the

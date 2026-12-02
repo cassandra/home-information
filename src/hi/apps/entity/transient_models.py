@@ -17,10 +17,8 @@ class VideoStream:
     source_url: str = None
     metadata: Dict[str, Any] = field(default_factory=dict)
 
-    # Future extensibility:
-    # webrtc_config: WebRTCConfig = None
-    # hls_manifest_url: str = None
-    # thumbnail_url: str = None
+    # Transport choice (e.g., MSE or WebRTC for GO2RTC) is made by the
+    # client player against ``source_url``, so it needs no field here.
 
 
 @dataclass

@@ -85,6 +85,106 @@ class TestFrigateManagerSnapshotUrls( TestCase ):
             )
 
 
+class TestFrigateManagerLiveStream( TestCase ):
+    """go2rtc stream URLs and the camera cache they are resolved from."""
+
+    def setUp(self):
+        self.manager = FrigateManager()
+        self.addCleanup( setattr, self.manager, '_camera_map', {} )
+
+    def _patch_client( self, client ):
+        return patch.object(
+            type( self.manager ), 'frigate_client',
+            new_callable = lambda: property( lambda _ : client ),
+        )
+
+    def test_live_stream_url_follows_base_url(self):
+        for base_url, expected in [
+                ( 'http://frigate.example:5000',
+                  'ws://frigate.example:5000/live/mse/api/ws?src=front_yard' ),
+                ( 'https://nvr.example/frigate/',
+                  'wss://nvr.example/frigate/live/mse/api/ws?src=front_yard' ),
+                ( 'ftp://frigate.example', None ),
+        ]:
+            with self.subTest( base_url = base_url ):
+                with self._patch_client( Mock( base_url = base_url )):
+                    url = self.manager.get_live_stream_url( stream_name = 'front_yard' )
+                self.assertEqual( url, expected )
+            continue
+
+    def test_live_stream_url_encodes_stream_name(self):
+        with self._patch_client( Mock( base_url = 'http://frigate.example' )):
+            url = self.manager.get_live_stream_url( stream_name = 'front yard&x' )
+        self.assertEqual( url, 'ws://frigate.example/live/mse/api/ws?src=front+yard%26x' )
+
+    def test_live_stream_url_none_without_client(self):
+        with self._patch_client( None ):
+            self.assertIsNone( self.manager.get_live_stream_url( stream_name = 'front_yard' ))
+
+    def test_camera_map_skips_malformed_and_caches_stream_names(self):
+        api_cameras = [
+            { 'name': 'front_yard', 'config': { 'live': { 'streams': { 'Main': 'front_main' } } } },
+            { 'config': {} },
+        ]
+        self.assertEqual(
+            self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
+            ( 'front_yard', ),
+        )
+        with patch.object( FrigateManager, 'get_cameras', return_value = api_cameras ):
+            camera_map = self.manager.get_camera_map()
+        self.assertEqual( list( camera_map ), [ 'front_yard' ] )
+        self.assertEqual(
+            self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
+            ( 'front_main', ),
+        )
+
+
+class TestFrigateGatewayEntityLiveStream( TestCase ):
+
+    def setUp(self):
+        self.gateway = FrigateConnector()
+
+    def _make_camera_entity( self,
+                             has_video_stream  : bool = True,
+                             integration_id    : str  = None ) -> Entity:
+        return Entity(
+            name = 'Front Yard',
+            entity_type_str = str( EntityType.CAMERA ),
+            integration_id = integration_id or FrigateMetaData.integration_id,
+            integration_name = 'camera.front_yard',
+            has_video_snapshot = True,
+            has_video_stream = has_video_stream,
+        )
+
+    def test_returns_go2rtc_stream_for_main_stream(self):
+        entity = self._make_camera_entity()
+        with patch.object( FrigateManager, 'get_camera_stream_names',
+                           return_value = ( 'front_main', 'front_sub' )), \
+             patch.object( FrigateManager, 'get_live_stream_url',
+                           side_effect = lambda stream_name: f'ws://f/{stream_name}' ):
+            video_stream = self.gateway.get_entity_video_stream( entity = entity )
+        self.assertEqual( video_stream.stream_type, VideoStreamType.GO2RTC )
+        self.assertEqual( video_stream.source_url, 'ws://f/front_main' )
+        self.assertEqual(
+            video_stream.metadata[ VideoStreamMetadataKeys.AVAILABLE_STREAMS ],
+            [ 'front_main', 'front_sub' ],
+        )
+
+    def test_returns_none_when_unavailable(self):
+        for has_video_stream, integration_id, url in [
+                ( False, None, 'ws://f/front_yard' ),
+                ( True, 'some.other.integration', 'ws://f/front_yard' ),
+                ( True, None, None ),
+        ]:
+            with self.subTest( has_video_stream = has_video_stream,
+                               integration_id = integration_id, url = url ):
+                entity = self._make_camera_entity( has_video_stream = has_video_stream,
+                                                   integration_id = integration_id )
+                with patch.object( FrigateManager, 'get_live_stream_url', return_value = url ):
+                    self.assertIsNone( self.gateway.get_entity_video_stream( entity = entity ))
+            continue
+
+
 class TestFrigateGatewayVideoSnapshot( TestCase ):
     """``FrigateGateway.get_entity_video_snapshot`` — the presentation
     layer's entry point for a live still frame on a Frigate camera
