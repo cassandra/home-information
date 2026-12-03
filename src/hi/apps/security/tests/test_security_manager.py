@@ -176,6 +176,22 @@ class TestSecurityManager(BaseTestCase):
                     delay_secs=180  # 3 minutes * 60 seconds
                 )
 
+    def test_update_security_state_user_away_action_with_zero_delay(self):
+        """Test a zero AWAY delay setting still transitions to AWAY, after the minimum delay."""
+        manager = SecurityManager()
+
+        with patch.object(manager, 'settings_manager') as mock_settings:
+            mock_settings.return_value.get_setting_value.return_value = '0'
+
+            with patch.object(manager, '_update_security_state') as mock_update:
+                manager.update_security_state_user(SecurityStateAction.SET_AWAY)
+
+                mock_update.assert_called_once_with(
+                    immediate_security_state=SecurityState.DISABLED,
+                    future_security_state=SecurityState.AWAY,
+                    delay_secs=SecurityManager.MIN_TRANSITION_DELAY_SECS,
+                )
+
     def test_update_security_state_user_snooze_action(self):
         """Test user snooze action - preserves current state with delay."""
         manager = SecurityManager()
