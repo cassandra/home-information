@@ -2,8 +2,6 @@ import logging
 import re
 from typing import Dict, Iterable, Optional
 
-from django.http import HttpRequest
-
 from hi.apps.common.singleton import Singleton
 from hi.apps.common.geo_utils import parse_long_lat_from_text, GeoPointParseError
 from hi.apps.config.settings_mixins import SettingsMixin
@@ -50,9 +48,6 @@ class ConsoleSettingsHelper( Singleton, SettingsMixin ):
     def get_sleep_overlay_opacity( self ) -> str:
         return self.settings_manager().get_setting_value( ConsoleSetting.SLEEP_OVERLAY_OPACITY )
 
-    def is_console_locked( self, request : HttpRequest ) -> bool:
-        return request.session.get( ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR, False )
-    
     def get_console_lock_pin( self ) -> Optional[ str ]:
         """ None if unset or not a valid PIN (e.g., a legacy free-form password). """
         value = self.settings_manager().get_setting_value( ConsoleSetting.CONSOLE_LOCK_PASSWORD )

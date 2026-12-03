@@ -5,7 +5,7 @@ from hi.apps.security.security_manager import SecurityManager
 from hi.apps.user.access import has_content_access
 
 from .console_helper import ConsoleSettingsHelper
-from .constants import ConsoleConstants
+from .console_lock_state import ConsoleLockState
 from .device_capabilities import DeviceCapabilitiesCookie
 from .views import ConsoleUnlockView
 
@@ -39,7 +39,7 @@ class ConsoleLockMiddleware:
 
         self._process_away_auto_lock( request )
 
-        if request.session.get( ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR, False ):
+        if ConsoleLockState( request.session ).is_locked:
             if self._is_excluded( request ):
                 return None
             return ConsoleUnlockView().get( request )
@@ -60,21 +60,19 @@ class ConsoleLockMiddleware:
         if not away_timestamp:
             return
 
-        previous_away_timestamp = request.session.get(
-            ConsoleConstants.CONSOLE_AWAY_LOCK_TIMESTAMP_SESSION_VAR
-        )
-        if str( previous_away_timestamp ) == str( away_timestamp ):
+        lock_state = ConsoleLockState( request.session )
+        if str( lock_state.seen_away_episode ) == str( away_timestamp ):
             return
 
-        request.session[ConsoleConstants.CONSOLE_AWAY_LOCK_TIMESTAMP_SESSION_VAR] = str( away_timestamp )
+        lock_state.set_seen_away_episode( str( away_timestamp ) )
 
-        if request.session.get( ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR, False ):
+        if lock_state.is_locked:
             return
 
         if not ConsoleSettingsHelper().get_console_lock_pin():
             return
 
-        request.session[ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR] = True
+        lock_state.lock()
         return
 
     def process_response(self, request, response):

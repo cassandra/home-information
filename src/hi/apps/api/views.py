@@ -11,7 +11,7 @@ from django.views.generic import View
 from hi.apps.alert.alert_mixins import AlertMixin
 import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.config.settings_mixins import SettingsMixin
-from hi.apps.console.constants import ConsoleConstants
+from hi.apps.console.console_lock_state import ConsoleLockState
 from hi.apps.console.console_mixins import ConsoleMixin
 from hi.apps.console.transient_view_manager import TransientViewManager
 from hi.apps.monitor.status_display_manager import StatusDisplayManager
@@ -96,10 +96,7 @@ class StatusView( View,
             self.EntityStateStatusMapAttr: entity_state_status_map,
             self.IdReplaceUpdateMapAttr: id_replace_map,
             self.IdReplaceHashMapAttr: id_replace_hash_map,
-            self.ConsoleLockedAttr: request.session.get(
-                ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR,
-                False,
-            ),
+            self.ConsoleLockedAttr: ConsoleLockState( request.session ).is_locked,
         }
         
         layout_change_timestamp = self.console_manager().get_layout_change_timestamp()
