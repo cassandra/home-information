@@ -4,8 +4,9 @@ from django.urls import Resolver404, resolve, reverse
 from hi.apps.security.security_manager import SecurityManager
 from hi.apps.user.access import has_content_access
 
+from .away_lock_release import AwayLockRelease
 from .console_helper import ConsoleSettingsHelper
-from .constants import ConsoleConstants
+from .console_lock_state import ConsoleLockState
 from .device_capabilities import DeviceCapabilitiesCookie
 from .views import ConsoleUnlockView
 
@@ -37,9 +38,10 @@ class ConsoleLockMiddleware:
         if not has_content_access( request ):
             return None
 
-        self._process_away_auto_lock( request )
+        lock_state = ConsoleLockState( request.session )
+        self._process_away_lock( lock_state )
 
-        if request.session.get( ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR, False ):
+        if lock_state.is_locked:
             if self._is_excluded( request ):
                 return None
             return ConsoleUnlockView().get( request )
@@ -55,26 +57,12 @@ class ConsoleLockMiddleware:
         except Resolver404:
             return False
 
-    def _process_away_auto_lock( self, request : HttpRequest ) -> None:
-        away_timestamp = SecurityManager().get_console_away_lock_timestamp()
-        if not away_timestamp:
-            return
-
-        previous_away_timestamp = request.session.get(
-            ConsoleConstants.CONSOLE_AWAY_LOCK_TIMESTAMP_SESSION_VAR
+    def _process_away_lock( self, lock_state : ConsoleLockState ) -> None:
+        lock_state.apply_away_lock(
+            away_episode = SecurityManager().get_console_away_lock_timestamp(),
+            away_release = AwayLockRelease().get_release_timestamp(),
+            is_lock_possible = bool( ConsoleSettingsHelper().get_console_lock_pin() ),
         )
-        if str( previous_away_timestamp ) == str( away_timestamp ):
-            return
-
-        request.session[ConsoleConstants.CONSOLE_AWAY_LOCK_TIMESTAMP_SESSION_VAR] = str( away_timestamp )
-
-        if request.session.get( ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR, False ):
-            return
-
-        if not ConsoleSettingsHelper().get_console_lock_pin():
-            return
-
-        request.session[ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR] = True
         return
 
     def process_response(self, request, response):

@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 class SecurityManager( Singleton, SettingsMixin ):
 
     DEFAULT_TRANSITION_DELAY_SECS = 5 * 60
+    MIN_TRANSITION_DELAY_SECS = 1
     SECURITY_STATE_LABEL_DELAYED_AWAY = 'Away (Delayed)'
     SECURITY_STATE_LABEL_SNOOZED = 'Snoozed'
 
@@ -158,7 +159,12 @@ class SecurityManager( Singleton, SettingsMixin ):
                 delay_secs = self.DEFAULT_TRANSITION_DELAY_SECS
         else:
             delay_secs = 0
-            
+
+        # A future state is only applied through the delayed transition,
+        # so a zero delay setting (e.g., AWAY delay of 0) must still delay.
+        if future_security_state:
+            delay_secs = max( delay_secs, self.MIN_TRANSITION_DELAY_SECS )
+
         self._update_security_state(
             immediate_security_state = immediate_security_state,
             future_security_state = future_security_state,

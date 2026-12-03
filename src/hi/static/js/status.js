@@ -173,9 +173,16 @@
     // Prompt only when the session becomes locked (e.g. Away auto-lock).
     // A dismissed unlock modal then stays dismissed, leaving the console
     // viewable; any interaction re-prompts through the lock middleware.
+    // Unlocked from elsewhere (a PIN entry on another console releasing
+    // the Away lock), the page reloads to drop the unlock prompt.
     function handleConsoleLockState( isConsoleLocked ) {
         const isNewlyLocked = isConsoleLocked && ! gWasConsoleLocked;
+        const isNewlyUnlocked = ! isConsoleLocked && gWasConsoleLocked;
         gWasConsoleLocked = isConsoleLocked;
+        if ( isNewlyUnlocked ) {
+            location.reload();
+            return;
+        }
         if ( ! isNewlyLocked ) {
             return;
         }

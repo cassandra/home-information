@@ -6,6 +6,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory, override_settings
 from django.urls import reverse
 
+from hi.apps.console.console_lock_state import ConsoleLockState
 from hi.apps.console.constants import ConsoleConstants
 from hi.apps.console.middleware import ConsoleLockMiddleware
 from hi.testing.base_test_case import BaseTestCase
@@ -20,6 +21,35 @@ class TestConsoleLockMiddleware( BaseTestCase ):
         self.factory = RequestFactory()
         self.get_response = Mock( return_value = HttpResponse( 'ok' ) )
         self.middleware = ConsoleLockMiddleware( self.get_response )
+        release_patcher = patch( 'hi.apps.console.middleware.AwayLockRelease' )
+        self.mock_away_lock_release = release_patcher.start()
+        self.addCleanup( release_patcher.stop )
+        self.mock_away_lock_release.return_value.get_release_timestamp.return_value = None
+        return
+
+    def test_away_lock_released_by_pin_entry_elsewhere( self ):
+        """An AWAY-locked console unlocks once a later release is recorded."""
+        episode = '2026-12-02 10:00:00+00:00'
+        request = self.factory.get( reverse( 'home' ) )
+        request.session = {}
+        ConsoleLockState( request.session ).apply_away_lock(
+            away_episode = episode,
+            away_release = None,
+            is_lock_possible = True,
+        )
+        self.mock_away_lock_release.return_value.get_release_timestamp.return_value = (
+            '2026-12-02T11:00:00+00:00'
+        )
+
+        with patch( 'hi.apps.console.middleware.SecurityManager' ) as mock_security_manager, \
+             patch( 'hi.apps.console.middleware.ConsoleSettingsHelper' ) as mock_helper:
+            mock_security_manager.return_value.get_console_away_lock_timestamp.return_value = episode
+            mock_helper.return_value.get_console_lock_pin.return_value = '1234'
+
+            response = self.middleware.process_request( request )
+
+        self.assertIsNone( response )
+        self.assertFalse( ConsoleLockState( request.session ).is_locked )
         return
 
     def test_new_away_auto_lock_version_locks_console( self ):

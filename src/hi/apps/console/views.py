@@ -19,8 +19,10 @@ from hi.enums import ViewType
 from hi.hi_async_view import HiModalView
 from hi.hi_grid_view import HiGridView
 
-from .constants import ConsoleConstants
+from .away_lock_release import AwayLockRelease
 from .console_helper import ConsoleSettingsHelper
+from .console_lock_state import ConsoleLockState
+from .constants import ConsoleConstants
 from .device_capabilities import DeviceCapabilitiesCodec, DeviceCapabilitiesCookie
 from .enums import VideoDispatchType
 from .unlock_throttle import UnlockThrottle
@@ -220,7 +222,7 @@ class ConsoleLockView( View ):
     def post( self, request, *args, **kwargs ):
         if not ConsoleSettingsHelper().get_console_lock_pin():
             return SetLockPinView().get( request, *args, **kwargs )
-        request.session[ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR] = True
+        ConsoleLockState( request.session ).lock_local()
         return ConsoleUnlockView().get( request, *args, **kwargs )
 
 
@@ -273,7 +275,7 @@ class SetLockPinView( LockPinModalView ):
             )
 
         ConsoleSettingsHelper().set_console_lock_pin( pin = input_pin )
-        request.session[ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR] = True
+        ConsoleLockState( request.session ).lock_local()
         return ConsoleUnlockView().get( request, *args, **kwargs )
 
     
@@ -332,7 +334,9 @@ class ConsoleUnlockView( LockPinModalView ):
             return self.keypad_replace_response( request, status = status, error_message = 'Incorrect PIN' )
 
         throttle.reset()
-        request.session[ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR] = False
+        ConsoleLockState( request.session ).unlock()
+        if lock_pin:
+            AwayLockRelease().record_release()
         return self.refresh_response( request= request )
 
 

@@ -116,7 +116,7 @@ Home Information provides comprehensive tools for organizing, monitoring, and co
 
 ### Screen Management
 - **Sleep mode** - dim the interface for always-on displays without disrupting functionality
-- **Screen lock** - 4-digit PIN lock, entered on an on-screen keypad, for when visitors are present
+- **Screen lock** - 4-digit PIN lock, entered on an on-screen keypad, for when visitors are present. Setting the security state to Away locks every screen once it takes effect; entering the PIN on any screen unlocks all the screens Away locked
 - **Sound controls** - mute/unmute alerts and system sounds
 - **Always-on friendly** - designed for dedicated home displays (see [Kiosk Setup](KioskSetup.md))
 

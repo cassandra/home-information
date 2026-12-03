@@ -14,6 +14,9 @@ class ConsoleConstants:
     UNLOCK_FAILURE_COUNT_SESSION_VAR = 'console_unlock_failure_count'
     UNLOCK_LOCKOUT_UNTIL_SESSION_VAR = 'console_unlock_lockout_until'
     CONSOLE_AWAY_LOCK_TIMESTAMP_SESSION_VAR = 'console_away_lock_timestamp'
+    CONSOLE_LOCK_SOURCE_SESSION_VAR = 'console_lock_source'
+    CONSOLE_LOCK_AWAY_EPISODE_SESSION_VAR = 'console_lock_away_episode'
+    AWAY_LOCK_RELEASE_CACHE_KEY = 'hi.console.away.lock_release_timestamp'
 
     DEVICE_CAPABILITIES_COOKIE_NAME = 'hi_device_capabilities'
     DEVICE_CAPABILITIES_COOKIE_MAX_AGE_SECS = 10 * 365 * 24 * 60 * 60
