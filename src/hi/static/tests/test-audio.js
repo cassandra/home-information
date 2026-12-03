@@ -1,9 +1,9 @@
 /**
  * Unit Tests for audio.js audible signals
  *
- * Signal <audio> elements loop, so a signal stops only when the module
- * pauses it. These tests check that stopping does not depend on when,
- * or whether, an element's play() promise settles.
+ * A signal plays once and is cut off at the signal duration. These
+ * tests check that stopping does not depend on when, or whether, an
+ * element's play() promise settles.
  */
 
 (function() {

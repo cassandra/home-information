@@ -154,9 +154,10 @@
                 const playPromise = elem.play();
                 if ( Hi.DEBUG ) { console.log( `Attempting to play audio element: ${id}` ); }
 
-                // Scheduled now, not when play() settles: a play still
-                // pending when another signal starts, or one that never
-                // settles, would otherwise loop with nothing to stop it.
+                // Scheduled now, not when play() settles, so a sound longer
+                // than the signal duration is cut off even if its play()
+                // is still pending when another signal starts, or never
+                // settles.
                 setAudibleSignalTimer();
 
                 if ( playPromise !== undefined ) {
