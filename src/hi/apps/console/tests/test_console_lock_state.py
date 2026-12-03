@@ -129,3 +129,22 @@ class TestConsoleLockState( SimpleTestCase ):
             self.assertTrue( self.lock_state().is_locked, f'release={away_release!r}' )
             continue
         return
+
+    def test_away_lock_without_episode_is_not_released( self ):
+        self.apply( away_episode = EPISODE_1 )
+        self.session.pop( ConsoleConstants.CONSOLE_LOCK_AWAY_EPISODE_SESSION_VAR )
+        self.apply( away_episode = EPISODE_1, away_release = RELEASE_AFTER_1 )
+        self.assertTrue( self.lock_state().is_locked )
+        return
+
+    def test_unparseable_episode_is_not_released( self ):
+        self.apply( away_episode = 'not-a-timestamp' )
+        self.apply( away_episode = 'not-a-timestamp', away_release = RELEASE_AFTER_1 )
+        self.assertTrue( self.lock_state().is_locked )
+        return
+
+    def test_release_at_episode_time_unlocks( self ):
+        self.apply( away_episode = EPISODE_1 )
+        self.apply( away_episode = EPISODE_1, away_release = '2026-12-02T10:00:00+00:00' )
+        self.assertFalse( self.lock_state().is_locked )
+        return

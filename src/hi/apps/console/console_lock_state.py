@@ -2,6 +2,8 @@ from datetime import datetime
 import logging
 from typing import Optional
 
+from django.contrib.sessions.backends.base import SessionBase
+
 from .constants import ConsoleConstants
 from .enums import ConsoleLockSource
 
@@ -20,13 +22,13 @@ class ConsoleLockState:
     an AWAY lock release at or after the episode that locked it.
     """
 
-    def __init__( self, session ):
+    def __init__( self, session : SessionBase ) -> None:
         self._session = session
         return
 
     @property
     def is_locked( self ) -> bool:
-        return self._session.get( ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR, False )
+        return bool( self._session.get( ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR, False ))
 
     @property
     def lock_source( self ) -> Optional[ ConsoleLockSource ]:
@@ -36,11 +38,11 @@ class ConsoleLockState:
             self._session.get( ConsoleConstants.CONSOLE_LOCK_SOURCE_SESSION_VAR )
         )
 
-    def lock_local( self ):
+    def lock_local( self ) -> None:
         self._lock( lock_source = ConsoleLockSource.LOCAL )
         return
 
-    def unlock( self ):
+    def unlock( self ) -> None:
         self._session[ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR] = False
         self._session.pop( ConsoleConstants.CONSOLE_LOCK_SOURCE_SESSION_VAR, None )
         self._session.pop( ConsoleConstants.CONSOLE_LOCK_AWAY_EPISODE_SESSION_VAR, None )
@@ -49,12 +51,13 @@ class ConsoleLockState:
     def apply_away_lock( self,
                          away_episode       : Optional[ str ],
                          away_release       : Optional[ str ],
-                         is_lock_possible   : bool ):
+                         is_lock_possible   : bool ) -> None:
         """
         Releases an AWAY lock that a later PIN entry has released, then
         locks for an AWAY episode this console has not yet seen, unless
-        it is already locked, cannot be unlocked (is_lock_possible), or
-        the episode was released while this console was not looking.
+        it is already locked, locking is not possible (no PIN is set, so
+        it could never be unlocked), or the episode was released while
+        this console was not looking.
         """
         if (( self.lock_source == ConsoleLockSource.AWAY )
             and self._is_released( self._lock_away_episode, away_release )):
@@ -80,7 +83,7 @@ class ConsoleLockState:
     def _lock_away_episode( self ) -> Optional[ str ]:
         return self._session.get( ConsoleConstants.CONSOLE_LOCK_AWAY_EPISODE_SESSION_VAR )
 
-    def _lock( self, lock_source : ConsoleLockSource ):
+    def _lock( self, lock_source : ConsoleLockSource ) -> None:
         self._session[ConsoleConstants.CONSOLE_LOCKED_SESSION_VAR] = True
         self._session[ConsoleConstants.CONSOLE_LOCK_SOURCE_SESSION_VAR] = str( lock_source )
         self._session.pop( ConsoleConstants.CONSOLE_LOCK_AWAY_EPISODE_SESSION_VAR, None )

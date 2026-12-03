@@ -19,10 +19,10 @@ from hi.enums import ViewType
 from hi.hi_async_view import HiModalView
 from hi.hi_grid_view import HiGridView
 
-from .constants import ConsoleConstants
 from .away_lock_release import AwayLockRelease
 from .console_helper import ConsoleSettingsHelper
 from .console_lock_state import ConsoleLockState
+from .constants import ConsoleConstants
 from .device_capabilities import DeviceCapabilitiesCodec, DeviceCapabilitiesCookie
 from .enums import VideoDispatchType
 from .unlock_throttle import UnlockThrottle
@@ -335,7 +335,8 @@ class ConsoleUnlockView( LockPinModalView ):
 
         throttle.reset()
         ConsoleLockState( request.session ).unlock()
-        AwayLockRelease().record_release()
+        if lock_pin:
+            AwayLockRelease().record_release()
         return self.refresh_response( request= request )
 
 

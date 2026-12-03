@@ -9,10 +9,13 @@ from hi.apps.common.redis_client import get_safe_cache_client
 from hi.apps.config.settings_manager import SettingsManager
 from hi.apps.console.away_lock_release import AwayLockRelease
 from hi.apps.console.console_helper import ConsoleSettingsHelper
+from hi.apps.console.console_lock_state import ConsoleLockState
 from hi.apps.console.constants import ConsoleConstants
+from hi.apps.console.enums import ConsoleLockSource
 from hi.apps.console.settings import ConsoleSetting
 from hi.apps.console.unlock_throttle import UnlockThrottle
 from hi.apps.console.views import ConsoleUnlockView
+from hi.apps.security.security_manager import SecurityManager
 from hi.testing.view_test_base import AsyncViewTestCase, DualModeViewTestCase
 
 logging.disable( logging.CRITICAL )
@@ -138,6 +141,72 @@ class TestConsoleUnlockView( LockViewTestBase ):
         self.set_locked( True )
         self.async_post( reverse( 'console_unlock' ), { 'pin': '0000' } )
         self.assertFalse( self.is_locked() )
+        return
+
+
+class TestAwayLockAcrossConsoles( LockViewTestBase ):
+    """
+    Several consoles (clients, each with its own session) through the real
+    cache, using the timestamp formats SecurityManager and AwayLockRelease
+    actually write.
+    """
+
+    def setUp( self ):
+        super().setUp()
+        self.set_stored_pin( '1234' )
+        self.other_console = self.client_class()
+        datetimeproxy.reset()
+        self.addCleanup( datetimeproxy.reset )
+        self.start_away_episode()
+        self.addCleanup( get_safe_cache_client().delete, SecurityManager.CONSOLE_AWAY_LOCK_TIMESTAMP_CACHE_KEY )
+        return
+
+    def start_away_episode( self ):
+        """ As SecurityManager does when AWAY takes effect; strictly after any release so far. """
+        datetimeproxy.increment( seconds = 1 )
+        get_safe_cache_client().set(
+            SecurityManager.CONSOLE_AWAY_LOCK_TIMESTAMP_CACHE_KEY,
+            str( datetimeproxy.now() ),
+        )
+        return
+
+    def poll( self, client ):
+        """ A status poll, as each console makes, which applies AWAY locks. """
+        client.get( reverse( 'api_status' ), **self.async_http_headers )
+        return ConsoleLockState( client.session )
+
+    def test_pin_on_one_console_unlocks_other_away_locked_console( self ):
+        self.assertEqual( self.poll( self.client ).lock_source, ConsoleLockSource.AWAY )
+        self.assertEqual( self.poll( self.other_console ).lock_source, ConsoleLockSource.AWAY )
+
+        self.async_post( reverse( 'console_unlock' ), { 'pin': '1234' } )
+
+        self.assertFalse( self.poll( self.other_console ).is_locked )
+        return
+
+    def test_lock_button_lock_is_not_released_by_pin_elsewhere( self ):
+        self.poll( self.client )
+        self.async_post( reverse( 'console_unlock' ), { 'pin': '1234' } )
+        self.async_post( reverse( 'console_lock' ))
+        self.start_away_episode()
+        self.assertEqual( self.poll( self.other_console ).lock_source, ConsoleLockSource.AWAY )
+
+        self.other_console.post( reverse( 'console_unlock' ), { 'pin': '1234' }, **self.async_http_headers )
+
+        self.assertFalse( self.poll( self.other_console ).is_locked )
+        self.assertEqual( self.poll( self.client ).lock_source, ConsoleLockSource.LOCAL )
+        return
+
+    def test_set_pin_lock_is_not_released_by_pin_elsewhere( self ):
+        self.poll( self.client )
+        self.async_post( reverse( 'console_unlock' ), { 'pin': '1234' } )
+        self.async_post( reverse( 'console_set_lock_pin' ), { 'pin': '1234', 'pin_confirm': '1234' } )
+        self.start_away_episode()
+        self.assertEqual( self.poll( self.other_console ).lock_source, ConsoleLockSource.AWAY )
+
+        self.other_console.post( reverse( 'console_unlock' ), { 'pin': '1234' }, **self.async_http_headers )
+
+        self.assertEqual( self.poll( self.client ).lock_source, ConsoleLockSource.LOCAL )
         return
 
 

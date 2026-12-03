@@ -38,9 +38,10 @@ class ConsoleLockMiddleware:
         if not has_content_access( request ):
             return None
 
-        self._process_away_lock( request )
+        lock_state = ConsoleLockState( request.session )
+        self._process_away_lock( lock_state )
 
-        if ConsoleLockState( request.session ).is_locked:
+        if lock_state.is_locked:
             if self._is_excluded( request ):
                 return None
             return ConsoleUnlockView().get( request )
@@ -56,9 +57,8 @@ class ConsoleLockMiddleware:
         except Resolver404:
             return False
 
-    def _process_away_lock( self, request : HttpRequest ) -> None:
-        # A console that cannot be unlocked (no PIN set) is never locked.
-        ConsoleLockState( request.session ).apply_away_lock(
+    def _process_away_lock( self, lock_state : ConsoleLockState ) -> None:
+        lock_state.apply_away_lock(
             away_episode = SecurityManager().get_console_away_lock_timestamp(),
             away_release = AwayLockRelease().get_release_timestamp(),
             is_lock_possible = bool( ConsoleSettingsHelper().get_console_lock_pin() ),
