@@ -88,7 +88,6 @@
     const AudibleSignalDurationMs = 5 * 1000;
     
     let gAudibleSignalTimer = null;
-    let gActiveAudibleSignalName = null;
 
     function _setActiveSignalName( signalName ) {
         if (Hi.DEBUG) { console.log(`Setting active audio signal: ${signalName}`); }
@@ -116,7 +115,11 @@
     function getAudioElementId( signalName ) {
         return `${SignalAudioIdPrefix}-${signalName}`;
     }
-    
+
+    function getSignalAudioElements() {
+        return document.querySelectorAll( `audio[id^="${SignalAudioIdPrefix}-"]` );
+    }
+
     function _startAudibleSignal( signalName, forcePlay = false ) {
         if ( Hi.DEBUG ) { console.log( `Starting audio signal = ${signalName}, forcePlay = ${forcePlay}` ); }
         try {
@@ -148,28 +151,19 @@
             }
             else {
                 elem.currentTime = 0;
-                // Handle autoplay policy restrictions
                 const playPromise = elem.play();
                 if ( Hi.DEBUG ) { console.log( `Attempting to play audio element: ${id}` ); }
-                if (playPromise !== undefined) {
-                    playPromise.then(() => {
-                        // Audio playback started successfully
-                        if ( Hi.DEBUG ) { console.log( `Audio playback started successfully: ${signalName}` ); }
-                        gActiveAudibleSignalName = signalName;
-                        setAudibleSignalTimer();
-                    }).catch(error => {
-                        // Autoplay was prevented
-                        if (error.name === 'NotAllowedError') {
-                            if ( Hi.DEBUG ) { console.log( `Audio autoplay blocked for ${signalName}` ); }
-                            _showPermissionGuidanceIfNeeded();
-                        } else {
-                            console.error( `Audio playback error for ${signalName}: ${error}` );
-                        }
+
+                // Scheduled now, not when play() settles, so a sound longer
+                // than the signal duration is cut off even if its play()
+                // is still pending when another signal starts, or never
+                // settles.
+                setAudibleSignalTimer();
+
+                if ( playPromise !== undefined ) {
+                    playPromise.catch( error => {
+                        handlePlayRejection( signalName, error );
                     });
-                } else {
-                    // Fallback for older browsers that don't return a Promise
-                    gActiveAudibleSignalName = signalName;
-                    setAudibleSignalTimer();
                 }
             }
         }
@@ -186,22 +180,28 @@
         setAudioPollingTimer();
     }
 
+    function handlePlayRejection( signalName, error ) {
+        if ( error.name === 'NotAllowedError' ) {
+            if ( Hi.DEBUG ) { console.log( `Audio autoplay blocked for ${signalName}` ); }
+            _showPermissionGuidanceIfNeeded();
+        } else if ( error.name === 'AbortError' ) {
+            // Expected when a newer signal or a stop pauses a pending play.
+            if ( Hi.DEBUG ) { console.log( `Audio playback interrupted for ${signalName}` ); }
+        } else {
+            console.error( `Audio playback error for ${signalName}: ${error}` );
+        }
+    }
+
+    // Pauses every signal element, so stopping never depends on knowing
+    // which one is playing.
     function stopAudio( ) {
-        if ( ! gActiveAudibleSignalName ) {
-           return;
-        }
-        let id = getAudioElementId( gActiveAudibleSignalName );
-        let elem = document.getElementById(id);
-        if ( elem ) {
+        getSignalAudioElements().forEach( function( elem ) {
             elem.pause();
-        }
-        gActiveAudibleSignalName = null;
+        });
     }
 
     function _setupAudioErrorHandlers( ) {
-        // Add error handlers to all audio elements
-        const audioElements = document.querySelectorAll('audio[id^="hi-audio-signal-"]');
-        audioElements.forEach(function(elem) {
+        getSignalAudioElements().forEach(function(elem) {
             elem.addEventListener('error', function(e) {
                 const signalName = elem.id.replace('hi-audio-signal-', '');
                 console.error( `Audio loading error for ${signalName}: ${e.target.error ? e.target.error.message : 'Unknown error'}` );
