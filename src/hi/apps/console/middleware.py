@@ -4,6 +4,7 @@ from django.urls import Resolver404, resolve, reverse
 from hi.apps.security.security_manager import SecurityManager
 from hi.apps.user.access import has_content_access
 
+from .away_lock_release import AwayLockRelease
 from .console_helper import ConsoleSettingsHelper
 from .console_lock_state import ConsoleLockState
 from .device_capabilities import DeviceCapabilitiesCookie
@@ -37,7 +38,7 @@ class ConsoleLockMiddleware:
         if not has_content_access( request ):
             return None
 
-        self._process_away_auto_lock( request )
+        self._process_away_lock( request )
 
         if ConsoleLockState( request.session ).is_locked:
             if self._is_excluded( request ):
@@ -55,24 +56,13 @@ class ConsoleLockMiddleware:
         except Resolver404:
             return False
 
-    def _process_away_auto_lock( self, request : HttpRequest ) -> None:
-        away_timestamp = SecurityManager().get_console_away_lock_timestamp()
-        if not away_timestamp:
-            return
-
-        lock_state = ConsoleLockState( request.session )
-        if str( lock_state.seen_away_episode ) == str( away_timestamp ):
-            return
-
-        lock_state.set_seen_away_episode( str( away_timestamp ) )
-
-        if lock_state.is_locked:
-            return
-
-        if not ConsoleSettingsHelper().get_console_lock_pin():
-            return
-
-        lock_state.lock()
+    def _process_away_lock( self, request : HttpRequest ) -> None:
+        # A console that cannot be unlocked (no PIN set) is never locked.
+        ConsoleLockState( request.session ).apply_away_lock(
+            away_episode = SecurityManager().get_console_away_lock_timestamp(),
+            away_release = AwayLockRelease().get_release_timestamp(),
+            is_lock_possible = bool( ConsoleSettingsHelper().get_console_lock_pin() ),
+        )
         return
 
     def process_response(self, request, response):

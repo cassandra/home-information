@@ -12,6 +12,17 @@ class DisplayUnits(LabeledEnum):
     METRIC    = ( 'Metric', '' )
 
 
+class ConsoleLockSource(LabeledEnum):
+    """
+    Why a console is locked. LOCAL is first, so the default, which keeps
+    any lock of unknown source (e.g., from before sources were recorded)
+    until a PIN is entered on that console.
+    """
+
+    LOCAL  = ( 'Local', 'Locked on this console; only its own PIN entry unlocks it.' )
+    AWAY   = ( 'Away', 'Locked by the AWAY auto-lock; a PIN entry on any console unlocks it.' )
+
+
 class DeviceCapability(LabeledEnum):
     """
     Independent capabilities of the client device. Each describes the

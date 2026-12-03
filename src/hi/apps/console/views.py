@@ -20,6 +20,7 @@ from hi.hi_async_view import HiModalView
 from hi.hi_grid_view import HiGridView
 
 from .constants import ConsoleConstants
+from .away_lock_release import AwayLockRelease
 from .console_helper import ConsoleSettingsHelper
 from .console_lock_state import ConsoleLockState
 from .device_capabilities import DeviceCapabilitiesCodec, DeviceCapabilitiesCookie
@@ -221,7 +222,7 @@ class ConsoleLockView( View ):
     def post( self, request, *args, **kwargs ):
         if not ConsoleSettingsHelper().get_console_lock_pin():
             return SetLockPinView().get( request, *args, **kwargs )
-        ConsoleLockState( request.session ).lock()
+        ConsoleLockState( request.session ).lock_local()
         return ConsoleUnlockView().get( request, *args, **kwargs )
 
 
@@ -274,7 +275,7 @@ class SetLockPinView( LockPinModalView ):
             )
 
         ConsoleSettingsHelper().set_console_lock_pin( pin = input_pin )
-        ConsoleLockState( request.session ).lock()
+        ConsoleLockState( request.session ).lock_local()
         return ConsoleUnlockView().get( request, *args, **kwargs )
 
     
@@ -334,6 +335,7 @@ class ConsoleUnlockView( LockPinModalView ):
 
         throttle.reset()
         ConsoleLockState( request.session ).unlock()
+        AwayLockRelease().record_release()
         return self.refresh_response( request= request )
 
 

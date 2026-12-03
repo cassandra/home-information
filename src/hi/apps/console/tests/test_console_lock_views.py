@@ -1,10 +1,13 @@
+from datetime import datetime
 import logging
 
 from django.urls import reverse
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 
+from hi.apps.common.redis_client import get_safe_cache_client
 from hi.apps.config.settings_manager import SettingsManager
+from hi.apps.console.away_lock_release import AwayLockRelease
 from hi.apps.console.console_helper import ConsoleSettingsHelper
 from hi.apps.console.constants import ConsoleConstants
 from hi.apps.console.settings import ConsoleSetting
@@ -23,6 +26,9 @@ class LockViewTestBase( AsyncViewTestCase ):
         for singleton_class in ( SettingsManager, ConsoleSettingsHelper ):
             singleton_class._instance = None
             self.addCleanup( setattr, singleton_class, '_instance', None )
+        # The test cache persists across tests.
+        get_safe_cache_client().delete( ConsoleConstants.AWAY_LOCK_RELEASE_CACHE_KEY )
+        self.addCleanup( get_safe_cache_client().delete, ConsoleConstants.AWAY_LOCK_RELEASE_CACHE_KEY )
         return
 
     def set_stored_pin( self, value ):
@@ -96,6 +102,23 @@ class TestConsoleUnlockView( LockViewTestBase ):
         self.set_locked( True )
         self.async_post( reverse( 'console_unlock' ), { 'pin': '1234' } )
         self.assertFalse( self.is_locked() )
+        return
+
+    def test_correct_pin_releases_away_locks( self ):
+        self.set_stored_pin( '1234' )
+        self.set_locked( True )
+        before_unlock = datetimeproxy.now()
+        self.async_post( reverse( 'console_unlock' ), { 'pin': '1234' } )
+        release_timestamp = AwayLockRelease().get_release_timestamp()
+        self.assertIsNotNone( release_timestamp )
+        self.assertGreaterEqual( datetime.fromisoformat( release_timestamp ), before_unlock )
+        return
+
+    def test_wrong_pin_does_not_release_away_locks( self ):
+        self.set_stored_pin( '1234' )
+        self.set_locked( True )
+        self.async_post( reverse( 'console_unlock' ), { 'pin': '4321' } )
+        self.assertIsNone( AwayLockRelease().get_release_timestamp() )
         return
 
     def test_wrong_pin_rerenders_keypad_in_place_and_stays_locked( self ):
