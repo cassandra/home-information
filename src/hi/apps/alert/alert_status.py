@@ -12,8 +12,6 @@ from .alert_helpers import AlertHelpers
 @dataclass
 class AlertStatusData:
 
-    ALERT_LIST_BANNER_TEMPLATE_NAME = 'alert/panes/alert_list_banner.html'
-    
     alert_list              : List[ Alert ]
     max_audio_signal        : AudioSignal
     new_audio_signal        : AudioSignal  # Not seen before (for immediate audio notification)

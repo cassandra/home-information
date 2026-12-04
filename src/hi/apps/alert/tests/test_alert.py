@@ -229,6 +229,26 @@ class TestAlert(BaseTestCase):
         self.assertEqual(alert.title, expected_title_with_count)
         return
 
+    def test_alert_display_title_omits_level_and_count(self):
+        alert = Alert(self.test_alarm)
+        self.assertEqual(alert.display_title, 'Test Alarm')
+
+        second_alarm = Alarm(
+            alarm_source=AlarmSource.EVENT,
+            alarm_type='test_alarm',
+            alarm_level=AlarmLevel.WARNING,
+            title='Second Test Alarm',
+            sensor_response_list=[],
+            security_level=SecurityLevel.LOW,
+            alarm_lifetime_secs=300,
+            timestamp=datetimeproxy.now(),
+        )
+        alert.upsert_alarm(second_alarm)
+
+        # Grouped alarms keep the first alarm's title, with no count suffix.
+        self.assertEqual(alert.display_title, 'Test Alarm')
+        return
+
     def test_alert_max_alarm_list_size_constraint(self):
         """Test MAX_ALARM_LIST_SIZE constraint - critical for memory management."""
         alert = Alert(self.test_alarm)
