@@ -1,11 +1,17 @@
-{% load humanize %}
 {% load tz %}
 {% load icons %}
 {% comment %}
 Parameters:
   alert_list : List[Alert], in display order (AlertHelpers.sort_for_display)
+
+Renders the whole content element: the status poll and the acknowledge
+response replace it by id. Nothing here may vary between renders of the
+same alert list, or every poll would replace it. So ages are <time>
+elements that alert-card.js fills in on the client. (The CSRF token is
+re-masked on every render; id_replace_hash ignores its value.)
 {% endcomment %}
 {% timezone USER_TIMEZONE %}
+<div id="{{ DIVID.ALERT_BANNER_CONTENT }}">
 {% if alert_list %}
 {% with featured=alert_list.0 other_alerts=alert_list|slice:"1:" %}
 <div class="hi-alert-card hi-alarm-level-{{ featured.alarm_level }}"
@@ -19,7 +25,7 @@ Parameters:
       <div class="hi-alert-title" title="{{ featured.display_title }}">{{ featured.display_title }}</div>
       <div class="hi-alert-meta">
         <span class="hi-alert-level-chip">{{ featured.alarm_level.label }}</span>
-        <span>Since {{ featured.start_datetime|localtime|naturaltime }}</span>
+        {% include "alert/panes/alert_age.html" with start_datetime=featured.start_datetime %}
         {% if featured.alarm_count > 1 %}
         <span class="hi-alert-count">&times; {{ featured.alarm_count }} events</span>
         {% endif %}
@@ -62,7 +68,7 @@ Parameters:
         <div class="hi-alert-more-text">
           <div class="hi-alert-more-title" title="{{ alert.display_title }}">{{ alert.display_title }}</div>
           <div class="hi-alert-more-meta">
-            {{ alert.alarm_level.label }} &middot; {{ alert.start_datetime|localtime|naturaltime }}{% if alert.alarm_count > 1 %} &middot; &times; {{ alert.alarm_count }}{% endif %}
+            {{ alert.alarm_level.label }} &middot; {% include "alert/panes/alert_age.html" with start_datetime=alert.start_datetime %}{% if alert.alarm_count > 1 %} &middot; &times; {{ alert.alarm_count }}{% endif %}
           </div>
         </div>
         <a href="{% url 'alert_details' alert_id=alert.id %}"
@@ -70,7 +76,7 @@ Parameters:
         <form action="{% url 'alert_acknowledge' alert_id=alert.id %}" method="post"
               data-async="true" class="hi-alert-ack-form">
           {% csrf_token %}
-          <button type="submit" class="hi-alert-btn hi-alert-btn-ack"
+            <button type="submit" class="hi-alert-btn hi-alert-btn-ack"
                   aria-label="Acknowledge {{ alert.display_title }}">
             {% icon "check" size="sm" %}<span class="hi-alert-ack-label">Ack</span>
           </button>
@@ -90,4 +96,5 @@ Parameters:
 </button>
 {% endwith %}
 {% endif %}
+</div>
 {% endtimezone %}

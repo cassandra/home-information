@@ -5,6 +5,10 @@
         init: function() {
             startServerPolling();
         },
+        // For rendering server times relative to "now" despite client clock skew.
+        getServerTimeOffsetMs: function() {
+            return gServerTimeOffsetMs;
+        },
     };
     
     window.Hi.status = HiStatus;
@@ -45,10 +49,8 @@
     const TransientViewTriggerReasonAttr = 'triggerReason';
 
     const AlertStatusDataAttr = 'alertData';
-    const AlertBannerContentSelector = '#hi-alert-banner-content';
     const MaxAudioSignalNameAttr = 'maxAudioSignalName';
     const NewAudioSignalNameAttr = 'newAudioSignalName';
-    const AlarmMessageHtmlAttr = 'alarmMessageHtml';
     
     let gServerPollingTimer = null;
     let gLastHealthyServerResponseTime = (new Date()).getTime();
@@ -56,6 +58,7 @@
     let gIsSigninRequiredShowing = false;
     let gLastStartServerDate = null;
     let gLastServerDate = null;
+    let gServerTimeOffsetMs = 0;  // Server clock minus this client's clock
     let gLayoutChangeTimestamp = Hi.layoutChangeTimestamp;
     let gWasConsoleLocked = false;
     
@@ -153,6 +156,7 @@
         
         if ( ServerTimestampAttr in respObj ) {
             gLastServerDate = new Date( respObj[ServerTimestampAttr] );
+            gServerTimeOffsetMs = gLastServerDate.getTime() - Date.now();
         }
         if ( AlertStatusDataAttr in respObj ) {
             handleAlertStatusData( respObj[AlertStatusDataAttr] );
@@ -259,14 +263,6 @@
         if (( NewAudioSignalNameAttr in alertStatusData )
             && ( alertStatusData[NewAudioSignalNameAttr] )) {
             Hi.audio.startAudibleSignal( alertStatusData[NewAudioSignalNameAttr] );
-        }
-
-        // The alert layer shows and hides itself (CSS) based on content.
-        if (( AlarmMessageHtmlAttr in alertStatusData )
-            && alertStatusData[AlarmMessageHtmlAttr] ) {
-            $(AlertBannerContentSelector).html( alertStatusData[AlarmMessageHtmlAttr] );
-        } else {
-            $(AlertBannerContentSelector).empty();
         }
     }
     

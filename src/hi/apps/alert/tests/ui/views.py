@@ -109,7 +109,7 @@ class TestUiAlertBannerView( View ):
             alert_list = alert_list,
         )
         return antinode.response(
-            insert_map = {
+            replace_map = {
                 DIVID['ALERT_BANNER_CONTENT']: alert_list_html_str,
             },
         )

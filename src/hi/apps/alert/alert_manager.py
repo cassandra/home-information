@@ -1,12 +1,17 @@
 from datetime import datetime
 import logging
+from typing import Dict
+
+from django.http import HttpRequest
 
 from hi.apps.common.singleton import Singleton
 from hi.apps.console.transient_view_manager import TransientViewManager
 from hi.apps.security.security_mixins import SecurityMixin
 from hi.apps.notify.notify_mixins import NotificationMixin
+from hi.constants import DIVID
 
 from .alert import Alert
+from .alert_helpers import AlertHelpers
 from .alert_queue import AlertQueue
 from .alarm import Alarm, AlarmSignature
 from .alert_status import AlertStatusData
@@ -40,21 +45,15 @@ class AlertManager( Singleton, NotificationMixin, SecurityMixin ):
         
         # Things to check on alert status:
         #
-        #   1) Has the alert list changed in any way? If so, return new HTML
-        #      Note that the alert list could be empty, but still could be
-        #      different from last time.
-        #
-        #   2) Has a new alert been added?  If so, tell the client so it
+        #   1) Has a new alert been added?  If so, tell the client so it
         #      can signal the user (audible).
         #
-        #   3) What is the most critical alert in the list?  This is sent
+        #   2) What is the most critical alert in the list?  This is sent
         #      to the client so it can periodically re-notify that there are
         #      unacknowledged events.
         #
-        # Because the alerts display their age, we always return the html
-        # for the alert list if it is not empty so those ages can refresh
-        # in the view. Also, we return it if it has changed, which include
-        # it having become empty.
+        # The alert banner itself is delivered separately, through
+        # get_status_id_replace_map().
         
         new_alert = self._alert_queue.get_most_important_unacknowledged_alert(
             since_datetime = last_alert_status_datetime,
@@ -73,10 +72,20 @@ class AlertManager( Singleton, NotificationMixin, SecurityMixin ):
             TransientViewManager().consider_alert_for_auto_view(new_alert)
         
         return AlertStatusData(
-            alert_list = self._alert_queue.unacknowledged_alert_list,
             max_audio_signal = max_alert.audio_signal if max_alert else None,
             new_audio_signal = new_alert.audio_signal if new_alert else None,
         )
+
+    def get_status_id_replace_map( self, request : HttpRequest ) -> Dict[ str, str ]:
+        # Ages are rendered client-side, so this HTML changes only when the
+        # alert list does and the client's hash check skips the rest.
+        alert_list_html_str = AlertHelpers.alert_list_to_html_str(
+            request = request,
+            alert_list = self.unacknowledged_alert_list,
+        )
+        return {
+            DIVID['ALERT_BANNER_CONTENT']: alert_list_html_str,
+        }
 
     def acknowledge_alert( self, alert_id : str ):
         self._alert_queue.acknowledge_alert( alert_id = alert_id )

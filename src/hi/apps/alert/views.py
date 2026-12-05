@@ -2,12 +2,12 @@ from django.http import Http404
 from django.views.generic import View
 
 import hi.apps.common.antinode as antinode
+from hi.apps.common.id_replace import ID_REPLACE_HASH_ATTR, id_replace_hash
 
 from hi.constants import DIVID
 from hi.hi_async_view import HiModalView
 
 from .alert_display import AlertDisplayBuilder
-from .alert_helpers import AlertHelpers
 from .alert_mixins import AlertMixin
 
 
@@ -21,13 +21,16 @@ class AlertAcknowledgeView( View, AlertMixin ):
         except KeyError:
             raise Http404( 'Unknown alert.' )
 
-        alert_list_html_str = AlertHelpers.alert_list_to_html_str(
-            request = request,
-            alert_list = alert_manager.unacknowledged_alert_list,
-        )
+        # Same content and hash the status poll would deliver, so the
+        # next poll leaves the banner alone.
+        banner_id = DIVID['ALERT_BANNER_CONTENT']
+        banner_html_str = alert_manager.get_status_id_replace_map( request = request )[banner_id]
         return antinode.response(
-            insert_map = {
-                DIVID['ALERT_BANNER_CONTENT']: alert_list_html_str
+            replace_map = {
+                banner_id: banner_html_str,
+            },
+            set_attributes_map = {
+                banner_id: { ID_REPLACE_HASH_ATTR: id_replace_hash( banner_html_str ) },
             },
         )
 

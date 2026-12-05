@@ -1,3 +1,4 @@
+import json
 import logging
 from unittest.mock import Mock, patch
 
@@ -6,6 +7,8 @@ from django.utils import timezone
 
 from hi.apps.alert.alert_manager import AlertManager
 from hi.apps.alert.alert import Alert
+from hi.apps.common.id_replace import ID_REPLACE_HASH_ATTR, id_replace_hash
+from hi.constants import DIVID
 from hi.testing.view_test_base import SyncViewTestCase, DualModeViewTestCase
 
 logging.disable(logging.CRITICAL)
@@ -16,6 +19,8 @@ class TestAlertAcknowledgeView(SyncViewTestCase):
     Tests for AlertAcknowledgeView - demonstrates POST-only synchronous view testing.
     This view acknowledges an alert and returns updated alert banner content.
     """
+
+    BANNER_HTML = '<div id="hi-alert-banner-content"></div>'
 
     def setUp(self):
         super().setUp()
@@ -30,7 +35,9 @@ class TestAlertAcknowledgeView(SyncViewTestCase):
         """Test successfully acknowledging an alert."""
         mock_manager = Mock(spec=AlertManager)
         mock_manager.acknowledge_alert.return_value = None
-        mock_manager.unacknowledged_alert_list = []
+        mock_manager.get_status_id_replace_map.return_value = {
+            DIVID['ALERT_BANNER_CONTENT']: self.BANNER_HTML,
+        }
         mock_manager.ensure_initialized.return_value = None
         mock_new.return_value = mock_manager
 
@@ -55,15 +62,13 @@ class TestAlertAcknowledgeView(SyncViewTestCase):
         self.assertEqual(response.status_code, 404)
 
     @patch.object(AlertManager, '__new__')
-    def test_acknowledge_updates_alert_banner(self, mock_new):
-        """Test that acknowledging an alert updates the alert banner content."""
-        remaining_alert = Mock(spec=Alert)
-        remaining_alert.id = 'remaining-alert'
-        remaining_alert.message = 'Remaining alert'
-
+    def test_acknowledge_replaces_banner_with_status_poll_hash(self, mock_new):
+        """The response must match what the status poll delivers, so the
+        next poll's hash check does not replace the banner again."""
+        banner_id = DIVID['ALERT_BANNER_CONTENT']
         mock_manager = Mock(spec=AlertManager)
         mock_manager.acknowledge_alert.return_value = None
-        mock_manager.unacknowledged_alert_list = [remaining_alert]
+        mock_manager.get_status_id_replace_map.return_value = { banner_id: self.BANNER_HTML }
         mock_manager.ensure_initialized.return_value = None
         mock_new.return_value = mock_manager
 
@@ -71,8 +76,10 @@ class TestAlertAcknowledgeView(SyncViewTestCase):
         response = self.client.post(url)
 
         self.assertSuccessResponse(response)
-        # Response should contain antinode response format with insert
-        self.assertIn(b'insert', response.content)
+        data = json.loads(response.content)
+        self.assertEqual(data['replace'], { banner_id: self.BANNER_HTML })
+        self.assertEqual(data['setAttributes'],
+                         { banner_id: { ID_REPLACE_HASH_ATTR: id_replace_hash(self.BANNER_HTML) } })
 
 
 class TestAlertDetailsView(DualModeViewTestCase):

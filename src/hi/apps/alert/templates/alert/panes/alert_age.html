@@ -1,0 +1,7 @@
+{% comment %}
+Parameters:
+  start_datetime : aware datetime
+
+Time-invariant markup: alert-card.js renders the relative text
+("just now", "3 minutes ago") from the datetime attribute.
+{% endcomment %}<time class="hi-relative-time" datetime="{{ start_datetime|date:'c' }}" title="Started {{ start_datetime|date:'N j, P' }}"></time>

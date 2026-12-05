@@ -1,5 +1,4 @@
 from datetime import datetime
-import hashlib
 import json
 import logging
 
@@ -10,6 +9,7 @@ from django.views.generic import View
 
 from hi.apps.alert.alert_mixins import AlertMixin
 import hi.apps.common.datetimeproxy as datetimeproxy
+from hi.apps.common.id_replace import id_replace_hash
 from hi.apps.config.settings_mixins import SettingsMixin
 from hi.apps.console.console_lock_state import ConsoleLockState
 from hi.apps.console.console_mixins import ConsoleMixin
@@ -66,6 +66,7 @@ class StatusView( View,
         )
 
         id_replace_map = dict()
+        id_replace_map.update( self.alert_manager().get_status_id_replace_map( request = request ) )
         id_replace_map.update( self.console_manager().get_status_id_replace_map( request = request ) )
         id_replace_map.update( self.security_manager().get_status_id_replace_map( request = request ) )
         id_replace_map.update( self.weather_manager().get_status_id_replace_map( request = request ) )
@@ -75,12 +76,10 @@ class StatusView( View,
         # Hash provided for client to prevent unneeded DOM updates since
         # they can interfer with user interactions.
         #
-        id_replace_hash_map = dict()
-        for id, html_text in id_replace_map.items():
-            encoded_string = html_text.encode('utf-8')
-            md5_hash = hashlib.md5(encoded_string)
-            id_replace_hash_map[id] = md5_hash.hexdigest()
-            continue
+        id_replace_hash_map = {
+            html_id: id_replace_hash( html_text )
+            for html_id, html_text in id_replace_map.items()
+        }
         
         # Each console receives a suggestion once: on the first poll
         # answered after it was created.
@@ -92,7 +91,7 @@ class StatusView( View,
         data = {
             self.ServerStartTimestampAttr: server_start_datetime.isoformat(),
             self.ServerTimestampAttr: server_datetime.isoformat(),
-            self.AlertStatusDataAttr: alert_status_data.to_dict( request = request ),
+            self.AlertStatusDataAttr: alert_status_data.to_dict(),
             self.EntityStateStatusMapAttr: entity_state_status_map,
             self.IdReplaceUpdateMapAttr: id_replace_map,
             self.IdReplaceHashMapAttr: id_replace_hash_map,
