@@ -42,6 +42,12 @@ class TestAlertBannerContent(BaseTestCase):
                           [ critical.id, warning.id, info.id ] )
         self.assertIn( 'hi-alert-card hi-alarm-level-critical', html_str )
         self.assertIn( '+2 more alerts', html_str )
+
+        # alert-card.js announces newly arrived alerts from these.
+        self.assertEqual(
+            re.findall( r'data-alert-summary="([^"]+)"', html_str ),
+            [ 'Critical alert: Critical Alarm', 'Warning alert: Warning Alarm', 'Info alert: Info Alarm' ],
+        )
         return
 
     def test_single_alert_has_no_more_section(self):

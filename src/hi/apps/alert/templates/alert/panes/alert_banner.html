@@ -2,8 +2,10 @@
 Persistent alert layer. The poll and the acknowledge response replace only
 the content element, so state classes on the container survive re-renders.
 Visibility is CSS-driven: the layer shows only while it holds an alert card.
+The announcer sits outside the layer, which is not displayed when empty.
 {% endcomment %}
 <div id="{{ DIVID.ALERT_BANNER_CONTAINER }}" class="hi-alert-layer"
      role="region" aria-label="Active alerts">
   <div id="{{ DIVID.ALERT_BANNER_CONTENT }}"></div>
 </div>
+<div class="sr-only" aria-live="polite" data-alert-announcer></div>

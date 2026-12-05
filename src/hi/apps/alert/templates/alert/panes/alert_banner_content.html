@@ -16,7 +16,8 @@ re-masked on every render; id_replace_hash ignores its value.)
 {% with featured=alert_list.0 other_alerts=alert_list|slice:"1:" %}
 <div class="hi-alert-card hi-alarm-level-{{ featured.alarm_level }}"
      role="group" aria-label="{{ featured.alarm_level.label }} alert: {{ featured.display_title }}"
-     data-alert-id="{{ featured.id }}">
+     data-alert-id="{{ featured.id }}"
+     data-alert-summary="{{ featured.alarm_level.label }} alert: {{ featured.display_title }}">
   <div class="hi-alert-main">
     <div class="hi-alert-icon" aria-hidden="true">
       {% include "alert/panes/alert_level_icon.html" with alarm_level=featured.alarm_level %}
@@ -61,7 +62,8 @@ re-masked on every render; id_replace_hash ignores its value.)
     </button>
     <ul id="hi-alert-more-list" class="hi-alert-more-list">
       {% for alert in other_alerts %}
-      <li class="hi-alert-more-item hi-alarm-level-{{ alert.alarm_level }}" data-alert-id="{{ alert.id }}">
+      <li class="hi-alert-more-item hi-alarm-level-{{ alert.alarm_level }}" data-alert-id="{{ alert.id }}"
+          data-alert-summary="{{ alert.alarm_level.label }} alert: {{ alert.display_title }}">
         <span class="hi-alert-more-icon" aria-hidden="true">
           {% include "alert/panes/alert_level_icon.html" with alarm_level=alert.alarm_level %}
         </span>

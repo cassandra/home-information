@@ -7,20 +7,36 @@
 
       - Client side of the alert banner (alert/panes/alert_banner*.html).
       - The server renders the banner content without anything that
-        varies with the current time, so the status poll's hash check
-        replaces it only when the alert list changes. Alert ages are
-        <time> elements whose text is rendered here, from their datetime
-        attribute, and refreshed on a timer. Only text changes, so the
-        banner's structure, focus and animations are left alone.
-      - Ages are measured against the server's clock when the status poll
-        has reported it, so a console with a skewed clock still shows
-        correct ages.
-      - The content element is replaced wholesale (status poll and
-        acknowledge response), so this module observes the persistent
-        container and re-renders ages whenever its child is replaced.
+        varies between renders, so the status poll's hash check replaces
+        it only when the alert list changes. The content element is then
+        replaced wholesale (status poll and acknowledge response); this
+        module observes the persistent container to react to that.
+      - Alert ages are <time> elements whose text is rendered here, from
+        their datetime attribute, and refreshed on a timer. Only text
+        changes, so the banner's structure, focus and animations are left
+        alone. Ages are measured against the server's clock when the
+        status poll has reported it, so a skewed console clock still
+        shows correct ages.
+      - Minimized and expanded ("+N more") states are classes on the
+        persistent container, so they survive content replacement. The
+        markup for every state is server-rendered; CSS shows the right
+        parts.
+      - Alerts not seen before restore a minimized card and are announced
+        to screen readers. The first content after page load sets the
+        baseline and is not announced.
     */
 
+    const AlertIdAttr = 'data-alert-id';
+    const AlertSummaryAttr = 'data-alert-summary';
+    const AlertActionAttr = 'data-alert-action';
+    const AnnouncerSelector = '[data-alert-announcer]';
     const RelativeTimeSelector = 'time.hi-relative-time';
+    const PrimaryActionSelector = '.hi-alert-card .hi-alert-btn-primary';
+    const PillSelector = '.hi-alert-pill';
+    const MoreToggleSelector = '.hi-alert-more-toggle';
+    const MinimizedClass = 'is-minimized';
+    const ExpandedClass = 'is-expanded';
+
     const RefreshIntervalMs = 5 * 1000;
     const MsPerMinute = 60 * 1000;
     const MsPerHour = 60 * MsPerMinute;
@@ -28,16 +44,22 @@
     const relativeTimeFormat = new Intl.RelativeTimeFormat(
         document.documentElement.lang || 'en', { numeric: 'always' } );
 
+    let gContainer = null;
+    let gAnnouncer = null;
+    let gKnownAlertIds = null;  // Null until the first content arrives.
+
     const HiAlertCard = {
         init: function() {
-            const container = document.getElementById( Hi.ALERT_BANNER_CONTAINER_ID );
-            if ( ! container ) {
+            gContainer = document.getElementById( Hi.ALERT_BANNER_CONTAINER_ID );
+            if ( ! gContainer ) {
                 return;
             }
-            renderAges( container );
-            new MutationObserver( function() { renderAges( container ); } )
-                .observe( container, { childList: true } );
-            setInterval( function() { renderAges( container ); }, RefreshIntervalMs );
+            gAnnouncer = document.querySelector( AnnouncerSelector );
+            gContainer.addEventListener( 'click', handleClick );
+            new MutationObserver( handleContentReplaced )
+                .observe( gContainer, { childList: true } );
+            setInterval( renderAges, RefreshIntervalMs );
+            renderAges();
         },
         formatAge: formatAge,
     };
@@ -45,6 +67,78 @@
     window.Hi.alertCard = HiAlertCard;
 
     document.addEventListener( 'DOMContentLoaded', HiAlertCard.init );
+
+    function handleClick( event ) {
+        const actionElement = event.target.closest( `[${AlertActionAttr}]` );
+        if ( ! actionElement || ! gContainer.contains( actionElement )) {
+            return;
+        }
+        const action = actionElement.getAttribute( AlertActionAttr );
+        if ( action === 'minimize' ) {
+            gContainer.classList.add( MinimizedClass );
+            focusFirst( PillSelector );
+        } else if ( action === 'restore' ) {
+            gContainer.classList.remove( MinimizedClass );
+            focusFirst( PrimaryActionSelector );
+        } else if ( action === 'toggle-more' ) {
+            gContainer.classList.toggle( ExpandedClass );
+            syncExpandedState();
+        }
+    }
+
+    function handleContentReplaced() {
+        renderAges();
+
+        const alertElements = Array.from( gContainer.querySelectorAll( `[${AlertIdAttr}]` ));
+        const newAlertElements = gKnownAlertIds
+              ? alertElements.filter( function( element ) {
+                  return ! gKnownAlertIds.has( element.getAttribute( AlertIdAttr ));
+              })
+              : [];
+        gKnownAlertIds = new Set( alertElements.map( function( element ) {
+            return element.getAttribute( AlertIdAttr );
+        }));
+
+        if ( alertElements.length === 0 ) {
+            gContainer.classList.remove( MinimizedClass, ExpandedClass );
+            if ( gAnnouncer ) {
+                gAnnouncer.textContent = '';
+            }
+        }
+        if ( newAlertElements.length > 0 ) {
+            gContainer.classList.remove( MinimizedClass );
+            announce( newAlertElements );
+        }
+        syncExpandedState();
+    }
+
+    // The server renders the "+N more" list collapsed; reflect the
+    // container's state, and drop it once there is nothing to expand.
+    function syncExpandedState() {
+        const moreToggle = gContainer.querySelector( MoreToggleSelector );
+        if ( ! moreToggle ) {
+            gContainer.classList.remove( ExpandedClass );
+            return;
+        }
+        moreToggle.setAttribute( 'aria-expanded',
+                                 String( gContainer.classList.contains( ExpandedClass )));
+    }
+
+    function announce( alertElements ) {
+        if ( ! gAnnouncer ) {
+            return;
+        }
+        gAnnouncer.textContent = alertElements.map( function( element ) {
+            return element.getAttribute( AlertSummaryAttr );
+        }).join( '. ' );
+    }
+
+    function focusFirst( selector ) {
+        const element = gContainer.querySelector( selector );
+        if ( element ) {
+            element.focus();
+        }
+    }
 
     function formatAge( elapsedMs ) {
         if ( elapsedMs < MsPerMinute ) {
@@ -62,9 +156,9 @@
         return Date.now() + offsetMs;
     }
 
-    function renderAges( container ) {
+    function renderAges() {
         const nowMs = serverNowMs();
-        container.querySelectorAll( RelativeTimeSelector ).forEach( function( timeElement ) {
+        gContainer.querySelectorAll( RelativeTimeSelector ).forEach( function( timeElement ) {
             const startMs = Date.parse( timeElement.getAttribute( 'datetime' ));
             if ( isNaN( startMs )) {
                 return;
