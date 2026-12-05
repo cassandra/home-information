@@ -48,6 +48,28 @@
 	</div>
       </div>
     </div>
+    <div class="col-xl-4 col-lg-4 col-md-6 col-12">
+      <div class="panel panel-default">
+	<div class="panel-heading">
+	  <h3 class="panel-title text-primary">Alert Banner</h3>
+	</div>
+	<div class="panel-body">
+	  <p class="text-muted small">
+	    Renders into the live banner. Synthetic alerts are unknown to the
+	    server, so the banner's View and Acknowledge actions will fail.
+	  </p>
+	  <ul>
+	    {% for scenario, label in banner_scenarios %}
+	    <li>
+	      <a href="{% url 'alert_tests_ui_alert_banner' scenario=scenario %}" data-async="true">
+		{{ label }}
+	      </a>
+	    </li>
+	    {% endfor %}
+	  </ul>
+	</div>
+      </div>
+    </div>
   </div>
 
 </div>

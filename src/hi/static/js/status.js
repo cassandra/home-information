@@ -45,7 +45,6 @@
     const TransientViewTriggerReasonAttr = 'triggerReason';
 
     const AlertStatusDataAttr = 'alertData';
-    const AlertBannerContainerSelector = '#hi-alert-banner-container';
     const AlertBannerContentSelector = '#hi-alert-banner-content';
     const MaxAudioSignalNameAttr = 'maxAudioSignalName';
     const NewAudioSignalNameAttr = 'newAudioSignalName';
@@ -262,12 +261,11 @@
             Hi.audio.startAudibleSignal( alertStatusData[NewAudioSignalNameAttr] );
         }
 
+        // The alert layer shows and hides itself (CSS) based on content.
         if (( AlarmMessageHtmlAttr in alertStatusData )
             && alertStatusData[AlarmMessageHtmlAttr] ) {
             $(AlertBannerContentSelector).html( alertStatusData[AlarmMessageHtmlAttr] );
-            $(AlertBannerContainerSelector).show();
         } else {
-            $(AlertBannerContainerSelector).hide();
             $(AlertBannerContentSelector).empty();
         }
     }

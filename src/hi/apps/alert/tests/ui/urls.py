@@ -13,4 +13,8 @@ urlpatterns = [
     re_path( r'^details/(?P<alert_type>\w+)$',
              views.TestUiAlertDetailsView.as_view(), 
              name='alert_tests_ui_alert_details'),
+
+    re_path( r'^banner/(?P<scenario>\w+)$',
+             views.TestUiAlertBannerView.as_view(), 
+             name='alert_tests_ui_alert_banner'),
 ]

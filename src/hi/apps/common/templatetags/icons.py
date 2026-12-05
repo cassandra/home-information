@@ -24,6 +24,7 @@ AVAILABLE_ICONS = {
     'audio-enabled',
     'camera',
     'cancel',
+    'check',
     'check-circle',
     'chevron-double-left',
     'chevron-double-right',
