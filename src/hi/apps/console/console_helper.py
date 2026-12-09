@@ -66,10 +66,17 @@ class ConsoleSettingsHelper( Singleton, SettingsMixin ):
         return DisplayUnits.from_name_safe( display_units_str )
     
     def get_auto_view_enabled( self ) -> bool:
-        return self.settings_manager().get_setting_value( ConsoleSetting.AUTO_VIEW_ENABLED ) == 'true'
+        value = self.settings_manager().get_setting_value( ConsoleSetting.AUTO_VIEW_ENABLED )
+        if value not in ( 'true', 'false' ):
+            value = ConsoleSetting.AUTO_VIEW_ENABLED.definition.initial_value
+        return value == 'true'
 
     def get_auto_view_duration( self ) -> int:
-        return int( self.settings_manager().get_setting_value( ConsoleSetting.AUTO_VIEW_DURATION ) )
+        value = self.settings_manager().get_setting_value( ConsoleSetting.AUTO_VIEW_DURATION )
+        try:
+            return int( value )
+        except ( TypeError, ValueError ):
+            return int( ConsoleSetting.AUTO_VIEW_DURATION.definition.initial_value )
 
     def get_status_polling_interval_ms( self ) -> int:
         # Stored in seconds (user-friendly); the client contract is in ms.
