@@ -131,6 +131,11 @@ class SimState:
         return None
     
     @property
+    def step_value(self) -> Any:
+        """ Subclasses can override this for a slider step other than 1 (e.g., a 0-1 range) """
+        return None
+
+    @property
     def choices(self) -> List[ Tuple[ str, str ]]:
         """ Subclasses using SimStateType.DISCRETE should override this to provide the valid values. """
         return list()

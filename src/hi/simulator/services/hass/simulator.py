@@ -1,4 +1,4 @@
-from typing import List, Set
+from typing import Dict, List, Set
 
 from hi.simulator.services.base_models import SimEntityDefinition, SimEntityFields, SimState
 from hi.simulator.services.exceptions import SimEntityValidationError
@@ -9,6 +9,13 @@ from .sim_models import HASS_SIM_ENTITY_DEFINITION_LIST, HassInsteonSimEntityFie
 
 
 class HassSimulator( ServiceSimulator ):
+
+    def __init_singleton__( self ):
+        # Set before initialize() so a SimProfile switch keeps the
+        # operator's choice (same pattern as ``_fault_mode``).
+        self._registry_available = True
+        super().__init_singleton__()
+        return
 
     @property
     def id(self):
@@ -60,6 +67,27 @@ class HassSimulator( ServiceSimulator ):
     @property
     def sim_entity_definition_list(self) -> List[ SimEntityDefinition ]:
         return HASS_SIM_ENTITY_DEFINITION_LIST
+
+    @property
+    def registry_available(self) -> bool:
+        """Whether ``/api/template`` answers, giving HI each entity's
+        HA device. Off, it fails as on an HA too old for the template
+        functions, so HI falls back to its naming rules: the way to
+        import devices the old way, then turn it on and watch the
+        sync regroup them."""
+        return self._registry_available
+
+    def set_registry_available( self, registry_available : bool ):
+        self._registry_available = registry_available
+        return
+
+    @property
+    def extras_template_name(self) -> str:
+        return 'hass/panes/registry_form.html'
+
+    @property
+    def extras_context(self) -> Dict:
+        return { 'registry_available': self._registry_available }
 
     def validate_new_sim_entity_fields( self, new_sim_entity_fields : SimEntityFields ):
         if isinstance( new_sim_entity_fields, HassInsteonSimEntityFields ):

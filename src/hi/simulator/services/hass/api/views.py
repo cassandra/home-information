@@ -63,6 +63,13 @@ class TemplateView( View ):
 
     def post(self, request, *args, **kwargs):
         hass_simulator = HassSimulator()
+        if not hass_simulator.registry_available:
+            # As an HA without the template's functions answers.
+            return HttpResponse(
+                'Error rendering template: UndefinedError: \'device_id\' is undefined',
+                status = 400,
+                content_type = 'text/plain; charset=utf-8',
+            )
         row_list = []
         for sim_entity in hass_simulator.sim_entities:
             row_list.extend( HassApiComposer.compose_device_rows( sim_entity ) )
