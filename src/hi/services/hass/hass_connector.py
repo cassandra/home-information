@@ -97,7 +97,9 @@ class HassConnector( IntegrationConnector, HassMixin ):
         what Refresh stores on the corresponding HI entity. Routing
         the upstream side through the same converter helper means
         the comparison automatically picks up whatever canonicalization
-        ``IntegrationKey`` applies. Adds/removes only.
+        ``IntegrationKey`` applies. Adds/removes only; added items
+        carry the name Refresh would give the new entity, for the
+        sync preview.
         """
         hass_manager = await self.hass_manager_async()
         if hass_manager is None:
@@ -115,14 +117,16 @@ class HassConnector( IntegrationConnector, HassMixin ):
             imported_entity_id_to_device_id = imported_entity_id_to_device_id,
             entity_registry = entity_registry,
         )
-        upstream_keys = {
-            HassConverter.hass_device_to_integration_key( hass_device )
+        upstream_key_to_name = {
+            HassConverter.hass_device_to_integration_key( hass_device ):
+                HassConverter.hass_device_to_entity_name( hass_device )
             for hass_device in grouping_result.device_id_to_device.values()
         }
         current_keys = await sync_to_async( self._get_current_integration_keys )()
         return IntegrationSyncCheck.compute_delta(
-            upstream_keys = upstream_keys,
+            upstream_keys = set( upstream_key_to_name.keys() ),
             current_keys = current_keys,
+            upstream_key_to_name = upstream_key_to_name,
         )
 
     @staticmethod

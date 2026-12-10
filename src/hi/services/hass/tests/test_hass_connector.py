@@ -661,6 +661,7 @@ class TestHassConnectorCheckNeedsSync(HassSyncTestMixin, AsyncTaskTestCase):
         )
         self.assertEqual(delta.added, {self._hass_key('garage')})
         self.assertEqual(delta.removed, set())
+        self.assertEqual(delta.added_names, {self._hass_key('garage'): 'garage'})
 
     def test_upstream_removed_appears_in_delta(self):
         self._make_hass_entities(['kitchen', 'hall'])

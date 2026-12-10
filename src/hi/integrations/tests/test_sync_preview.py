@@ -53,13 +53,16 @@ class IntegrationSyncPreviewerTests(TestCase):
             )
         return entity
 
-    def test_added_items_carry_key_without_name(self):
-        result = self._build_preview(SyncDelta(added={_key('b'), _key('a')}))
+    def test_added_items_carry_name_when_check_supplied_one(self):
+        result = self._build_preview(SyncDelta(
+            added={_key('b'), _key('a')},
+            added_names={_key('a'): 'Alpha'},
+        ))
 
         self.assertEqual(
             result.created_list,
             [
-                IntegrationSyncItem(name='', integration_key=_key('a')),
+                IntegrationSyncItem(name='Alpha', integration_key=_key('a')),
                 IntegrationSyncItem(name='', integration_key=_key('b')),
             ],
         )
