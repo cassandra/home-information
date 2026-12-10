@@ -168,12 +168,11 @@
 {% if not alert.is_acknowledged %}
 {# Antinode closes the modal on submit; the response refreshes the alert banner. #}
 <form action="{% url 'alert_acknowledge' alert_id=alert.id %}" method="post"
-      data-async="true" class="text-center">
+      data-async="true">
   {% csrf_token %}
   <button id="hi-alert-acknowledge-button" type="submit" class="btn btn-primary">
     {% icon "check" css_class="hi-icon-left" %}ACKNOWLEDGE
   </button>
-  <small class="d-block text-muted mt-1">Clears this alert from the active list.</small>
 </form>
 {% endif %}
 {% endblock %}

@@ -47,7 +47,7 @@ re-masked on every render; id_replace_hash ignores its value.)
     </div>
     <button type="button" class="hi-alert-btn-min" data-alert-action="minimize"
             aria-label="Minimize alerts" title="Minimize (alerts stay active)">
-      {% icon "chevron-up" %}
+      {% icon "window-minimize" %}
     </button>
   </div>
   {% if other_alerts %}
@@ -94,7 +94,7 @@ re-masked on every render; id_replace_hash ignores its value.)
         aria-label="{{ alert_list|length }} active alert{{ alert_list|length|pluralize }}, highest {{ featured.alarm_level.label }}. Show alerts.">
   {% include "alert/panes/alert_level_icon.html" with alarm_level=featured.alarm_level %}
   <span>{{ alert_list|length }} Alert{{ alert_list|length|pluralize }}</span>
-  {% icon "chevron-down" size="sm" %}
+  {% icon "window-maximize" %}
 </button>
 {% endwith %}
 {% endif %}

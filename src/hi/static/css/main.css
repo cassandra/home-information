@@ -1362,7 +1362,7 @@ g[hover] {
 .hi-alert-card {
     max-width: 40rem;
     margin: 0 auto;
-    border-radius: 0.6rem;
+    border-radius: 0.25rem;
     overflow: hidden;
     color: var(--hi-alert-fg);
     background-color: var(--hi-alert-bg);
@@ -1459,7 +1459,7 @@ g[hover] {
     min-height: 2.5rem;
     padding: 0.35rem 0.9rem;
     border: 2px solid transparent;
-    border-radius: 0.35rem;
+    border-radius: 0.25rem;
     font-size: 0.9rem;
     font-weight: 700;
     line-height: 1.2;
@@ -1497,7 +1497,7 @@ g[hover] {
     height: 2.5rem;
     padding: 0;
     border: 0;
-    border-radius: 0.35rem;
+    border-radius: 0.25rem;
     color: var(--hi-alert-sub);
     background: transparent;
     cursor: pointer;
@@ -1574,7 +1574,7 @@ g[hover] {
     margin-top: 0.3rem;
     padding: 0.35rem 0.5rem;
     border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: 0.35rem;
+    border-radius: 0.25rem;
     color: var(--hi-alert-fg);
     background-color: var(--hi-alert-bg);
 }

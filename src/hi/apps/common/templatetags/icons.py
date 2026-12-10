@@ -78,6 +78,8 @@ AVAILABLE_ICONS = {
     'video',
     'view',
     'warning',
+    'window-maximize',
+    'window-minimize',
     'zoom',
 }
 
