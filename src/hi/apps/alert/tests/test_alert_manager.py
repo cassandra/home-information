@@ -1,5 +1,5 @@
 import logging
-from unittest.mock import patch, AsyncMock, MagicMock
+from unittest.mock import patch, AsyncMock, MagicMock, PropertyMock
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.alert.alert_manager import AlertManager, AlertMaintenanceResult
@@ -7,6 +7,7 @@ from hi.apps.alert.alarm import Alarm, AlarmSignature
 from hi.apps.alert.enums import AlarmLevel, AlarmSource
 from hi.apps.alert.tests.synthetic_data import AlertSyntheticData
 from hi.apps.security.enums import SecurityLevel
+from hi.constants import DIVID
 from hi.testing.async_task_utils import AsyncTaskFastTestCase, AsyncTaskTestCase
 from hi.testing.base_test_case import BaseTestCase
 
@@ -287,6 +288,31 @@ class TestAlertManager(BaseTestCase):
         self.assertEqual(retrieved_alert, created_alert)
         return
 
+
+
+
+    def test_status_id_replace_map_renders_banner_in_display_order(self):
+        info = AlertSyntheticData.create_single_alarm_alert( alarm_level = AlarmLevel.INFO )
+        critical = AlertSyntheticData.create_single_alarm_alert( alarm_level = AlarmLevel.CRITICAL )
+
+        with patch.object( AlertManager, 'unacknowledged_alert_list',
+                           new_callable = PropertyMock, return_value = [ info, critical ] ):
+            id_replace_map = AlertManager().get_status_id_replace_map(
+                request = self.create_hi_request(),
+            )
+
+        self.assertEqual( list( id_replace_map.keys() ), [ DIVID['ALERT_BANNER_CONTENT'] ] )
+        banner_html_str = id_replace_map[ DIVID['ALERT_BANNER_CONTENT'] ]
+        self.assertIn( 'id="hi-alert-banner-content"', banner_html_str )
+        self.assertLess( banner_html_str.index( critical.id ), banner_html_str.index( info.id ))
+        return
+
+    def test_status_data_carries_audio_signals_only(self):
+        status_dict = AlertManager().get_alert_status_data(
+            last_alert_status_datetime = None,
+        ).to_dict()
+        self.assertNotIn( 'alarmMessageHtml', status_dict )
+        return
 
 
 class TestAlertMaintenanceResult(BaseTestCase):

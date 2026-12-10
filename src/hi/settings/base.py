@@ -332,6 +332,7 @@ PIPELINE = {
                 'js/keypad-entry.js',
                 'js/file-viewer-pdf.js',
                 'js/file-viewer.js',
+                'js/alert-card.js',
             ),
             'output_filename': 'js/js_after_content.js',
         },

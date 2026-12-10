@@ -1,28 +1,102 @@
-{% load humanize %}
 {% load tz %}
+{% load icons %}
+{% comment %}
+Parameters:
+  alert_list : List[Alert], in display order (AlertHelpers.sort_for_display)
+
+Renders the whole content element: the status poll and the acknowledge
+response replace it by id. Nothing here may vary between renders of the
+same alert list, or every poll would replace it. So ages are <time>
+elements that alert-card.js fills in on the client. (The CSRF token is
+re-masked on every render; id_replace_hash ignores its value.)
+{% endcomment %}
 {% timezone USER_TIMEZONE %}
-<div class="hi-alert-banner-alert-list">
-  {% for alert in alert_list %}
-  <div class="hi-alert hi-alarm-level-{{ alert.alarm_level }} row">
-    <div class="col-md-1 col-2">
-      <a href="{% url 'alert_details' alert_id=alert.id %}"
-	 class="btn btn-primary btn-sm" data-async="modal">DETAILS</a>
+<div id="{{ DIVID.ALERT_BANNER_CONTENT }}">
+{% if alert_list %}
+{% with featured=alert_list.0 other_alerts=alert_list|slice:"1:" %}
+<div class="hi-alert-card hi-alarm-level-{{ featured.alarm_level }}"
+     role="group" aria-label="{{ featured.alarm_level.label }} alert: {{ featured.display_title }}"
+     data-alert-id="{{ featured.id }}"
+     data-alert-summary="{{ featured.alarm_level.label }} alert: {{ featured.display_title }}">
+  <div class="hi-alert-main">
+    <div class="hi-alert-icon" aria-hidden="true">
+      {% include "alert/panes/alert_level_icon.html" with alarm_level=featured.alarm_level %}
     </div>
-    <div class="col-md-1 col-2">{{ alert.alarm_level.label }}</div>
-    <div class="col-md-5 col-4">{{ alert.title }}</div>
-    <div class="col-md-3 col-2">
-      Since {{ alert.start_datetime|localtime|naturaltime }}
+    <div class="hi-alert-text">
+      <div class="hi-alert-title" title="{{ featured.display_title }}">{{ featured.display_title }}</div>
+      <div class="hi-alert-meta">
+        <span class="hi-alert-level-chip">{{ featured.alarm_level.label }}</span>
+        {% include "alert/panes/alert_age.html" with start_datetime=featured.start_datetime %}
+        {% if featured.alarm_count > 1 %}
+        <span class="hi-alert-count">&times; {{ featured.alarm_count }} events</span>
+        {% endif %}
+      </div>
     </div>
-    <div class="col-md-2 col-2 text-right">
-      <form action="{% url 'alert_acknowledge' alert_id=alert.id %}" method="post"
-	    data-async="true" class="d-inline">
-	{% csrf_token %}
-	<input type="submit" class="btn btn-secondary btn-sm" name="action" value="Dismiss">
+    <div class="hi-alert-actions">
+      <a href="{% url 'alert_details' alert_id=featured.id %}"
+         class="hi-alert-btn hi-alert-btn-primary" data-async="modal">
+        {% icon "eye" size="sm" %}View
+      </a>
+      <form action="{% url 'alert_acknowledge' alert_id=featured.id %}" method="post"
+            data-async="true" class="hi-alert-ack-form">
+        {% csrf_token %}
+        <button type="submit" class="hi-alert-btn hi-alert-btn-ack">
+          {% icon "check" size="sm" %}Acknowledge
+        </button>
       </form>
     </div>
+    <button type="button" class="hi-alert-btn-min" data-alert-action="minimize"
+            aria-label="Minimize alerts" title="Minimize (alerts stay active)">
+      {% icon "window-minimize" %}
+    </button>
   </div>
-  {% empty %}
-  <div class="alert alert-warning">No alerts.</div>
-  {% endfor %}
+  {% if other_alerts %}
+  <div class="hi-alert-more">
+    <button type="button" class="hi-alert-more-toggle" data-alert-action="toggle-more"
+            aria-expanded="false" aria-controls="hi-alert-more-list">
+      <span class="hi-alert-more-dots" aria-hidden="true">
+        {% for alert in other_alerts %}<span class="hi-alert-more-dot hi-alarm-level-{{ alert.alarm_level }}"></span>{% endfor %}
+      </span>
+      +{{ other_alerts|length }} more alert{{ other_alerts|length|pluralize }}
+      {% icon "chevron-down" size="sm" css_class="hi-alert-more-chevron" %}
+    </button>
+    <ul id="hi-alert-more-list" class="hi-alert-more-list">
+      {% for alert in other_alerts %}
+      <li class="hi-alert-more-item hi-alarm-level-{{ alert.alarm_level }}" data-alert-id="{{ alert.id }}"
+          data-alert-summary="{{ alert.alarm_level.label }} alert: {{ alert.display_title }}">
+        <span class="hi-alert-more-icon" aria-hidden="true">
+          {% include "alert/panes/alert_level_icon.html" with alarm_level=alert.alarm_level %}
+        </span>
+        <div class="hi-alert-more-text">
+          <div class="hi-alert-more-title" title="{{ alert.display_title }}">{{ alert.display_title }}</div>
+          <div class="hi-alert-more-meta">
+            {{ alert.alarm_level.label }} &middot; {% include "alert/panes/alert_age.html" with start_datetime=alert.start_datetime %}{% if alert.alarm_count > 1 %} &middot; &times; {{ alert.alarm_count }}{% endif %}
+          </div>
+        </div>
+        <a href="{% url 'alert_details' alert_id=alert.id %}"
+           class="hi-alert-btn hi-alert-btn-primary" data-async="modal">View</a>
+        <form action="{% url 'alert_acknowledge' alert_id=alert.id %}" method="post"
+              data-async="true" class="hi-alert-ack-form">
+          {% csrf_token %}
+            <button type="submit" class="hi-alert-btn hi-alert-btn-ack"
+                  aria-label="Acknowledge {{ alert.display_title }}">
+            {% icon "check" size="sm" %}<span class="hi-alert-ack-label">Ack</span>
+          </button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</div>
+<button type="button" class="hi-alert-pill hi-alarm-level-{{ featured.alarm_level }}"
+        data-alert-action="restore"
+        aria-label="{{ alert_list|length }} active alert{{ alert_list|length|pluralize }}, highest {{ featured.alarm_level.label }}. Show alerts.">
+  {% include "alert/panes/alert_level_icon.html" with alarm_level=featured.alarm_level %}
+  <span>{{ alert_list|length }} Alert{{ alert_list|length|pluralize }}</span>
+  {% icon "window-maximize" %}
+</button>
+{% endwith %}
+{% endif %}
 </div>
 {% endtimezone %}

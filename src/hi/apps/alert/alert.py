@@ -80,11 +80,17 @@ class Alert:
 
     @property
     def title(self) -> str:
-        title_text = f'{self.alarm_level.label}: {self._first_alarm.title}'
+        title_text = f'{self.alarm_level.label}: {self.display_title}'
         if self.alarm_count > 1:
             title_text += f' ({self.alarm_count})'
         return title_text
     
+    @property
+    def display_title(self) -> str:
+        # Bare alarm title, for displays that render the level and
+        # alarm count separately.
+        return self._first_alarm.title
+
     @property
     def first_alarm(self) -> Alarm:
         return self._first_alarm

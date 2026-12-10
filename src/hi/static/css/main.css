@@ -28,6 +28,17 @@
   --on-error-color: #ffffff;
   --error-highlight-color: #a01111;
   --danger-color: var(--error-color);
+
+  /* Alert levels: their own color space, apart from the status colors
+     above (OK/bad states, mostly shown translucent on the SVG overlay).
+     Red-gold-blue: Info is not "all OK", and must not read as the
+     theme's own teal (normal) or orange (warning modals). */
+  --alert-critical-color: #B3261E;
+  --on-alert-critical-color: #ffffff;
+  --alert-warning-color: #F2B630;
+  --on-alert-warning-color: #1d1500;
+  --alert-info-color: #2F6E8F;
+  --on-alert-info-color: #ffffff;
   --muted-color: #7e7e81;
   --on-muted-color: #ffffff;
   --line-color: #cccccc;
@@ -1286,21 +1297,383 @@ g[hover] {
     transform: translateX(26px);
 }
 
-#hi-alert-banner-container {
+/* ================================================================ */
+/* Alert card (alert/panes/alert_banner*.html)                      */
+/* ================================================================ */
+/* A floating card over the main (canvas) column; never over the     */
+/* side panel. The layer spans the column but passes pointer events  */
+/* through so only the card itself blocks the canvas beneath.        */
+
+/* Secondary text alphas are set for AA contrast on each level color. */
+.hi-alarm-level-critical {
+    --hi-alert-bg: var(--alert-critical-color);
+    --hi-alert-fg: var(--on-alert-critical-color);
+    --hi-alert-sub: rgba(255, 255, 255, 0.9);
+    --hi-alert-tint: rgba(255, 255, 255, 0.16);
+    --hi-alert-primary-fg: var(--alert-critical-color);
+    --hi-alert-primary-bg: var(--white);
+}
+.hi-alarm-level-warning {
+    /* Dark text: white on the warning color fails contrast. */
+    --hi-alert-bg: var(--alert-warning-color);
+    --hi-alert-fg: var(--on-alert-warning-color);
+    --hi-alert-sub: rgba(29, 21, 0, 0.72);
+    --hi-alert-tint: rgba(0, 0, 0, 0.08);
+    --hi-alert-primary-fg: var(--white);
+    --hi-alert-primary-bg: var(--on-alert-warning-color);
 }
 .hi-alarm-level-info {
-    color: var(--on-success-color);
-    background-color: var(--success-color);
+    --hi-alert-bg: var(--alert-info-color);
+    --hi-alert-fg: var(--on-alert-info-color);
+    --hi-alert-sub: rgba(255, 255, 255, 0.9);
+    --hi-alert-tint: rgba(255, 255, 255, 0.16);
+    --hi-alert-primary-fg: var(--alert-info-color);
+    --hi-alert-primary-bg: var(--white);
 }
 
-.hi-alarm-level-warning {
-    color: var(--on-warning-color);
-    background-color: var(--warning-color);
+.hi-alert-layer {
+    display: none;
+    position: fixed;
+    top: 0.4rem;
+    left: 0;
+    right: 0;
+    z-index: 1045;
+    padding: 0 0.75rem;
+    pointer-events: none;
+    container-type: inline-size;
+    container-name: hi-alert-layer;
+}
+/* alert-card.js sets the state classes (no :has(), for older tablets).
+   Animate the persistent layer, not the card: the card is replaced
+   whenever the alert list changes, and an animation on it would replay. */
+.hi-alert-layer.has-alerts {
+    display: block;
+    animation: hi-alert-enter 0.25s ease-out;
+}
+/* Track the main column: hi_grid's side panel is min(25%, max-width). */
+.hi-alert-layer.with-side-panel {
+    right: min(25%, var(--hi-side-max-width));
+}
+.hi-alert-layer .hi-alert-card,
+.hi-alert-layer .hi-alert-pill {
+    pointer-events: auto;
 }
 
-.hi-alarm-level-critical {
-    color: var(--on-error-color);
-    background-color: var(--error-color);
+.hi-alert-card {
+    max-width: 40rem;
+    margin: 0 auto;
+    border-radius: 0.25rem;
+    overflow: hidden;
+    color: var(--hi-alert-fg);
+    background-color: var(--hi-alert-bg);
+    box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.15);
+}
+@keyframes hi-alert-enter {
+    from { transform: translateY(-1rem); opacity: 0; }
+    to   { transform: none; opacity: 1; }
+}
+
+.hi-alert-main {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "icon text actions minimize";
+    gap: 0.4rem 0.75rem;
+    align-items: center;
+    padding: 0.7rem 0.5rem 0.7rem 0.9rem;
+}
+
+.hi-alert-icon {
+    grid-area: icon;
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    background-color: var(--hi-alert-tint);
+}
+.hi-alert-icon .hi-icon {
+    width: 1.4rem;
+    height: 1.4rem;
+}
+.hi-alarm-level-critical .hi-alert-icon {
+    animation: hi-alert-pulse 1.6s ease-in-out infinite;
+}
+@keyframes hi-alert-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
+    50%      { box-shadow: 0 0 0 0.45rem rgba(255, 255, 255, 0); }
+}
+
+.hi-alert-text {
+    grid-area: text;
+    min-width: 0;
+}
+.hi-alert-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.hi-alert-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.1rem;
+    font-size: 0.8rem;
+    color: var(--hi-alert-sub);
+}
+.hi-alert-level-chip {
+    padding: 0.05rem 0.4rem;
+    border: 1px solid currentColor;
+    border-radius: 0.25rem;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--hi-alert-fg);
+}
+.hi-alert-count {
+    font-weight: 600;
+    color: var(--hi-alert-fg);
+}
+
+.hi-alert-actions {
+    grid-area: actions;
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+}
+.hi-alert-ack-form {
+    display: flex;
+    margin: 0;
+}
+
+/* Button hierarchy: View (solid) > Acknowledge (outline) > minimize (ghost). */
+.hi-alert-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    padding: 0.35rem 0.9rem;
+    border: 2px solid transparent;
+    border-radius: 0.25rem;
+    font-size: 0.9rem;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+}
+.hi-alert-btn:hover {
+    text-decoration: none;
+}
+/* Colors come from the nearest level class, so a "+N more" row keeps
+   its own level's button colors inside a card of another level. */
+.hi-alert-btn-primary,
+.hi-alert-btn-primary:hover {
+    color: var(--hi-alert-primary-fg);
+    background-color: var(--hi-alert-primary-bg);
+    border-color: var(--hi-alert-primary-bg);
+}
+.hi-alert-btn-primary:hover {
+    filter: brightness(0.93);
+}
+.hi-alert-btn-ack {
+    color: var(--hi-alert-fg);
+    background-color: transparent;
+    border-color: currentColor;
+}
+.hi-alert-btn-ack:hover {
+    background-color: var(--hi-alert-tint);
+}
+.hi-alert-btn-min {
+    grid-area: minimize;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.25rem;
+    color: var(--hi-alert-sub);
+    background: transparent;
+    cursor: pointer;
+}
+.hi-alert-btn-min:hover {
+    color: var(--hi-alert-fg);
+    background-color: var(--hi-alert-tint);
+}
+.hi-alert-btn:focus-visible,
+.hi-alert-btn-min:focus-visible,
+.hi-alert-more-toggle:focus-visible,
+.hi-alert-pill:focus-visible {
+    outline: 3px solid var(--white);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px var(--black);
+}
+
+/* "+N more" footer: list collapsed unless the layer is expanded. */
+.hi-alert-more {
+    border-top: 1px solid var(--hi-alert-tint);
+    background-color: rgba(0, 0, 0, 0.14);
+}
+.hi-alarm-level-warning .hi-alert-more {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+.hi-alert-more-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+    padding: 0.4rem 0.9rem;
+    border: 0;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: left;
+    color: var(--hi-alert-fg);
+    background: transparent;
+    cursor: pointer;
+}
+.hi-alert-more-dots {
+    display: inline-flex;
+    gap: 0.2rem;
+}
+.hi-alert-more-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.7);
+    background-color: var(--hi-alert-bg);
+}
+.hi-alert-more-chevron {
+    margin-left: auto;
+    transition: transform 0.15s;
+}
+.hi-alert-more-list {
+    display: none;
+    max-height: 14rem;
+    margin: 0;
+    padding: 0 0.5rem 0.5rem;
+    overflow-y: auto;
+    list-style: none;
+}
+.hi-alert-layer.is-expanded .hi-alert-more-list {
+    display: block;
+}
+.hi-alert-layer.is-expanded .hi-alert-more-chevron {
+    transform: rotate(180deg);
+}
+.hi-alert-more-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 0.5rem;
+    align-items: center;
+    margin-top: 0.3rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 0.25rem;
+    color: var(--hi-alert-fg);
+    background-color: var(--hi-alert-bg);
+}
+.hi-alert-more-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.hi-alert-more-meta {
+    font-size: 0.75rem;
+    color: var(--hi-alert-sub);
+}
+.hi-alert-more-item .hi-alert-btn {
+    min-height: 2.1rem;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.8rem;
+}
+
+/* Minimized: card hidden, pill shown in the column's top-right corner,
+   below the top button strip so it covers no navigation. */
+.hi-alert-pill {
+    display: none;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2.5rem;
+    margin-left: auto;
+    padding: 0.4rem 0.9rem 0.4rem 0.6rem;
+    border: 0;
+    border-radius: 999px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--hi-alert-fg);
+    background-color: var(--hi-alert-bg);
+    box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.15);
+    cursor: pointer;
+}
+.hi-alert-layer.is-minimized {
+    top: calc(var(--top-buttons-height) + 0.4rem);
+}
+.hi-alert-layer.is-minimized .hi-alert-card {
+    display: none;
+}
+.hi-alert-layer.is-minimized .hi-alert-pill {
+    display: flex;
+    width: fit-content;
+}
+.hi-alert-pill.hi-alarm-level-critical {
+    animation: hi-alert-pill-pulse 2s ease-in-out infinite;
+}
+@keyframes hi-alert-pill-pulse {
+    0%, 100% { box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(179, 38, 30, 0.6); }
+    50%      { box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35), 0 0 0 0.5rem rgba(179, 38, 30, 0); }
+}
+
+/* Narrow column: actions drop to a second row of equal-width buttons. */
+@container hi-alert-layer (max-width: 34rem) {
+    .hi-alert-main {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "icon text minimize"
+            "actions actions actions";
+    }
+    .hi-alert-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+    .hi-alert-ack-form .hi-alert-btn {
+        width: 100%;
+    }
+    .hi-alert-title {
+        white-space: normal;
+    }
+    .hi-alert-ack-label {
+        display: none;
+    }
+}
+
+/* Alert details modal: header and level badge in the alert's level color. */
+.hi-alert-modal-header,
+.hi-alert-level-badge {
+    color: var(--hi-alert-fg);
+    background-color: var(--hi-alert-bg);
+}
+/* The modal's dismiss button is Bootstrap text-white, which is !important. */
+.hi-alert-modal-header .close.text-white {
+    color: var(--hi-alert-fg) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hi-alert-layer,
+    .hi-alarm-level-critical .hi-alert-icon,
+    .hi-alert-pill.hi-alarm-level-critical {
+        animation: none;
+    }
+    .hi-alert-more-chevron {
+        transition: none;
+    }
 }
 
 #hi-sleep-overlay {

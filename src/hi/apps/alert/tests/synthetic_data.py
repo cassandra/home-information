@@ -239,7 +239,6 @@ class AlertSyntheticData:
             continue
         
         return AlertStatusData(
-            alert_list = alert_list,
             max_audio_signal = max_priority_alert.audio_signal,
             new_audio_signal = max_recent_alarm.audio_signal,
         )

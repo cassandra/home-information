@@ -1,13 +1,13 @@
-{% extends "modals/action_done.html" %}
+{% extends "modals/action_2.html" %}
 {% load humanize %}
 {% load tz %}
 {% load icons %}
 
 {% block modal_dialog_class %}hi-modal-dialog-600 hi-video-compact{% endblock %}
-{% block header_class %}bg-secondary{% endblock %}
+{% block header_class %}hi-alert-modal-header hi-alarm-level-{{ alert.alarm_level }}{% endblock %}
 
 {% block title_text %}
-{{ alert.title }}
+{{ alert.display_title }}
 {% endblock %}
 
 {% block body %}
@@ -21,7 +21,7 @@
         <div class="row">
           <div class="col-6">
             <small class="text-muted">Alert Level</small><br>
-            <span class="badge badge-{% if alert.alarm_level.priority <= 2 %}danger{% elif alert.alarm_level.priority <= 4 %}warning{% else %}secondary{% endif %}">
+            <span class="badge hi-alert-level-badge hi-alarm-level-{{ alert.alarm_level }}">
               {{ alert.alarm_level.label }}
             </span>
           </div>
@@ -158,4 +158,21 @@
 {% endif %}
 
 {% endtimezone %}
+{% endblock %}
+
+{% block action_left %}
+<a id="hi-modal-done" role="button" class="btn btn-outline-tertiary" href="#" data-dismiss="modal">DONE</a>
+{% endblock %}
+
+{% block action_right %}
+{% if not alert.is_acknowledged %}
+{# Antinode closes the modal on submit; the response refreshes the alert banner. #}
+<form action="{% url 'alert_acknowledge' alert_id=alert.id %}" method="post"
+      data-async="true">
+  {% csrf_token %}
+  <button id="hi-alert-acknowledge-button" type="submit" class="btn btn-primary">
+    {% icon "check" css_class="hi-icon-left" %}ACKNOWLEDGE
+  </button>
+</form>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,4 @@
+{% load icons %}{% comment %}
+Parameters:
+  alarm_level : AlarmLevel
+{% endcomment %}{% if alarm_level.name == "CRITICAL" %}{% icon "warning" %}{% elif alarm_level.name == "WARNING" %}{% icon "exclamation-circle" %}{% else %}{% icon "info-circle" %}{% endif %}

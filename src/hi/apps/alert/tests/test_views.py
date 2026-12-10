@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from hi.apps.alert.alert_manager import AlertManager
 from hi.apps.alert.alert import Alert
+from hi.constants import DIVID
 from hi.testing.view_test_base import SyncViewTestCase, DualModeViewTestCase
 
 logging.disable(logging.CRITICAL)
@@ -30,7 +31,9 @@ class TestAlertAcknowledgeView(SyncViewTestCase):
         """Test successfully acknowledging an alert."""
         mock_manager = Mock(spec=AlertManager)
         mock_manager.acknowledge_alert.return_value = None
-        mock_manager.unacknowledged_alert_list = []
+        mock_manager.get_status_id_replace_map.return_value = {
+            DIVID['ALERT_BANNER_CONTENT']: '<div></div>',
+        }
         mock_manager.ensure_initialized.return_value = None
         mock_new.return_value = mock_manager
 
@@ -53,26 +56,6 @@ class TestAlertAcknowledgeView(SyncViewTestCase):
 
         # Django's test client catches Http404 and returns a 404 response
         self.assertEqual(response.status_code, 404)
-
-    @patch.object(AlertManager, '__new__')
-    def test_acknowledge_updates_alert_banner(self, mock_new):
-        """Test that acknowledging an alert updates the alert banner content."""
-        remaining_alert = Mock(spec=Alert)
-        remaining_alert.id = 'remaining-alert'
-        remaining_alert.message = 'Remaining alert'
-
-        mock_manager = Mock(spec=AlertManager)
-        mock_manager.acknowledge_alert.return_value = None
-        mock_manager.unacknowledged_alert_list = [remaining_alert]
-        mock_manager.ensure_initialized.return_value = None
-        mock_new.return_value = mock_manager
-
-        url = reverse('alert_acknowledge', kwargs={'alert_id': self.alert_id})
-        response = self.client.post(url)
-
-        self.assertSuccessResponse(response)
-        # Response should contain antinode response format with insert
-        self.assertIn(b'insert', response.content)
 
 
 class TestAlertDetailsView(DualModeViewTestCase):
