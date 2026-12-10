@@ -149,13 +149,8 @@ class EntityIntegrationOperations:
             else:
                 if result is not None:
                     result.removed_list.append( entity.name )
-                # Django's DB-level CASCADE from Entity.delete() reaches
-                # EventClause / ControlAction (the children) but stops
-                # there -- the parent EventDefinition row is never
-                # touched. Delete integration-owned EventDefinitions
-                # for this entity first, then let CASCADE handle the
-                # rest of the entity graph.
-                EventDefinitionOperations.delete_for_entity( entity )
+                # Rules using the entity's states are deleted with them
+                # (hi.apps.event.entity_state_removal).
                 entity.delete()
         return
 
