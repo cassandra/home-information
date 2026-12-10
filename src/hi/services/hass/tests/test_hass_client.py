@@ -6,7 +6,7 @@ from django.test import TestCase
 from requests.exceptions import ConnectionError
 
 from hi.services.hass.hass_client import HassClient
-from hi.services.hass.hass_models import HassState
+from hi.services.hass.hass_models import HassDeviceInfo, HassEntityRegistry, HassState
 
 logging.disable(logging.CRITICAL)
 
@@ -1038,3 +1038,73 @@ class TestHassClientWithRealData(TestCase):
                 
                 self.assertIn(f'Failed to set state: {status_code}', str(context.exception))
                 self.assertIn(error_message, str(context.exception))
+
+
+class TestHassClientEntityRegistryMethod(TestCase):
+    """entity_registry() parses the template API's text/plain JSON and
+    raises on anything it cannot trust."""
+
+    def setUp(self):
+        self.client = HassClient({
+            'api_base_url': 'https://test.homeassistant.io:8123',
+            'api_token': 'test_token_123456',
+        })
+
+    def _post_returning(self, text, status_code=200):
+        mock_response = Mock()
+        mock_response.status_code = status_code
+        mock_response.headers = {'content-type': 'text/plain; charset=utf-8'}
+        mock_response.text = text
+        return patch('hi.services.hass.hass_client.post', return_value=mock_response)
+
+    def _response(self, devices, wrappers=()):
+        return json.dumps({'devices': devices, 'wrappers': list(wrappers)})
+
+    def test_rows_map_entities_to_their_device_and_wrappers_are_listed(self):
+        text = self._response(
+            devices=[
+                ['sensor.cart_status', 'dev1', 'cart'],
+                ['sensor.cart_raid', 'dev1', 'cart'],
+                ['light.porch', 'dev2', None],
+            ],
+            wrappers=['light.porch'],
+        )
+        with self._post_returning(text):
+            result = self.client.entity_registry()
+
+        self.assertEqual(result, HassEntityRegistry(
+            is_available=True,
+            entity_id_to_device={
+                'sensor.cart_status': HassDeviceInfo(ha_device_id='dev1', name='cart'),
+                'sensor.cart_raid': HassDeviceInfo(ha_device_id='dev1', name='cart'),
+                'light.porch': HassDeviceInfo(ha_device_id='dev2', name=None),
+            },
+            wrapper_entity_ids=frozenset({'light.porch'}),
+        ))
+
+    def test_empty_lists_mean_an_empty_registry(self):
+        with self._post_returning(self._response(devices=[])):
+            self.assertEqual(self.client.entity_registry(), HassEntityRegistry(is_available=True))
+
+    def test_error_status_raises(self):
+        with self._post_returning('Unauthorized', status_code=401):
+            with self.assertRaises(ValueError):
+                self.client.entity_registry()
+
+    def test_unparseable_or_malformed_responses_raise(self):
+        for text in [
+            '',
+            '<html>not the API</html>',
+            '[]',
+            json.dumps({'devices': []}),
+            json.dumps({'devices': [], 'wrappers': [None]}),
+            self._response(devices=[['sensor.x', 'dev1']]),
+            self._response(devices=[['sensor.x', '', 'name']]),
+            self._response(devices=[[None, 'dev1', 'name']]),
+            self._response(devices=[['sensor.x', 'dev1', 42]]),
+            self._response(devices=['sensor.x']),
+        ]:
+            with self.subTest(text=text):
+                with self._post_returning(text):
+                    with self.assertRaises(ValueError):
+                        self.client.entity_registry()

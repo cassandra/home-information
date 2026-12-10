@@ -25,7 +25,7 @@ TTL bounds the impact of any class rename.
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Optional, Set
+from typing import Dict, Optional, Set
 
 from django.core.cache import cache
 
@@ -66,9 +66,15 @@ class SyncDelta:
     (``IntegrationKey.__post_init__``) -- the same canonicalization
     that produced the stored ``entity.integration_key`` values. The
     probe never has to know about the normalization rule.
+
+    ``added_names`` optionally gives the name a sync would give each
+    added item, for the sync preview; upstream is opaque to the
+    framework otherwise, and an integration key alone can be
+    meaningless to the operator. Keys without a name show as keys.
     """
-    added   : Set[ IntegrationKey ] = field( default_factory = set )
-    removed : Set[ IntegrationKey ] = field( default_factory = set )
+    added       : Set[ IntegrationKey ]         = field( default_factory = set )
+    removed     : Set[ IntegrationKey ]         = field( default_factory = set )
+    added_names : Dict[ IntegrationKey, str ]   = field( default_factory = dict )
 
     @property
     def added_count(self) -> int:
@@ -129,8 +135,10 @@ class IntegrationSyncCheck:
         return f'{cls._CACHE_KEY_PREFIX}{integration_id}'
 
     @staticmethod
-    def compute_delta( upstream_keys : Set[ IntegrationKey ],
-                       current_keys  : Set[ IntegrationKey ] ) -> SyncDelta:
+    def compute_delta( upstream_keys         : Set[ IntegrationKey ],
+                       current_keys          : Set[ IntegrationKey ],
+                       upstream_key_to_name  : Optional[ Dict[ IntegrationKey, str ] ] = None,
+                       ) -> SyncDelta:
         """
         Pure utility for integrations whose check reduces to comparing
         a set of upstream IntegrationKeys against a set of HI
@@ -144,10 +152,18 @@ class IntegrationSyncCheck:
         about the normalization rule. Callers feed already-filtered
         sets so the counts match what Refresh would actually act on,
         not what the upstream raw response contains.
+
+        ``upstream_key_to_name``, when given, names the added items
+        for the sync preview (see ``SyncDelta.added_names``).
         """
+        added = set( upstream_keys ) - set( current_keys )
+        upstream_key_to_name = upstream_key_to_name or {}
         return SyncDelta(
-            added   = set( upstream_keys ) - set( current_keys ),
-            removed = set( current_keys )  - set( upstream_keys ),
+            added       = added,
+            removed     = set( current_keys ) - set( upstream_keys ),
+            added_names = {
+                key: upstream_key_to_name[ key ] for key in added if upstream_key_to_name.get( key )
+            },
         )
 
     @classmethod

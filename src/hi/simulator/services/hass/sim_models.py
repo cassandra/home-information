@@ -1977,6 +1977,211 @@ class HassPingState( HassState ):
 
 
 # --------------------------------------------------------------------------
+# Server Health (custom integration, one HA device per server)
+# --------------------------------------------------------------------------
+#
+# Seven entities per server whose ids share the server's slug but whose
+# suffixes mostly fall outside HI's naming rules, so without HA's device
+# registry HI splits the server into several entities (Issue #507). The
+# simulator's template endpoint reports all seven as one HA device,
+# which is what lets HI group them. Attribute shapes follow a real
+# install, trimmed to what HI reads.
+
+
+_SERVER_HEALTH_STATUS_CHOICES = [ ( x, x ) for x in ( 'ok', 'warning', 'error' ) ]
+_SERVER_HEALTH_DISKS_CHOICES = [ ( x, x ) for x in ( 'ok', 'warning', 'failing', 'unknown', 'standby', 'none' ) ]
+_SERVER_HEALTH_RAID_CHOICES = [
+    ( x, x ) for x in ( 'ok', 'checking', 'rebuilding', 'degraded', 'failed', 'unknown', 'none' )
+]
+
+
+@dataclass( frozen = True )
+class HassServerHealthFields( SimEntityFields ):
+    """One monitored server. ``name`` is the server's host name, as the
+    integration names its device (e.g. ``cart``)."""
+    pass
+
+
+@dataclass
+class HassServerHealthState( HassState ):
+    """Common shape of the Server Health states: each differs only in
+    its entity id suffix, label and attributes."""
+
+    sim_entity_fields  : HassServerHealthFields
+    sim_state_type     : SimStateType                  = SimStateType.CONTINUOUS
+    sim_state_id       : str                           = ''  # Set by each concrete state.
+
+    DOMAIN  : ClassVar[ str ] = 'sensor'
+    SUFFIX  : ClassVar[ str ] = ''
+    LABEL   : ClassVar[ str ] = ''
+
+    @property
+    def name(self):
+        return f'{self.entity_name} {self.LABEL}'
+
+    @property
+    def entity_id(self):
+        slug = self.entity_name.lower().replace( ' ', '_' )
+        return f'{self.DOMAIN}.{slug}_{self.SUFFIX}'
+
+    @property
+    def state(self):
+        return self.value
+
+    @property
+    def attributes(self) -> Dict[ str, str ]:
+        return {
+            'friendly_name': self.name,
+            **self.extra_attributes(),
+        }
+
+    def extra_attributes(self) -> Dict:
+        return {}
+
+
+@dataclass
+class HassServerHealthEnumState( HassServerHealthState ):
+    """An ``enum`` sensor; ``CHOICES`` is also its ``options`` list."""
+
+    sim_state_type     : SimStateType                  = SimStateType.DISCRETE
+    value              : str                           = 'ok'
+
+    CHOICES : ClassVar[ List[ Tuple[ str, str ] ] ] = []
+    ICON    : ClassVar[ str ] = ''
+
+    @property
+    def choices(self) -> List[ Tuple[ str, str ] ]:
+        return self.CHOICES
+
+    def extra_attributes(self) -> Dict:
+        return {
+            'device_class': 'enum',
+            'icon': self.ICON,
+            'options': [ x for x, _ in self.CHOICES ],
+        }
+
+
+@dataclass
+class HassServerHealthStatusState( HassServerHealthEnumState ):
+    sim_state_id       : str                           = 'status'
+
+    SUFFIX  = 'status'
+    LABEL   = 'Status'
+    CHOICES = _SERVER_HEALTH_STATUS_CHOICES
+    ICON    = 'mdi:server'
+
+
+@dataclass
+class HassServerHealthDisksState( HassServerHealthEnumState ):
+    sim_state_id       : str                           = 'disks'
+
+    SUFFIX  = 'disks'
+    LABEL   = 'Disks'
+    CHOICES = _SERVER_HEALTH_DISKS_CHOICES
+    ICON    = 'mdi:harddisk'
+
+
+@dataclass
+class HassServerHealthRaidState( HassServerHealthEnumState ):
+    sim_state_id       : str                           = 'raid'
+
+    SUFFIX  = 'raid'
+    LABEL   = 'RAID'
+    CHOICES = _SERVER_HEALTH_RAID_CHOICES
+    ICON    = 'mdi:harddisk-plus'
+
+
+@dataclass
+class HassServerHealthTemperatureState( HassServerHealthState ):
+    sim_state_type     : SimStateType                  = SimStateType.CONTINUOUS
+
+    @property
+    def min_value(self):
+        return 0
+
+    @property
+    def max_value(self):
+        return 100
+
+    @property
+    def display_unit(self) -> str:
+        return '°C'
+
+    def extra_attributes(self) -> Dict:
+        return {
+            'device_class': 'temperature',
+            'state_class': 'measurement',
+            'unit_of_measurement': '°C',
+        }
+
+
+@dataclass
+class HassServerHealthCpuTemperatureState( HassServerHealthTemperatureState ):
+    sim_state_id       : str                           = 'cpu_temperature'
+    value              : str                           = '46'
+
+    SUFFIX  = 'cpu_temperature'
+    LABEL   = 'CPU temperature'
+
+
+@dataclass
+class HassServerHealthDiskTemperatureState( HassServerHealthTemperatureState ):
+    sim_state_id       : str                           = 'disk_temperature'
+    value              : str                           = '34'
+
+    SUFFIX  = 'disk_temperature'
+    LABEL   = 'Disk temperature'
+
+
+@dataclass
+class HassServerHealthLoadState( HassServerHealthState ):
+    sim_state_type     : SimStateType                  = SimStateType.CONTINUOUS
+    sim_state_id       : str                           = 'load'
+    value              : str                           = '0.5'
+
+    SUFFIX  = 'load'
+    LABEL   = 'Load'
+
+    @property
+    def min_value(self):
+        return 0
+
+    @property
+    def max_value(self):
+        return 1
+
+    @property
+    def step_value(self):
+        return 0.01
+
+    def extra_attributes(self) -> Dict:
+        return {
+            'icon': 'mdi:speedometer',
+            'state_class': 'measurement',
+        }
+
+
+@dataclass
+class HassServerHealthConnectivityState( HassServerHealthState ):
+    sim_state_type     : SimStateType                  = SimStateType.CONNECTIVITY
+    sim_state_id       : str                           = 'connectivity'
+    value              : str                           = 'on'
+
+    DOMAIN  = 'binary_sensor'
+    SUFFIX  = 'connectivity'
+    LABEL   = 'Connectivity'
+
+    @property
+    def state(self):
+        return 'on' if str_to_bool( self.value ) else 'off'
+
+    def extra_attributes(self) -> Dict:
+        return {
+            'device_class': 'connectivity',
+        }
+
+
+# --------------------------------------------------------------------------
 # Power meter (numeric ``sensor.x`` with ``device_class=power``)
 # --------------------------------------------------------------------------
 
@@ -3727,6 +3932,20 @@ HASS_SIM_ENTITY_DEFINITION_LIST = [
         sim_entity_fields_class = HassPingFields,
         sim_state_class_list = [
             HassPingState,
+        ],
+    ),
+    SimEntityDefinition(
+        class_label = 'Server Health',
+        sim_entity_type = SimEntityType.COMPUTER,
+        sim_entity_fields_class = HassServerHealthFields,
+        sim_state_class_list = [
+            HassServerHealthStatusState,
+            HassServerHealthConnectivityState,
+            HassServerHealthCpuTemperatureState,
+            HassServerHealthDiskTemperatureState,
+            HassServerHealthLoadState,
+            HassServerHealthDisksState,
+            HassServerHealthRaidState,
         ],
     ),
     SimEntityDefinition(

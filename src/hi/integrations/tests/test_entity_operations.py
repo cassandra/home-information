@@ -613,21 +613,32 @@ class EventDefinitionCleanupTests(TestCase):
 
         self.assertFalse(EventDefinition.objects.filter(id=event_def.id).exists())
 
-    def test_preserve_leaves_user_event_definition_untouched(self):
-        # User-owned EventDefinition referencing the entity's state must
-        # survive disconnect. This documents the deferred gap: the
-        # CASCADE on EventClause.entity_state will still delete the
-        # clause when the orphaned state is deleted, leaving the
-        # EventDefinition silently semantically changed — that broader
-        # UX issue is out of scope here.
+    def test_preserve_deletes_any_rule_using_a_removed_state(self):
+        # The detach removes the state (its only sensor was the
+        # integration's), so rules using it go whoever owns them,
+        # rather than silently losing that clause.
+        for owner_integration_id in (None, self.OTHER_INTEGRATION_ID):
+            with self.subTest(owner=owner_integration_id):
+                entity = self._make_integration_entity(f'cam_{owner_integration_id}')
+                state = self._make_state_with_integration_sensor(entity)
+                event_def = self._make_event_def(f'rule_{owner_integration_id}', integration_id=owner_integration_id)
+                EventClause.objects.create(event_definition=event_def, entity_state=state, value='active')
+
+                EntityIntegrationOperations.preserve_with_user_data(
+                    entity=entity,
+                    integration_name=self.INTEGRATION_ID,
+                )
+
+                self.assertFalse(EntityState.objects.filter(id=state.id).exists())
+                self.assertFalse(EventDefinition.objects.filter(id=event_def.id).exists())
+            continue
+
+    def test_preserve_keeps_user_rule_on_a_state_that_remains(self):
         entity = self._make_integration_entity('cam')
         state = self._make_state_with_integration_sensor(entity)
+        Sensor.objects.create(entity_state=state, name='User Sensor', sensor_type_str='DEFAULT')
         user_event_def = self._make_event_def('user rule', integration_id=None)
-        EventClause.objects.create(
-            event_definition=user_event_def,
-            entity_state=state,
-            value='active',
-        )
+        EventClause.objects.create(event_definition=user_event_def, entity_state=state, value='active')
 
         EntityIntegrationOperations.preserve_with_user_data(
             entity=entity,
@@ -635,25 +646,6 @@ class EventDefinitionCleanupTests(TestCase):
         )
 
         self.assertTrue(EventDefinition.objects.filter(id=user_event_def.id).exists())
-
-    def test_preserve_leaves_other_integration_event_definition_untouched(self):
-        entity = self._make_integration_entity('cam')
-        state = self._make_state_with_integration_sensor(entity)
-        other_event_def = self._make_event_def(
-            'other', integration_id=self.OTHER_INTEGRATION_ID,
-        )
-        EventClause.objects.create(
-            event_definition=other_event_def,
-            entity_state=state,
-            value='active',
-        )
-
-        EntityIntegrationOperations.preserve_with_user_data(
-            entity=entity,
-            integration_name=self.INTEGRATION_ID,
-        )
-
-        self.assertTrue(EventDefinition.objects.filter(id=other_event_def.id).exists())
 
     def test_hard_delete_removes_integration_event_definition(self):
         # No user data → remove_entities_with_closure takes the

@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 from asgiref.sync import sync_to_async
 from django.db import transaction
@@ -11,11 +11,13 @@ from hi.apps.system.health_status_provider import HealthStatusProvider
 
 from hi.integrations.connector.integration_connector import IntegrationConnector
 from hi.integrations.connector.sync_check import IntegrationSyncCheck, SyncDelta
+from hi.integrations.connector.sync_conflicts import IntegrationSyncConflictDetector
 from hi.integrations.connector.sync_result import IntegrationSyncResult
 from hi.integrations.transient_models import IntegrationKey
 
 from .hass_controller import HassController
 from .hass_converter import HassConverter
+from .hass_device_grouper import HassDeviceGrouper
 from .hass_manager import HassManager
 from .hass_models import HassDevice
 from .hass_mixins import HassMixin
@@ -83,9 +85,10 @@ class HassConnector( IntegrationConnector, HassMixin ):
         """Issue #283 — sync-check probe for Home Assistant.
 
         Fetches the same ``/api/states`` payload the periodic monitor
-        uses, applies the configured Allowed Item Types include
-        filter (so the upstream key set matches what Refresh would
-        actually import — not what HA exposes raw), then compares against the
+        uses and groups it with the same ``HassDeviceGrouper`` the
+        sync uses (which also applies the Allowed Item Types filter),
+        so the upstream key set matches what Refresh would actually
+        import — not what HA exposes raw. Then compares against the
         IntegrationKeys of HA-attached HI entities.
 
         Convention matched to
@@ -94,7 +97,9 @@ class HassConnector( IntegrationConnector, HassMixin ):
         what Refresh stores on the corresponding HI entity. Routing
         the upstream side through the same converter helper means
         the comparison automatically picks up whatever canonicalization
-        ``IntegrationKey`` applies. Adds/removes only.
+        ``IntegrationKey`` applies. Adds/removes only; added items
+        carry the name Refresh would give the new entity, for the
+        sync preview.
         """
         hass_manager = await self.hass_manager_async()
         if hass_manager is None:
@@ -102,19 +107,26 @@ class HassConnector( IntegrationConnector, HassMixin ):
         hass_entity_id_to_state = await hass_manager.fetch_hass_states_from_api_async(
             verbose = False,
         )
-        include_filter = hass_manager.include_filter
-        hass_device_id_to_device = HassConverter.hass_states_to_hass_devices(
+        entity_registry = await hass_manager.fetch_entity_registry_async()
+        imported_entity_id_to_device_id = await sync_to_async(
+            self.load_imported_entity_id_to_device_id
+        )()
+        grouping_result = HassDeviceGrouper.group(
             hass_entity_id_to_state = hass_entity_id_to_state,
-            include_filter = include_filter,
+            include_filter = hass_manager.include_filter,
+            imported_entity_id_to_device_id = imported_entity_id_to_device_id,
+            entity_registry = entity_registry,
         )
-        upstream_keys = {
-            HassConverter.hass_device_to_integration_key( hass_device )
-            for hass_device in hass_device_id_to_device.values()
+        upstream_key_to_name = {
+            HassConverter.hass_device_to_integration_key( hass_device ):
+                HassConverter.hass_device_to_entity_name( hass_device )
+            for hass_device in grouping_result.device_id_to_device.values()
         }
         current_keys = await sync_to_async( self._get_current_integration_keys )()
         return IntegrationSyncCheck.compute_delta(
-            upstream_keys = upstream_keys,
+            upstream_keys = set( upstream_key_to_name.keys() ),
             current_keys = current_keys,
+            upstream_key_to_name = upstream_key_to_name,
         )
 
     @staticmethod
@@ -155,14 +167,19 @@ class HassConnector( IntegrationConnector, HassMixin ):
         result.info_list.append( f'Found {len(integration_key_to_entity)} existing Home Assistant items.' )
 
         include_filter = hass_manager.include_filter
-        hass_device_id_to_device = HassConverter.hass_states_to_hass_devices(
+        grouping_result = HassDeviceGrouper.group(
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = include_filter,
+            imported_entity_id_to_device_id = self.load_imported_entity_id_to_device_id(),
+            entity_registry = hass_manager.fetch_entity_registry(),
         )
+        hass_device_id_to_device = grouping_result.device_id_to_device
         result.info_list.append( f'Found {len(hass_device_id_to_device)} current Home Assistant devices.' )
 
         if include_filter:
-            total_states = len( hass_entity_id_to_state )
+            # States left out as duplicates of another (switch wrappers)
+            # are not the filter's doing, so not counted against it.
+            total_states = len( hass_entity_id_to_state ) - len( grouping_result.duplicate_entity_ids )
             imported_states = sum(
                 len( device.hass_state_list )
                 for device in hass_device_id_to_device.values()
@@ -183,6 +200,17 @@ class HassConnector( IntegrationConnector, HassMixin ):
             HassConverter.hass_device_to_integration_key( hass_device ): hass_device
             for hass_device in hass_device_id_to_device.values()
         }
+
+        # Entities a regrouped HA device replaces go first, through the
+        # normal removal (deleted, or detached when they hold user
+        # data). Removal drops their sensors and controllers, freeing
+        # the unique component keys the replacement needs and leaving
+        # the conflict guard below no owner to object to.
+        self._remove_superseded_entities(
+            superseded_device_ids = grouping_result.superseded_device_ids,
+            integration_key_to_entity = integration_key_to_entity,
+            result = result,
+        )
 
         # Conflict guard (framework-level), ahead of reconnect since
         # reconnect also creates components. A device whose HA states
@@ -264,6 +292,50 @@ class HassConnector( IntegrationConnector, HassMixin ):
 
         result.created_entities = created_entities
         return result
+
+    def _remove_superseded_entities( self,
+                                     superseded_device_ids      : Set[ str ],
+                                     integration_key_to_entity  : Dict[ IntegrationKey, Entity ],
+                                     result                     : IntegrationSyncResult ):
+        for device_id in sorted( superseded_device_ids ):
+            integration_key = IntegrationKey(
+                integration_id = HassMetaData.integration_id,
+                integration_name = device_id,
+            )
+            entity = integration_key_to_entity.pop( integration_key, None )
+            if entity is None:
+                continue
+            self.run_isolated_item_operation(
+                description = f'Removing HI item "{entity.name}" ({device_id}), regrouped by its Home Assistant device',
+                operation = lambda item_result: self._remove_entity(
+                    entity = entity,
+                    result = item_result,
+                ),
+                result = result,
+            )
+            continue
+        return
+
+    def load_imported_entity_id_to_device_id( self ) -> Dict[ str, str ]:
+        """Map each already-imported HA entity_id to the integration
+        name (HassDevice device_id) of the HI entity owning its
+        components, for ``HassDeviceGrouper``. A state owned by more
+        than one entity (an inconsistent DB) is left out, so grouping
+        decides it and the conflict guard reports it."""
+        claim_key_to_owners = IntegrationSyncConflictDetector.load_claim_owners(
+            integration_id = HassMetaData.integration_id,
+            component_key_to_claim_key = self.get_component_claim_key,
+        )
+        imported_entity_id_to_device_id = dict()
+        for claim_key, owner_list in claim_key_to_owners.items():
+            if len( owner_list ) != 1:
+                continue
+            owner_key = owner_list[0].integration_key
+            if owner_key is None:
+                continue
+            imported_entity_id_to_device_id[ claim_key.integration_name ] = owner_key.integration_name
+            continue
+        return imported_entity_id_to_device_id
 
     def get_component_claim_key( self, component_key : IntegrationKey ) -> IntegrationKey:
         """Claims are per HA state: a substate component belongs to

@@ -4,13 +4,12 @@ Operations on EventDefinition rows with respect to integration ownership.
 Integration-scoped cleanup with a deliberately narrow policy:
 
   * Only EventDefinition rows whose own ``integration_id`` matches are
-    removed. User-owned EventDefinition rows (``integration_id IS NULL``)
-    are never touched here, even when they reference an entity state that
-    an integration is about to delete. The silent semantic change of a
-    user-owned multi-clause rule losing one of its clauses is a known gap.
-  * No general "EntityState delete cascades to parent EventDefinition"
-    rule exists -- cleanup runs only at the integration disconnect /
-    sync-removal boundary.
+    removed: an integration's rules go when it lets go of their entity,
+    even when the entity's states remain (a detached entity keeps them).
+    User-owned EventDefinition rows (``integration_id IS NULL``) are
+    never touched here.
+  * Rules using a state that is deleted, whoever owns them, are handled
+    where states are deleted: ``hi.apps.event.entity_state_removal``.
 
 EventDefinition has no FK back to Entity; the reverse path is
 ``EventDefinition -> EventClause -> EntityState -> Entity``, traversed

@@ -1,5 +1,5 @@
-from dataclasses import dataclass
-from typing import Dict, Optional
+from dataclasses import dataclass, field
+from typing import Dict, FrozenSet, Optional
 
 
 class HassApi:
@@ -256,14 +256,33 @@ class HassState:
     def options(self):
         return self.attributes.get( HassApi.OPTIONS_ATTR, list() )
 
-    @property
-    def device_group_id(self):
-        # When there are other attributes that can uniquely identify a
-        # device for a collection of states, this is used to collate all
-        # the states into a single device.
-        if self.insteon_address:
-            return f'insteon:{self.insteon_address}'
-        return None
+
+@dataclass( frozen = True )
+class HassDeviceInfo:
+    """The Home Assistant device (from HA's device registry) that an
+    HA entity belongs to. ``/api/states`` does not include it."""
+
+    ha_device_id  : str
+    name          : Optional[ str ]
+
+
+@dataclass( frozen = True )
+class HassEntityRegistry:
+    """
+    What HI reads from Home Assistant's entity and device registries,
+    which ``/api/states`` does not expose. ``is_available`` is False
+    when it could not be read (e.g., HA renders templates only for
+    admin users); grouping then falls back to its heuristics.
+
+    ``wrapper_entity_ids``: entities that only re-present another HA
+    entity, e.g. a ``switch`` shown as a ``light`` by HA's "change
+    device type of a switch" helper (``switch_as_x``). Importing them
+    would give HI two states controlling the same load.
+    """
+
+    is_available         : bool                        = False
+    entity_id_to_device  : Dict[ str, HassDeviceInfo ] = field( default_factory = dict )
+    wrapper_entity_ids   : FrozenSet[ str ]            = frozenset()
 
 
 @dataclass
@@ -279,8 +298,9 @@ class HassServiceCall:
 class HassDevice:
     """ An aggregate of one or more HassStates associated with a single device. """
     
-    def __init__( self, device_id : str ):
+    def __init__( self, device_id : str, name : Optional[ str ] = None ):
         self._device_id = device_id
+        self._name = name
         self._hass_state_list = list()
         return
 
@@ -293,6 +313,11 @@ class HassDevice:
     @property
     def device_id(self):
         return self._device_id
+
+    @property
+    def name(self) -> Optional[ str ]:
+        """The HA device's name, when grouped from HA's device registry."""
+        return self._name
 
     def add_state( self, hass_state : HassState ):
         self._hass_state_list.append( hass_state )

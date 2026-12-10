@@ -13,6 +13,10 @@ urlpatterns = [
           views.AllStatesView.as_view(),
           name = 'hass_api_states' ),
 
+    path( 'template',
+          views.TemplateView.as_view(),
+          name = 'hass_api_template' ),
+
     re_path( r'^states/(?P<entity_id>[\w\._\-]+)$',
              views.StateView.as_view(),
              name = 'hass_api_states_set' ),

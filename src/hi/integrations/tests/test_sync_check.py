@@ -93,6 +93,14 @@ class ComputeDeltaTests(TestCase):
         self.assertEqual(delta.added, set())
         self.assertEqual(delta.removed, {_key('b')})
 
+    def test_names_kept_for_added_keys_only(self):
+        delta = IntegrationSyncCheck.compute_delta(
+            upstream_keys={_key('a'), _key('c')},
+            current_keys={_key('a')},
+            upstream_key_to_name={_key('a'): 'Alpha', _key('c'): 'Charlie'},
+        )
+        self.assertEqual(delta.added_names, {_key('c'): 'Charlie'})
+
     def test_both_sides_empty(self):
         delta = IntegrationSyncCheck.compute_delta(
             upstream_keys=set(),

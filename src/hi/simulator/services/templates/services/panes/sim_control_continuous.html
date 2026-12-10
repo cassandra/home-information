@@ -4,6 +4,7 @@
          name="value"
          min="{{ sim_state.min_value }}"
          max="{{ sim_state.max_value }}"
+         {% if sim_state.step_value %}step="{{ sim_state.step_value }}"{% endif %}
          value="{{ sim_state.value }}"
          oninput="this.nextElementSibling.value=this.value"
          onchange-async="true">

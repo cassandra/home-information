@@ -1,0 +1,34 @@
+{% comment %}
+  Operator toggle for whether the HASS simulator answers HI's device
+  lookup (/api/template). Swapped in place on submit (antinode
+  data-async + data-mode=replace) so the page doesn't reload.
+
+  Context:
+    registry_available : bool
+{% endcomment %}
+<form id="hi-hass-registry-form"
+      method="post"
+      action="{% url 'hass_registry_set' %}"
+      class="form-inline mb-3"
+      data-async data-mode="replace">
+  {% csrf_token %}
+  <div class="form-check">
+    <input type="checkbox"
+           id="hi-hass-registry-available"
+           name="registry_available"
+           value="on"
+           class="form-check-input"
+           {% if registry_available %}checked{% endif %}
+           onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
+    <label class="form-check-label" for="hi-hass-registry-available">
+      <strong>HA device registry</strong>
+    </label>
+  </div>
+  <span class="text-muted small ml-2">
+    {% if registry_available %}
+      HI groups states by HA device.
+    {% else %}
+      Device lookup fails, as on an older HA; HI groups by its naming rules.
+    {% endif %}
+  </span>
+</form>

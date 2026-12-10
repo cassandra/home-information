@@ -2,7 +2,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set
 
 from django.db import transaction
 
@@ -25,6 +25,7 @@ from hi.integrations.transient_models import IntegrationKey
 from hi.units import CANONICAL_TEMPERATURE_UNIT
 
 from .enums import HassStateValue
+from .hass_device_grouper import InsteonAddressRule
 from .hass_metadata import HassMetaData
 from .hass_models import HassApi, HassServiceCall, HassState, HassDevice
 from .hass_service_composer import ControlIntent, HassServiceComposer
@@ -55,16 +56,14 @@ class HassConverter:
                       have one substate; color bulbs have several
                       (brightness, hue, saturation, color_temp).
     - device        : An aggregate of HA entities believed to
-                      belong to one physical thing. Heuristic
-                      grouping (Insteon address, name suffixes)
-                      since HA's API doesn't make the relationship
-                      explicit.
+                      belong to one physical thing. Grouping is
+                      done by ``HassDeviceGrouper``.
 
     Three jobs:
-    1. Import-time: HA API → HI Entity + Sensor + Controller
-       models. Aggregates entities into devices, maps each substate
-       to an EntityStateType, decides controller-vs-sensor, attaches
-       an integration_payload carrying service-routing info for
+    1. Import-time: grouped HassDevice → HI Entity + Sensor +
+       Controller models. Maps each substate to an
+       EntityStateType, decides controller-vs-sensor, attaches an
+       integration_payload carrying service-routing info for
        outbound calls.
     2. Inbound runtime (``hass_state_to_sensor_value_map``): one HA
        state → ``Dict[IntegrationKey, value]``, one entry per
@@ -75,59 +74,6 @@ class HassConverter:
        helpers and delegate pure HA-side composition to
        ``HassServiceComposer``.
     """
-
-    @staticmethod
-    def parse_include_filter( filter_text : str ) -> Tuple[ Set[str], Set[Tuple[str, str]] ]:
-        """Parse the user-supplied include-filter text into
-        domain-only and domain:class rule sets.
-        Returns:
-            (allowed_domains, allowed_domain_classes) where:
-            - allowed_domains: set of domains where all classes are allowed
-            - allowed_domain_classes: set of (domain, device_class) tuples
-        """
-        allowed_domains = set()
-        allowed_domain_classes = set()
-        for line in filter_text.strip().splitlines():
-            rule = line.strip()
-            if not rule:
-                continue
-            if ':' in rule:
-                domain, device_class = rule.split( ':', 1 )
-                allowed_domain_classes.add( ( domain.strip(), device_class.strip() ) )
-            else:
-                allowed_domains.add( rule )
-        return ( allowed_domains, allowed_domain_classes )
-
-    @staticmethod
-    def is_state_allowed( hass_state,
-                          allowed_domains        : Set[str],
-                          allowed_domain_classes  : Set[Tuple[str, str]] ) -> bool:
-        """Check if a state matches the allowlist. The allowlist is the sole
-        authority when configured — IGNORE_DOMAINS is not consulted."""
-        domain = hass_state.domain
-        if domain in allowed_domains:
-            return True
-        device_class = hass_state.device_class or ''
-        if ( domain, device_class ) in allowed_domain_classes:
-            return True
-        return False
-
-    # Ignore all states from these domains - typically non-physical entities
-    # that don't represent controllable devices or useful sensors
-    #
-    IGNORE_DOMAINS = {
-        HassApi.AUTOMATION_DOMAIN,
-        HassApi.CALENDAR_DOMAIN,
-        HassApi.CONVERSATION_DOMAIN,
-        HassApi.PERSON_DOMAIN,
-        HassApi.SCRIPT_DOMAIN,
-        HassApi.TODO_DOMAIN,
-        HassApi.TTS_DOMAIN,
-        HassApi.ZONE_DOMAIN,
-    }
-    
-    # Legacy alias for backward compatibility (remove after migration)
-    IGNORE_PREFIXES = IGNORE_DOMAINS
 
     # Suffixes that suggest the HAss state may be part of another device
     # and the "name" of the device precedes the suffix.
@@ -441,132 +387,6 @@ class HassConverter:
         )
     
     @classmethod
-    def hass_states_to_hass_devices( cls,
-                                     hass_entity_id_to_state  : Dict[ str, HassState ],
-                                     include_filter          : Optional[str] = None,
-                                     ) -> Dict[ str, HassDevice ]:
-        """
-        The Home Assistant (HAss) model we see by fetching the HAss states does
-        not explicitly define the 'devices' that those states are attached
-        to.  These devices are the model equivalent of the 'Entity' model,
-        while HAss states will map 1-to-1 with the 'EntityState' models.
-        Thus, we use this routine to heuristally collate the HA states into
-        HAss devices to help map from the HAss model to this app's model.
-        """
-        
-        # When an allowlist is configured, it is the sole authority on what
-        # gets imported. When not configured, fall back to IGNORE_DOMAINS.
-        if include_filter:
-            allowed_domains, allowed_domain_classes = cls.parse_include_filter( include_filter )
-            use_allowlist = True
-        else:
-            allowed_domains = set()
-            allowed_domain_classes = set()
-            use_allowlist = False
-
-        ##########
-        # First pass to gather candidate device names.
-
-        # All names (ignoring domain) seen with a known suffix. Values are set of domains seen.
-        names_seen_with_suffixes = dict()
-
-        # All full names seen (ignoring suffix). Values are set of domains seen.
-        full_names_without_domain = dict()
-
-        # Special group names when there are other attributes that
-        # uniquely identify a device.
-        #
-        group_ids = dict()
-
-        for hass_state in hass_entity_id_to_state.values():
-            domain = hass_state.domain
-            full_name = hass_state.entity_name_sans_prefix
-            short_name = hass_state.entity_name_sans_suffix
-
-            if use_allowlist:
-                if not cls.is_state_allowed( hass_state, allowed_domains, allowed_domain_classes ):
-                    continue
-            elif domain in cls.IGNORE_DOMAINS:
-                continue
-
-            # All states with same insteon address are from same device
-            if hass_state.device_group_id:
-                if hass_state.device_group_id not in group_ids:
-                    group_ids[hass_state.device_group_id] = set()
-                group_ids[hass_state.device_group_id].add( domain )
-            
-            if full_name not in full_names_without_domain:
-                full_names_without_domain[full_name] = set()
-            full_names_without_domain[full_name].add( domain )
-
-            if short_name == full_name:
-                continue
-
-            if short_name not in names_seen_with_suffixes:
-                names_seen_with_suffixes[short_name] = set()
-            names_seen_with_suffixes[short_name].add( domain )
-            
-            continue
-
-        ##########
-        # Second pass to heuristically collate states into devices.
-        
-        hass_device_id_to_device = dict()
-
-        for hass_state in hass_entity_id_to_state.values():
-
-            domain = hass_state.domain
-            full_name = hass_state.entity_name_sans_prefix
-            short_name = hass_state.entity_name_sans_suffix
-
-            if use_allowlist:
-                if not cls.is_state_allowed( hass_state, allowed_domains, allowed_domain_classes ):
-                    continue
-            elif domain in cls.IGNORE_DOMAINS:
-                continue
-
-            # Simplest case of having explicit group id
-            if hass_state.device_group_id in hass_device_id_to_device:
-                hass_device = hass_device_id_to_device[hass_state.device_group_id]
-                hass_device.add_state( hass_state = hass_state )
-                continue
-                
-            # Next case of joining states is when only the domain is different.
-            if full_name in hass_device_id_to_device:
-                hass_device = hass_device_id_to_device[full_name]
-                hass_device.add_state( hass_state = hass_state )
-                continue
-
-            # Next case is when the short name matches to another state.
-            # NOTE: pairing happens only across states present in the
-            # *current* sync pass. If the operator excludes a domain
-            # (e.g. ``camera``) on one sync and re-enables it on a
-            # later sync, the previously-orphaned partner (e.g.
-            # ``binary_sensor.X_motion``) is already a standalone HI
-            # entity of its standalone type and will not be absorbed
-            # into the newly-arriving camera entity. Workaround:
-            # wipe the orphan and re-sync. Rare power-user path; not
-            # worth the cross-pass absorption logic until it bites.
-            if short_name in hass_device_id_to_device:
-                hass_device = hass_device_id_to_device[short_name]
-                hass_device.add_state( hass_state = hass_state )
-                continue
-            
-            # Note that if no known suffix was found, short_name == full_name
-
-            if hass_state.device_group_id:
-                device_id = hass_state.device_group_id
-            else:
-                device_id = short_name
-
-            hass_device = HassDevice( device_id = device_id )
-            hass_device.add_state( hass_state )
-            hass_device_id_to_device[device_id] = hass_device
-            continue
-
-        return hass_device_id_to_device
-    
-    @classmethod
     def create_models_for_hass_device( cls,
                                        hass_device       : HassDevice,
                                        add_alarm_events  : bool,
@@ -669,6 +489,12 @@ class HassConverter:
                     attribute.value = insteon_address
                     attribute.save()
                     
+            elif attribute and not insteon_address and cls._is_insteon_keyed( entity ):
+                # Offline Insteon states are restored by HA without
+                # their address; the key still carries it, so the
+                # address has not really been removed.
+                pass
+
             elif attribute and not insteon_address:
                 messages.append( f'Insteon address removed for {entity}. Removing {insteon_address}' )
                 # Hard-delete: integration-owned attribute (not
@@ -708,6 +534,20 @@ class HassConverter:
 
                 state_integration_key = cls.hass_state_to_integration_key( hass_state = hass_state )
                 seen_state_integration_keys.add( state_integration_key )
+
+                # An unavailable state reports incomplete attributes,
+                # so the substates and payloads it implies cannot be
+                # trusted: keep its existing models untouched until it
+                # is back, rather than pruning or reshaping them.
+                if hass_state.state_value == HassStateValue.UNAVAILABLE:
+                    existing_keys = {
+                        component_key
+                        for component_key in ( *entiity_sensors.keys(), *entiity_controllers.keys() )
+                        if cls.component_key_to_state_integration_key( component_key ) == state_integration_key
+                    }
+                    if existing_keys:
+                        seen_state_integration_keys.update( existing_keys )
+                        continue
 
                 # Substates are derived EntityStates of the same
                 # HA state; register their keys so the cleanup
@@ -799,19 +639,35 @@ class HassConverter:
                     add_alarm_events = False,
                 )
             
+            affected_entity_state_ids = set()
             for integration_key, sensor in entiity_sensors.items():
                 if integration_key not in seen_state_integration_keys:
                     messages.append(f'Removing sensor {sensor} from {entity}' )
+                    affected_entity_state_ids.add( sensor.entity_state_id )
                     sensor.delete()
                 continue
 
             for integration_key, controller in entiity_controllers.items():
                 if integration_key not in seen_state_integration_keys:
                     messages.append(f'Removing controller {controller} from {entity}' )
+                    affected_entity_state_ids.add( controller.entity_state_id )
                     controller.delete()
                 continue
 
+            # A state left with no sensor or controller came only from
+            # the removed HA state; leaving it would show a dead state.
+            for entity_state in EntityState.objects.filter( id__in = affected_entity_state_ids ):
+                if not entity_state.sensors.exists() and not entity_state.controllers.exists():
+                    messages.append( f'Removing state {entity_state} from {entity}' )
+                    entity_state.delete()
+                continue
+
         return messages
+
+    @classmethod
+    def _is_insteon_keyed( cls, entity : Entity ) -> bool:
+        return bool( entity.integration_name
+                     and entity.integration_name.startswith( InsteonAddressRule.DEVICE_ID_PREFIX ))
 
     @classmethod
     def _create_hass_sensors_and_controllers( cls,
@@ -824,46 +680,9 @@ class HassConverter:
         Some may have also require a Controller.
         """
         
-        # Observations:
-        #
-        #   - Some insteon light switches have both a 'switch' and 'light'
-        #     HAss state.  These are just one actualy device state but HAss
-        #     create duplicates to allow the switch to be treated as a
-        #     "light" or something else if it is controlling something
-        #     else. Thus, this is a HAss-internal artifact and not an
-        #     instrinsic state of the device.
-        #
-        #   - Some light switches only have 'light' HAss state. e.g., Dimmers
-        #
-        # To deal with this, we have a special case so that we only create
-        # one underlying EntityState and Sensor for the two different HAss
-        # perspectives.  A HassState is really the equivalent of a Sensor
-        # in our data model and we do not need the duplicates that are just
-        # a HAss-specific need.
-
-        prefixes_seen = set()
-        ignore_light_state_prefixes = set()
-        
-        for hass_state in hass_state_list:
-            
-            if (( hass_state.domain == HassApi.SWITCH_DOMAIN )
-                and ( HassApi.LIGHT_DOMAIN in prefixes_seen )):
-                ignore_light_state_prefixes.add( HassApi.LIGHT_DOMAIN )
-
-            elif (( hass_state.domain == HassApi.LIGHT_DOMAIN )
-                  and ( HassApi.SWITCH_DOMAIN in prefixes_seen )):
-                ignore_light_state_prefixes.add( HassApi.LIGHT_DOMAIN )
-
-            prefixes_seen.add( hass_state.domain )
-            continue
-        
         prefix_to_entity_state = dict()
         for hass_state in hass_state_list:
             state_integration_key = cls.hass_state_to_integration_key( hass_state = hass_state )
-
-            if (( hass_state.domain == HassApi.LIGHT_DOMAIN )
-                and ( hass_state.domain in ignore_light_state_prefixes )):
-                continue
 
             state_specs = cls._state_specs_for_hass_state( hass_state )
             if state_specs:
@@ -2224,6 +2043,8 @@ class HassConverter:
 
     @classmethod
     def hass_device_to_entity_name( cls, hass_device : HassDevice ) -> str:
+        if hass_device.name:
+            return hass_device.name
 
         shortest_id_state = hass_device.hass_state_list[0]
         shortest_id = shortest_id_state.entity_id

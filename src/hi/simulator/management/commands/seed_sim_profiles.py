@@ -10,6 +10,9 @@ own profile namespace), so the seed catalog is partitioned by module:
     * baseline
     * baseline-changed
     * hass-zoo            — one HASS entity of every supported type
+                            (its Server Health device exercises grouping
+                            by HA device; see the simulator's
+                            "HA device registry" toggle)
 
   HomeBox (hi.simulator.services.homebox)
     * empty
@@ -101,6 +104,7 @@ from hi.simulator.services.hass.sim_models import (
     HassOpeningSensorFields,
     HassOutletFields,
     HassPingFields,
+    HassServerHealthFields,
     HassPowerMeterFields,
     HassPresenceSensorFields,
     HassPrinterColorFields,
@@ -335,6 +339,7 @@ class Command(BaseCommand):
         self._add_hass_power_meter(      profile, 'Zoo Power Meter' )
         self._add_hass_command_line_sensor( profile, 'Zoo Command Line Sensor' )
         self._add_hass_ping(             profile, 'Zoo Ping', host = '192.168.1.10' )
+        self._add_hass_server_health(    profile, 'zooserver' )
         self._add_hass_printer_mono(     profile, 'Zoo Mono Printer' )
         self._add_hass_printer_color(    profile, 'Zoo Color Printer' )
         self._add_hass_weather_station(  profile, 'Zoo Weather Station' )
@@ -1154,6 +1159,14 @@ class Command(BaseCommand):
                 'name': name,
                 'host': host,
             },
+        )
+
+    def _add_hass_server_health(self, profile, name):
+        self._create_db_entity(
+            profile = profile,
+            fields_class = HassServerHealthFields,
+            sim_entity_type = SimEntityType.COMPUTER,
+            fields_kwargs = {'name': name},
         )
 
     def _add_hass_power_meter(self, profile, name):

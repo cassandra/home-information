@@ -16,7 +16,9 @@ class HassAttributeType( IntegrationAttributeType ):
     )
     API_TOKEN = (
         'API Token',
-        '',
+        'A long-lived access token. A token from an HA administrator lets HI read '
+        "HA's devices to group each device's states into one item; with any other "
+        'token HI groups by entity names instead.',
         AttributeValueType.TEXT,
         None,
         True,

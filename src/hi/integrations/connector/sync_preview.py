@@ -13,9 +13,10 @@ The default preview's fidelity is bounded by what ``check_needs_sync``
 ``IntegrationKey``s. The framework can accurately bucket removals
 into ``removed_list`` / ``detached_list`` per the operator's policy
 (HI-side entities are queryable and classifiable here); it cannot
-predict updates or reconnects, and has no source for upstream-side
-display names. ``approximation_message`` names these gaps so the
-operator sees what isn't predicted.
+predict updates or reconnects. Created items are named only when the
+integration's check supplies names (``SyncDelta.added_names``).
+``approximation_message`` names these gaps so the operator sees what
+isn't predicted.
 """
 import logging
 
@@ -90,14 +91,16 @@ class IntegrationSyncPreviewer:
 
     @staticmethod
     def _populate_added( result : IntegrationSyncPreviewResult, delta ):
-        """Created items: integration keys only. Display names are not
-        available from this layer -- the upstream side is opaque to the
-        framework, and ``check_needs_sync`` only returns
-        ``IntegrationKey`` instances -- so each item carries an empty
-        name and the result partials show just its key.
+        """Created items, named when the integration's check supplied
+        a name (``SyncDelta.added_names``). The upstream side is
+        otherwise opaque to the framework, so an unnamed item carries
+        an empty name and the result partials show just its key.
         """
         result.created_list = [
-            IntegrationSyncItem( name = '', integration_key = integration_key )
+            IntegrationSyncItem(
+                name = delta.added_names.get( integration_key, '' ),
+                integration_key = integration_key,
+            )
             for integration_key in sorted( delta.added, key = str )
         ]
         return
