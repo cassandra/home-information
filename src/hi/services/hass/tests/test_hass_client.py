@@ -6,7 +6,7 @@ from django.test import TestCase
 from requests.exceptions import ConnectionError
 
 from hi.services.hass.hass_client import HassClient
-from hi.services.hass.hass_models import HassState
+from hi.services.hass.hass_models import HassDeviceInfo, HassState
 
 logging.disable(logging.CRITICAL)
 
@@ -1038,3 +1038,62 @@ class TestHassClientWithRealData(TestCase):
                 
                 self.assertIn(f'Failed to set state: {status_code}', str(context.exception))
                 self.assertIn(error_message, str(context.exception))
+
+
+class TestHassClientEntityDevicesMethod(TestCase):
+    """entity_devices() parses the template API's text/plain JSON rows
+    and raises on anything it cannot trust."""
+
+    def setUp(self):
+        self.client = HassClient({
+            'api_base_url': 'https://test.homeassistant.io:8123',
+            'api_token': 'test_token_123456',
+        })
+
+    def _post_returning(self, text, status_code=200):
+        mock_response = Mock()
+        mock_response.status_code = status_code
+        mock_response.headers = {'content-type': 'text/plain; charset=utf-8'}
+        mock_response.text = text
+        return patch('hi.services.hass.hass_client.post', return_value=mock_response)
+
+    def test_rows_map_entities_to_their_device(self):
+        text = json.dumps([
+            ['sensor.cart_status', 'dev1', 'cart'],
+            ['sensor.cart_raid', 'dev1', 'cart'],
+            ['light.porch', 'dev2', None],
+        ])
+        with self._post_returning(text) as mock_post:
+            result = self.client.entity_devices()
+
+        self.assertEqual(mock_post.call_args.args[0], 'https://test.homeassistant.io:8123/api/template')
+        self.assertEqual(result, {
+            'sensor.cart_status': HassDeviceInfo(ha_device_id='dev1', name='cart'),
+            'sensor.cart_raid': HassDeviceInfo(ha_device_id='dev1', name='cart'),
+            'light.porch': HassDeviceInfo(ha_device_id='dev2', name=None),
+        })
+
+    def test_empty_list_means_no_devices(self):
+        with self._post_returning('[]'):
+            self.assertEqual(self.client.entity_devices(), {})
+
+    def test_error_status_raises(self):
+        with self._post_returning('Unauthorized', status_code=401):
+            with self.assertRaises(ValueError):
+                self.client.entity_devices()
+
+    def test_unparseable_or_malformed_responses_raise(self):
+        for text in [
+            '',
+            '<html>not the API</html>',
+            '{"rows": []}',
+            json.dumps([['sensor.x', 'dev1']]),
+            json.dumps([['sensor.x', '', 'name']]),
+            json.dumps([[None, 'dev1', 'name']]),
+            json.dumps([['sensor.x', 'dev1', 42]]),
+            json.dumps(['sensor.x']),
+        ]:
+            with self.subTest(text=text):
+                with self._post_returning(text):
+                    with self.assertRaises(ValueError):
+                        self.client.entity_devices()

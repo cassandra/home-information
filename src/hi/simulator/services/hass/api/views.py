@@ -51,6 +51,24 @@ class AllStatesView( View ):
 
 
 @method_decorator(csrf_exempt, name='dispatch')
+class TemplateView( View ):
+    """
+    Stands in for HA's template rendering endpoint. The simulator does
+    not render Jinja: HI only posts its entity-devices template, so
+    this returns what that template renders on a real HA -- the
+    ``[[entity_id, device_id, device_name], ...]`` rows as JSON text,
+    with HA's ``text/plain`` content type.
+    """
+
+    def post(self, request, *args, **kwargs):
+        hass_simulator = HassSimulator()
+        row_list = []
+        for sim_entity in hass_simulator.sim_entities:
+            row_list.extend( HassApiComposer.compose_device_rows( sim_entity ) )
+        return HttpResponse( json.dumps( row_list ), content_type = 'text/plain; charset=utf-8' )
+
+
+@method_decorator(csrf_exempt, name='dispatch')
 class StateView( View ):
 
     def post(self, request, *args, **kwargs):

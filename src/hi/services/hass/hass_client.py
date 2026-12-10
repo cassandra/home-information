@@ -1,10 +1,10 @@
 import json
 import logging
 from requests import get, post
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from .hass_converter import HassConverter
-from .hass_models import HassState
+from .hass_models import HassDeviceInfo, HassState
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,22 @@ class HassClient:
     DEFAULT_TIMEOUT = 25.0
 
     TRACE = False  # For debugging
+
+    # Renders ``[[entity_id, device_id, device_name], ...]`` for every
+    # entity that belongs to an HA device. ``/api/states`` does not
+    # expose the device registry; the template API is the REST-only
+    # way to read it.
+    ENTITY_DEVICES_TEMPLATE = (
+        "{%- set ns = namespace(rows=[]) -%}"
+        "{%- for s in states -%}"
+        "{%- set d = device_id(s.entity_id) -%}"
+        "{%- if d -%}"
+        "{%- set ns.rows = ns.rows + [[s.entity_id, d,"
+        " device_attr(d, 'name_by_user') or device_attr(d, 'name')]] -%}"
+        "{%- endif -%}"
+        "{%- endfor -%}"
+        "{{ ns.rows | tojson }}"
+    )
 
     def __init__( self, api_options : Dict[ str, str ], timeout_secs : Optional[float] = None ):
 
@@ -69,6 +85,58 @@ class HassClient:
         if self.TRACE:
             logger.debug( f'HAss Response = {response.text}' )
         return [ HassConverter.create_hass_state(x) for x in data ]
+
+    def entity_devices(self) -> Dict[ str, HassDeviceInfo ]:
+        """
+        Map each HA entity_id to the HA device it belongs to. Entities
+        without a device are absent. Raises on any failure: request
+        errors as ``requests`` raises them, ``ValueError`` for an
+        error status (e.g., HA too old for the template functions,
+        token not allowed to render templates) or a malformed
+        response. Callers decide how to fall back.
+
+        The template API answers in ``text/plain`` (the rendered
+        template), so the JSON content-type check used by the other
+        calls does not apply; the body itself must parse as JSON.
+        """
+        url = f'{self._api_base_url}/api/template'
+        response = post(
+            url,
+            json = { 'template': self.ENTITY_DEVICES_TEMPLATE },
+            headers = self._headers,
+            timeout = self._timeout_secs,
+        )
+        if response.status_code != 200:
+            raise ValueError(
+                f'HASS template render failed: {response.status_code} {response.text}'
+            )
+        try:
+            row_list = json.loads( response.text )
+        except json.JSONDecodeError as e:
+            raise ValueError( f'HASS entity devices response was not valid JSON: {e}' ) from e
+        if not isinstance( row_list, list ):
+            raise ValueError( 'HASS entity devices response was not a list.' )
+
+        entity_id_to_device = dict()
+        for row in row_list:
+            entity_id, device_info = self._parse_entity_device_row( row )
+            entity_id_to_device[ entity_id ] = device_info
+            continue
+        return entity_id_to_device
+
+    @staticmethod
+    def _parse_entity_device_row( row ) -> Tuple[ str, HassDeviceInfo ]:
+        """One ``[entity_id, device_id, device_name]`` row; the name
+        may be null for a device HA has no name for."""
+        if not isinstance( row, list ) or len( row ) != 3:
+            raise ValueError( f'HASS entity devices row is not a 3-item list: {row}' )
+        entity_id, ha_device_id, name = row
+        for value in ( entity_id, ha_device_id ):
+            if not isinstance( value, str ) or not value:
+                raise ValueError( f'HASS entity devices row has a missing id: {row}' )
+        if name is not None and not isinstance( name, str ):
+            raise ValueError( f'HASS entity devices row has a non-text name: {row}' )
+        return entity_id, HassDeviceInfo( ha_device_id = ha_device_id, name = name or None )
 
     def ping(self) -> None:
         """

@@ -896,3 +896,28 @@ class TestHassManagerComplexBusinessLogic(TestCase):
         # All operations should complete successfully
         self.assertEqual(len(exceptions), 0)
         self.assertGreater(len(results), 0)
+
+
+class TestHassManagerEntityDevices(TestCase):
+    """The device lookup must never fail a sync: any problem yields
+    an empty map so grouping falls back to its other rules."""
+
+    def setUp(self):
+        HassManager._instance = None
+        HassManager._lock = threading.Lock()
+        self.manager = HassManager()
+
+    def test_client_result_is_returned(self):
+        device_map = {'sensor.x': Mock()}
+        self.manager._hass_client = Mock()
+        self.manager._hass_client.entity_devices.return_value = device_map
+        self.assertIs(self.manager.fetch_entity_id_to_ha_device(), device_map)
+
+    def test_client_failure_falls_back_to_empty_map(self):
+        self.manager._hass_client = Mock()
+        self.manager._hass_client.entity_devices.side_effect = ValueError('HASS template render failed: 401')
+        self.assertEqual(self.manager.fetch_entity_id_to_ha_device(), {})
+
+    def test_no_client_gives_empty_map(self):
+        self.manager._hass_client = None
+        self.assertEqual(self.manager.fetch_entity_id_to_ha_device(), {})

@@ -20,6 +20,7 @@ The dispatch entrypoint is
 ``HassApiComposer.compose(sim_entity)``; ``AllStatesView`` calls
 it per SimEntity and concatenates the results.
 """
+import hashlib
 from typing import Dict, List
 
 from hi.simulator.services.base_models import SimState
@@ -57,6 +58,18 @@ class HassApiComposer:
         fields_class = type( sim_entity.sim_entity_fields )
         composer_fn = cls._REGISTRY.get( fields_class, cls._default )
         return composer_fn( sim_entity.sim_state_list )
+
+    @classmethod
+    def compose_device_rows( cls, sim_entity ) -> List[ List ]:
+        """The ``[entity_id, device_id, device_name]`` rows the
+        ``/api/template`` device lookup renders for this entity. Each
+        SimEntity is one HA device, named after the SimEntity; the id
+        is a stable 32-hex digest, shaped like a real HA device id."""
+        ha_device_id = hashlib.md5( f'hass-sim-entity-{sim_entity.id}'.encode() ).hexdigest()
+        return [
+            [ api_dict[ 'entity_id' ], ha_device_id, sim_entity.name ]
+            for api_dict in cls.compose( sim_entity )
+        ]
 
     @staticmethod
     def _default( sim_states : List[ SimState ] ) -> List[ Dict ]:

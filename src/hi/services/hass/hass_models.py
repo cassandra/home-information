@@ -257,6 +257,15 @@ class HassState:
         return self.attributes.get( HassApi.OPTIONS_ATTR, list() )
 
 
+@dataclass( frozen = True )
+class HassDeviceInfo:
+    """The Home Assistant device (from HA's device registry) that an
+    HA entity belongs to. ``/api/states`` does not include it."""
+
+    ha_device_id  : str
+    name          : Optional[ str ]
+
+
 @dataclass
 class HassServiceCall:
     """Outbound HA service call composed from a HI control value."""

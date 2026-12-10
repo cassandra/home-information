@@ -17,11 +17,22 @@ class Command( BaseCommand, CommandLoggerMixin ):
 
     help = 'Show how Home Assistant states group into HI devices.'
 
+    def add_arguments( self, parser ):
+        parser.add_argument(
+            '--devices',
+            action = 'store_true',
+            help = "Instead, show each HA entity's device as read from HA's device registry.",
+        )
+        return
+
     def handle( self, *args, **options ):
         hass_manager = HassManager()
         hass_manager.ensure_initialized()
         if not hass_manager.hass_client:
             raise CommandError( 'Home Assistant integration is not configured or not enabled.' )
+        if options[ 'devices' ]:
+            self._show_ha_devices( hass_manager )
+            return
 
         hass_entity_id_to_state = hass_manager.fetch_hass_states_from_api( verbose = False )
         hass_device_id_to_device = HassDeviceGrouper.group(
@@ -43,4 +54,18 @@ class Command( BaseCommand, CommandLoggerMixin ):
         grouped_count = sum( len( x.hass_state_list ) for x in hass_device_id_to_device.values() )
         self.stdout.write( f'\nStates: {len( hass_entity_id_to_state )} total, {grouped_count} grouped' )
         self.stdout.write( f'Devices: {len( hass_device_id_to_device )}' )
+        return
+
+    def _show_ha_devices( self, hass_manager : HassManager ):
+        # Raw client call: a failure should show here, not be
+        # swallowed by the manager's fallback.
+        entity_id_to_device = hass_manager.hass_client.entity_devices()
+        for entity_id, device_info in sorted(
+                entity_id_to_device.items(),
+                key = lambda item: ( item[1].name or '', item[1].ha_device_id, item[0] ) ):
+            self.stdout.write( f'{device_info.ha_device_id}  "{device_info.name}"  {entity_id}' )
+            continue
+        device_count = len({ x.ha_device_id for x in entity_id_to_device.values() })
+        self.stdout.write( f'\nEntities with a device: {len( entity_id_to_device )}' )
+        self.stdout.write( f'Devices: {device_count}' )
         return

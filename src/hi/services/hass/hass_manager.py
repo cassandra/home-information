@@ -28,7 +28,7 @@ from .enums import HassAttributeType
 from .hass_client import HassClient
 from .hass_client_factory import HassClientFactory
 from .hass_metadata import HassMetaData
-from .hass_models import HassApi, HassState
+from .hass_models import HassApi, HassDeviceInfo, HassState
 
 logger = logging.getLogger(__name__)
 
@@ -274,6 +274,25 @@ class HassManager( SingletonManager, AggregateHealthProvider, ApiHealthStatusPro
         """
         return await self.run_network_io( self.fetch_hass_states_from_api, verbose = verbose )
     
+    def fetch_entity_id_to_ha_device( self ) -> Dict[ str, HassDeviceInfo ]:
+        """
+        Each HA entity's device, from HA's device registry, for
+        grouping at sync time (never needed while polling). Empty
+        when it cannot be read, so grouping falls back to its other
+        rules rather than failing the sync.
+        """
+        if not self.hass_client:
+            return {}
+        try:
+            with self.api_call_context( 'hass_entity_devices' ):
+                return self.hass_client.entity_devices()
+        except Exception as e:
+            logger.warning( f'Could not read Home Assistant devices; grouping without them: {e}' )
+            return {}
+
+    async def fetch_entity_id_to_ha_device_async( self ) -> Dict[ str, HassDeviceInfo ]:
+        return await self.run_network_io( self.fetch_entity_id_to_ha_device )
+
     def test_client_with_attributes(
             self,
             hass_attr_type_to_attribute: Dict[HassAttributeType, IntegrationAttribute]
