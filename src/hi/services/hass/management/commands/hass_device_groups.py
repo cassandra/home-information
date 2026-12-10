@@ -35,11 +35,13 @@ class Command( BaseCommand, CommandLoggerMixin ):
             return
 
         hass_entity_id_to_state = hass_manager.fetch_hass_states_from_api( verbose = False )
-        hass_device_id_to_device = HassDeviceGrouper.group(
+        grouping_result = HassDeviceGrouper.group(
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = hass_manager.include_filter,
             imported_entity_id_to_device_id = HassConnector().load_imported_entity_id_to_device_id(),
+            entity_id_to_ha_device = hass_manager.fetch_entity_id_to_ha_device(),
         )
+        hass_device_id_to_device = grouping_result.device_id_to_device
 
         for device_id in sorted( hass_device_id_to_device.keys() ):
             hass_device = hass_device_id_to_device[ device_id ]
@@ -54,6 +56,9 @@ class Command( BaseCommand, CommandLoggerMixin ):
         grouped_count = sum( len( x.hass_state_list ) for x in hass_device_id_to_device.values() )
         self.stdout.write( f'\nStates: {len( hass_entity_id_to_state )} total, {grouped_count} grouped' )
         self.stdout.write( f'Devices: {len( hass_device_id_to_device )}' )
+        for device_id in sorted( grouping_result.superseded_device_ids ):
+            self.stdout.write( f'Superseded (regrouped by HA device): {device_id}' )
+            continue
         return
 
     def _show_ha_devices( self, hass_manager : HassManager ):

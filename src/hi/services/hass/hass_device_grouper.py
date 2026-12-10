@@ -1,8 +1,10 @@
+from collections import defaultdict
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
 from hi.integrations.transient_models import IntegrationKey
 
-from .hass_models import HassApi, HassDevice, HassState
+from .hass_models import HassApi, HassDevice, HassDeviceInfo, HassState
 
 
 class HassStateFilter:
@@ -67,6 +69,39 @@ class HassStateFilter:
         return bool( ( hass_state.domain, device_class ) in self._allowed_domain_classes )
 
 
+@dataclass
+class HassGroupingResult:
+    """
+    What grouping produced: the devices, keyed by device id (each
+    becomes one HI entity, the id its integration name), and the ids
+    of already-imported devices that a regrouped device replaces.
+    The sync removes superseded entities, with the usual
+    delete-or-detach handling, before creating their replacement.
+
+    Device ids are case-normalized, as integration keys are, so ids
+    from different rules (an owning entity's stored key, a
+    freshly-built Insteon id) land on one device.
+    """
+
+    device_id_to_device    : Dict[ str, HassDevice ] = field( default_factory = dict )
+    superseded_device_ids  : Set[ str ]              = field( default_factory = set )
+
+    def has_device( self, device_id : str ) -> bool:
+        return bool( IntegrationKey.normalize( device_id ) in self.device_id_to_device )
+
+    def add_state( self,
+                   device_id   : str,
+                   hass_state  : HassState,
+                   name        : Optional[ str ] = None ):
+        device_id = IntegrationKey.normalize( device_id )
+        hass_device = self.device_id_to_device.get( device_id )
+        if hass_device is None:
+            hass_device = HassDevice( device_id = device_id, name = name )
+            self.device_id_to_device[ device_id ] = hass_device
+        hass_device.add_state( hass_state )
+        return
+
+
 class HassGroupingRule:
     """
     One step in the grouping cascade. A rule groups the states it
@@ -75,27 +110,114 @@ class HassGroupingRule:
     """
 
     def apply( self,
-               hass_state_list     : List[ HassState ],
-               device_id_to_device : Dict[ str, HassDevice ] ) -> List[ HassState ]:
-        """Add the states this rule groups to ``device_id_to_device``
-        and return the states left ungrouped, in their original order."""
+               hass_state_list  : List[ HassState ],
+               result           : HassGroupingResult ) -> List[ HassState ]:
+        """Add the states this rule groups to ``result`` and return
+        the states left ungrouped, in their original order."""
         raise NotImplementedError( 'Subclasses must override this method' )
 
-    @staticmethod
-    def _add_to_device( device_id_to_device : Dict[ str, HassDevice ],
-                        device_id           : str,
-                        hass_state          : HassState ):
-        # Device ids become integration keys, which are case-normalized;
-        # normalizing here keeps ids from different rules (e.g., an
-        # owning entity's stored key and a freshly-built Insteon id)
-        # landing on one device.
-        device_id = IntegrationKey.normalize( device_id )
-        hass_device = device_id_to_device.get( device_id )
-        if hass_device is None:
-            hass_device = HassDevice( device_id = device_id )
-            device_id_to_device[ device_id ] = hass_device
-        hass_device.add_state( hass_state )
+
+class HaDeviceRule( HassGroupingRule ):
+    """
+    Groups by Home Assistant's own device registry. For each HA device,
+    looking at its states that passed the filter:
+
+    * None imported: one new device, named after the HA device.
+    * Imported states all in one HI entity that holds only this HA
+      device's states: every state of the HA device goes to that
+      entity, keeping its key (new states join it).
+    * Imported states spread over several HI entities that each hold
+      only this HA device's states (e.g., Server Health sensors
+      imported one entity per state): one regrouped device replaces
+      them; the old entities are superseded.
+    * Any owning HI entity also holds states of another HA device:
+      left to later rules, so a user's entity is never split.
+
+    A new or regrouped device is keyed by its Insteon address when its
+    states report exactly one, matching other Insteon devices;
+    otherwise by the HA device id.
+    """
+
+    DEVICE_ID_PREFIX = 'hadevice:'
+
+    def __init__( self,
+                  entity_id_to_ha_device           : Dict[ str, HassDeviceInfo ],
+                  imported_entity_id_to_device_id  : Dict[ str, str ] ):
+        self._entity_id_to_ha_device = {
+            IntegrationKey.normalize( entity_id ): device_info
+            for entity_id, device_info in entity_id_to_ha_device.items()
+        }
+        self._imported_entity_id_to_device_id = imported_entity_id_to_device_id
+
+        # Each owning entity's HA devices, from all the states it
+        # owns (including ones filtered out of this pass); None stands
+        # for a state with no HA device.
+        self._owner_device_id_to_ha_device_ids = defaultdict( set )
+        for entity_id, owner_device_id in imported_entity_id_to_device_id.items():
+            device_info = self._entity_id_to_ha_device.get( entity_id )
+            ha_device_id = device_info.ha_device_id if device_info else None
+            self._owner_device_id_to_ha_device_ids[ owner_device_id ].add( ha_device_id )
+            continue
         return
+
+    def apply( self,
+               hass_state_list  : List[ HassState ],
+               result           : HassGroupingResult ) -> List[ HassState ]:
+        ha_device_id_to_states = defaultdict( list )
+        ha_device_id_to_info = dict()
+        for hass_state in hass_state_list:
+            device_info = self._entity_id_to_ha_device.get( IntegrationKey.normalize( hass_state.entity_id ))
+            if device_info:
+                ha_device_id_to_states[ device_info.ha_device_id ].append( hass_state )
+                ha_device_id_to_info[ device_info.ha_device_id ] = device_info
+            continue
+
+        grouped_entity_ids = set()
+        for ha_device_id, device_state_list in ha_device_id_to_states.items():
+            if self._group_ha_device( ha_device_id_to_info[ ha_device_id ], device_state_list, result ):
+                grouped_entity_ids.update( x.entity_id for x in device_state_list )
+            continue
+        return [ x for x in hass_state_list if x.entity_id not in grouped_entity_ids ]
+
+    def _group_ha_device( self,
+                          device_info        : HassDeviceInfo,
+                          device_state_list  : List[ HassState ],
+                          result             : HassGroupingResult ) -> bool:
+        """Group one HA device's states; False leaves them to later rules."""
+        owner_device_ids = {
+            self._imported_entity_id_to_device_id[ entity_id ]
+            for entity_id in ( IntegrationKey.normalize( x.entity_id ) for x in device_state_list )
+            if entity_id in self._imported_entity_id_to_device_id
+        }
+        for owner_device_id in owner_device_ids:
+            if self._owner_device_id_to_ha_device_ids[ owner_device_id ] != { device_info.ha_device_id }:
+                return False
+            continue
+
+        if len( owner_device_ids ) == 1:
+            device_id = next( iter( owner_device_ids ))
+        else:
+            device_id = self._new_device_id( device_info, device_state_list )
+            result.superseded_device_ids.update(
+                IntegrationKey.normalize( x ) for x in owner_device_ids
+            )
+            result.superseded_device_ids.discard( IntegrationKey.normalize( device_id ))
+
+        for hass_state in device_state_list:
+            result.add_state( device_id, hass_state, name = device_info.name )
+            continue
+        return True
+
+    def _new_device_id( self,
+                        device_info        : HassDeviceInfo,
+                        device_state_list  : List[ HassState ] ) -> str:
+        insteon_address_set = {
+            IntegrationKey.normalize( x.insteon_address )
+            for x in device_state_list if x.insteon_address
+        }
+        if len( insteon_address_set ) == 1:
+            return InsteonAddressRule.device_id_for( next( iter( insteon_address_set )))
+        return f'{self.DEVICE_ID_PREFIX}{device_info.ha_device_id}'
 
 
 class ImportedStateRule( HassGroupingRule ):
@@ -108,15 +230,12 @@ class ImportedStateRule( HassGroupingRule ):
     """
 
     def __init__( self, imported_entity_id_to_device_id : Dict[ str, str ] ):
-        self._imported_entity_id_to_device_id = {
-            IntegrationKey.normalize( entity_id ): device_id
-            for entity_id, device_id in imported_entity_id_to_device_id.items()
-        }
+        self._imported_entity_id_to_device_id = imported_entity_id_to_device_id
         return
 
     def apply( self,
-               hass_state_list     : List[ HassState ],
-               device_id_to_device : Dict[ str, HassDevice ] ) -> List[ HassState ]:
+               hass_state_list  : List[ HassState ],
+               result           : HassGroupingResult ) -> List[ HassState ]:
         remaining_list = list()
         for hass_state in hass_state_list:
             device_id = self._imported_entity_id_to_device_id.get(
@@ -125,7 +244,7 @@ class ImportedStateRule( HassGroupingRule ):
             if device_id is None:
                 remaining_list.append( hass_state )
                 continue
-            self._add_to_device( device_id_to_device, device_id, hass_state )
+            result.add_state( device_id, hass_state )
             continue
         return remaining_list
 
@@ -135,16 +254,19 @@ class InsteonAddressRule( HassGroupingRule ):
 
     DEVICE_ID_PREFIX = 'insteon:'
 
+    @classmethod
+    def device_id_for( cls, insteon_address : str ) -> str:
+        return f'{cls.DEVICE_ID_PREFIX}{insteon_address}'
+
     def apply( self,
-               hass_state_list     : List[ HassState ],
-               device_id_to_device : Dict[ str, HassDevice ] ) -> List[ HassState ]:
+               hass_state_list  : List[ HassState ],
+               result           : HassGroupingResult ) -> List[ HassState ]:
         remaining_list = list()
         for hass_state in hass_state_list:
             if not hass_state.insteon_address:
                 remaining_list.append( hass_state )
                 continue
-            device_id = f'{self.DEVICE_ID_PREFIX}{hass_state.insteon_address}'
-            self._add_to_device( device_id_to_device, device_id, hass_state )
+            result.add_state( self.device_id_for( hass_state.insteon_address ), hass_state )
             continue
         return remaining_list
 
@@ -165,16 +287,13 @@ class EntityNameRule( HassGroupingRule ):
     """
 
     def apply( self,
-               hass_state_list     : List[ HassState ],
-               device_id_to_device : Dict[ str, HassDevice ] ) -> List[ HassState ]:
+               hass_state_list  : List[ HassState ],
+               result           : HassGroupingResult ) -> List[ HassState ]:
         for hass_state in hass_state_list:
             full_name = hass_state.entity_name_sans_prefix
             short_name = hass_state.entity_name_sans_suffix
-            if full_name in device_id_to_device:
-                device_id = full_name
-            else:
-                device_id = short_name
-            self._add_to_device( device_id_to_device, device_id, hass_state )
+            device_id = full_name if result.has_device( full_name ) else short_name
+            result.add_state( device_id, hass_state )
             continue
         return list()
 
@@ -182,40 +301,53 @@ class EntityNameRule( HassGroupingRule ):
 class HassDeviceGrouper:
     """
     The single place HA states are grouped into HassDevices, each of
-    which becomes one HI entity. HA's ``/api/states`` does not say
-    which states belong to one physical device, so the states go
-    through an ordered cascade of rules; each rule groups what it
-    recognizes and passes the rest on. The resulting device ids are
-    the HI entities' integration keys, so changes here can regroup
-    already-imported entities: the first rule keeps every
-    already-imported state with the entity that owns it.
+    which becomes one HI entity. The states go through an ordered
+    cascade of rules; each rule groups what it recognizes and passes
+    the rest on:
 
-    Device ids are case-normalized, as integration keys are.
+    1. ``HaDeviceRule``: HA's device registry, when it could be read.
+    2. ``ImportedStateRule``: already-imported states stay with their
+       entity.
+    3. ``InsteonAddressRule``
+    4. ``EntityNameRule``: the name heuristics.
+
+    The resulting device ids are the HI entities' integration keys,
+    so changes here can regroup already-imported entities; only
+    ``HaDeviceRule`` does so, and reports what it replaces.
     """
 
     @classmethod
     def group( cls,
                hass_entity_id_to_state          : Dict[ str, HassState ],
-               include_filter                   : Optional[ str ]              = None,
-               imported_entity_id_to_device_id  : Optional[ Dict[ str, str ] ] = None,
-               ) -> Dict[ str, HassDevice ]:
+               include_filter                   : Optional[ str ]                         = None,
+               imported_entity_id_to_device_id  : Optional[ Dict[ str, str ] ]            = None,
+               entity_id_to_ha_device           : Optional[ Dict[ str, HassDeviceInfo ] ] = None,
+               ) -> HassGroupingResult:
         """
         ``imported_entity_id_to_device_id`` maps each already-imported
         HA entity_id to the integration name of the HI entity owning
         it (see ``HassConnector.load_imported_entity_id_to_device_id``).
+        ``entity_id_to_ha_device`` is HA's device registry (see
+        ``HassManager.fetch_entity_id_to_ha_device``); empty when it
+        could not be read, which leaves grouping to the other rules.
         """
+        imported_entity_id_to_device_id = {
+            IntegrationKey.normalize( entity_id ): device_id
+            for entity_id, device_id in ( imported_entity_id_to_device_id or dict() ).items()
+        }
         state_filter = HassStateFilter( include_filter = include_filter )
         hass_state_list = [
             hass_state for hass_state in hass_entity_id_to_state.values()
             if state_filter.is_allowed( hass_state )
         ]
         rule_list = [
-            ImportedStateRule( imported_entity_id_to_device_id or dict() ),
+            HaDeviceRule( entity_id_to_ha_device or dict(), imported_entity_id_to_device_id ),
+            ImportedStateRule( imported_entity_id_to_device_id ),
             InsteonAddressRule(),
             EntityNameRule(),
         ]
-        device_id_to_device = dict()
+        result = HassGroupingResult()
         for rule in rule_list:
-            hass_state_list = rule.apply( hass_state_list, device_id_to_device )
+            hass_state_list = rule.apply( hass_state_list, result )
             continue
-        return device_id_to_device
+        return result

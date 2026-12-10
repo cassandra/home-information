@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set
 
 from asgiref.sync import sync_to_async
 from django.db import transaction
@@ -105,17 +105,19 @@ class HassConnector( IntegrationConnector, HassMixin ):
         hass_entity_id_to_state = await hass_manager.fetch_hass_states_from_api_async(
             verbose = False,
         )
+        entity_id_to_ha_device = await hass_manager.fetch_entity_id_to_ha_device_async()
         imported_entity_id_to_device_id = await sync_to_async(
             self.load_imported_entity_id_to_device_id
         )()
-        hass_device_id_to_device = HassDeviceGrouper.group(
+        grouping_result = HassDeviceGrouper.group(
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = hass_manager.include_filter,
             imported_entity_id_to_device_id = imported_entity_id_to_device_id,
+            entity_id_to_ha_device = entity_id_to_ha_device,
         )
         upstream_keys = {
             HassConverter.hass_device_to_integration_key( hass_device )
-            for hass_device in hass_device_id_to_device.values()
+            for hass_device in grouping_result.device_id_to_device.values()
         }
         current_keys = await sync_to_async( self._get_current_integration_keys )()
         return IntegrationSyncCheck.compute_delta(
@@ -161,11 +163,13 @@ class HassConnector( IntegrationConnector, HassMixin ):
         result.info_list.append( f'Found {len(integration_key_to_entity)} existing Home Assistant items.' )
 
         include_filter = hass_manager.include_filter
-        hass_device_id_to_device = HassDeviceGrouper.group(
+        grouping_result = HassDeviceGrouper.group(
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = include_filter,
             imported_entity_id_to_device_id = self.load_imported_entity_id_to_device_id(),
+            entity_id_to_ha_device = hass_manager.fetch_entity_id_to_ha_device(),
         )
+        hass_device_id_to_device = grouping_result.device_id_to_device
         result.info_list.append( f'Found {len(hass_device_id_to_device)} current Home Assistant devices.' )
 
         if include_filter:
@@ -190,6 +194,17 @@ class HassConnector( IntegrationConnector, HassMixin ):
             HassConverter.hass_device_to_integration_key( hass_device ): hass_device
             for hass_device in hass_device_id_to_device.values()
         }
+
+        # Entities a regrouped HA device replaces go first, through the
+        # normal removal (deleted, or detached when they hold user
+        # data). Removal drops their sensors and controllers, freeing
+        # the unique component keys the replacement needs and leaving
+        # the conflict guard below no owner to object to.
+        self._remove_superseded_entities(
+            superseded_device_ids = grouping_result.superseded_device_ids,
+            integration_key_to_entity = integration_key_to_entity,
+            result = result,
+        )
 
         # Conflict guard (framework-level), ahead of reconnect since
         # reconnect also creates components. A device whose HA states
@@ -271,6 +286,29 @@ class HassConnector( IntegrationConnector, HassMixin ):
 
         result.created_entities = created_entities
         return result
+
+    def _remove_superseded_entities( self,
+                                     superseded_device_ids      : Set[ str ],
+                                     integration_key_to_entity  : Dict[ IntegrationKey, Entity ],
+                                     result                     : IntegrationSyncResult ):
+        for device_id in sorted( superseded_device_ids ):
+            integration_key = IntegrationKey(
+                integration_id = HassMetaData.integration_id,
+                integration_name = device_id,
+            )
+            entity = integration_key_to_entity.pop( integration_key, None )
+            if entity is None:
+                continue
+            self.run_isolated_item_operation(
+                description = f'Removing HI item "{entity.name}" ({device_id}), regrouped by its Home Assistant device',
+                operation = lambda item_result: self._remove_entity(
+                    entity = entity,
+                    result = item_result,
+                ),
+                result = result,
+            )
+            continue
+        return
 
     def load_imported_entity_id_to_device_id( self ) -> Dict[ str, str ]:
         """Map each already-imported HA entity_id to the integration

@@ -5,14 +5,17 @@ from unittest.mock import Mock, patch
 from django.test import TestCase
 
 from hi.apps.control.models import Controller
-from hi.apps.entity.models import Entity
+from hi.apps.entity.enums import EntityType
+from hi.apps.attribute.enums import AttributeType, AttributeValueType
+from hi.apps.entity.models import Entity, EntityAttribute
 from hi.apps.sense.models import Sensor
 from hi.integrations.connector.sync_result import IntegrationSyncResult
 from hi.integrations.transient_models import IntegrationKey
 
 from hi.services.hass.hass_connector import HassConnector
 from hi.services.hass.hass_converter import HassConverter
-from hi.services.hass.hass_models import HassState
+from hi.services.hass.hass_metadata import HassMetaData
+from hi.services.hass.hass_models import HassDeviceInfo, HassState
 from hi.services.hass.integration import HassGateway
 from hi.testing.async_task_utils import AsyncTaskTestCase
 
@@ -155,6 +158,7 @@ class TestHassConnectorTransactionBehavior(TestCase):
             mock_manager = Mock()
             mock_manager.hass_client = Mock()
             mock_manager.include_filter = None
+            mock_manager.fetch_entity_id_to_ha_device.return_value = {}
             mock_hass_manager.return_value = mock_manager
 
             api_states = {
@@ -194,25 +198,22 @@ class TestHassConnectorTransactionBehavior(TestCase):
         return hass_state
 
 
-class TestHassConnectorUnavailableImportedDevice(TestCase):
-    """Issue #422 / #507: HA restores an offline device's state
-    without its integration attributes (no Insteon address, no fan
-    substate attributes). The state must stay with the entity that
-    imported it, with no conflict, and its existing models, history
-    and Insteon address must be kept until the device is back."""
+class HassSyncTestMixin:
+    """Runs ``_sync_impl`` against given HA states (and, optionally,
+    HA's device registry) with a mocked manager."""
 
-    def _hass_state(self, entity_id, state, attributes):
+    def _api_hass_state(self, entity_id, state='on', attributes=None):
         return HassConverter.create_hass_state({
             'entity_id': entity_id,
             'state': state,
-            'attributes': attributes,
+            'attributes': attributes or {},
             'last_changed': '2026-01-01T00:00:00+00:00',
             'last_reported': '2026-01-01T00:00:00+00:00',
             'last_updated': '2026-01-01T00:00:00+00:00',
             'context': {'id': 'ctx', 'parent_id': None, 'user_id': None},
         })
 
-    def _sync_with_states(self, synchronizer, hass_states):
+    def _sync_with_states(self, synchronizer, hass_states, entity_id_to_ha_device=None):
         mock_manager = Mock()
         mock_manager.hass_client = Mock()
         mock_manager.include_filter = None
@@ -220,14 +221,23 @@ class TestHassConnectorUnavailableImportedDevice(TestCase):
         mock_manager.fetch_hass_states_from_api.return_value = {
             hass_state.entity_id: hass_state for hass_state in hass_states
         }
+        mock_manager.fetch_entity_id_to_ha_device.return_value = entity_id_to_ha_device or {}
         with patch.object(synchronizer, 'hass_manager', return_value=mock_manager):
             return synchronizer._sync_impl(is_initial_connect=False)
+
+
+class TestHassConnectorUnavailableImportedDevice(HassSyncTestMixin, TestCase):
+    """Issue #422 / #507: HA restores an offline device's state
+    without its integration attributes (no Insteon address, no fan
+    substate attributes). The state must stay with the entity that
+    imported it, with no conflict, and its existing models, history
+    and Insteon address must be kept until the device is back."""
 
     def test_unavailable_door_without_insteon_address_keeps_its_entity(self):
         door_entity_id = 'binary_sensor.open_close_sensor_2d_79_55'
         synchronizer = HassConnector()
         imported = self._sync_with_states(synchronizer, [
-            self._hass_state(door_entity_id, 'off', {
+            self._api_hass_state(door_entity_id, 'off', {
                 'insteon_address': '2D.79.55',
                 'device_class': 'door',
                 'friendly_name': 'Garage Outer Door',
@@ -237,12 +247,12 @@ class TestHassConnectorUnavailableImportedDevice(TestCase):
         self.assertEqual(door.integration_name, 'insteon:2d.79.55')
 
         result = self._sync_with_states(synchronizer, [
-            self._hass_state(door_entity_id, 'unavailable', {
+            self._api_hass_state(door_entity_id, 'unavailable', {
                 'restored': True,
                 'device_class': 'door',
                 'friendly_name': 'Garage Outer Door',
             }),
-            self._hass_state('switch.porch_light', 'on', {'friendly_name': 'Porch Light'}),
+            self._api_hass_state('switch.porch_light', 'on', {'friendly_name': 'Porch Light'}),
         ])
 
         self.assertEqual(result.error_list, [])
@@ -268,7 +278,7 @@ class TestHassConnectorUnavailableImportedDevice(TestCase):
         fan_entity_id = 'fan.bedroom_fan_aa_bb_cc'
         synchronizer = HassConnector()
         imported = self._sync_with_states(synchronizer, [
-            self._hass_state(fan_entity_id, 'on', {
+            self._api_hass_state(fan_entity_id, 'on', {
                 'insteon_address': 'AA.BB.CC',
                 'percentage': 50,
                 'oscillating': False,
@@ -283,7 +293,7 @@ class TestHassConnectorUnavailableImportedDevice(TestCase):
         self.assertTrue(controller_ids_before)
 
         result = self._sync_with_states(synchronizer, [
-            self._hass_state(fan_entity_id, 'unavailable', {
+            self._api_hass_state(fan_entity_id, 'unavailable', {
                 'restored': True,
                 'friendly_name': 'Bedroom Fan',
             }),
@@ -298,6 +308,53 @@ class TestHassConnectorUnavailableImportedDevice(TestCase):
             controller_ids_before,
         )
         self.assertTrue(Entity.objects.filter(id=fan.id, integration_name='insteon:aa.bb.cc').exists())
+
+
+class TestHassConnectorHaDeviceRegroup(HassSyncTestMixin, TestCase):
+    """Issue #507: an HA device whose states were imported one entity
+    per state is regrouped into one entity. The old entities go
+    through the normal removal (deleted, or detached when they hold
+    user data) with no conflict reported."""
+
+    CART_ENTITY_IDS = ['sensor.cart_status', 'sensor.cart_raid', 'sensor.cart_load']
+    CART = HassDeviceInfo(ha_device_id='cartdev', name='cart')
+
+    def test_split_ha_device_is_regrouped_into_one_entity(self):
+        synchronizer = HassConnector()
+        states = [self._api_hass_state(x) for x in self.CART_ENTITY_IDS]
+        imported = self._sync_with_states(synchronizer, states)
+        self.assertEqual(len(imported.created_entities), 3)
+        entity_with_user_data = Entity.objects.get(integration_name='cart_raid')
+        EntityAttribute.objects.create(
+            entity=entity_with_user_data,
+            name='Note',
+            value='Rack 2',
+            value_type_str=str(AttributeValueType.TEXT),
+            attribute_type_str=str(AttributeType.CUSTOM),
+        )
+
+        result = self._sync_with_states(
+            synchronizer,
+            states,
+            entity_id_to_ha_device={x: self.CART for x in self.CART_ENTITY_IDS},
+        )
+
+        self.assertEqual(result.error_list, [])
+        self.assertEqual(result.conflict_list, [])
+        self.assertEqual(result.created_list, ['cart'])
+        self.assertEqual(len(result.removed_list), 2)
+        self.assertEqual(len(result.detached_list), 1)
+
+        regrouped = Entity.objects.get(integration_id=HassMetaData.integration_id, integration_name='hadevice:cartdev')
+        self.assertEqual(
+            set(Sensor.objects.filter(entity_state__entity=regrouped).values_list('integration_name', flat=True)),
+            set(self.CART_ENTITY_IDS),
+        )
+        entity_with_user_data.refresh_from_db()
+        self.assertIsNone(entity_with_user_data.integration_id)
+        self.assertFalse(
+            Entity.objects.filter(integration_name__in=['cart', 'cart_load']).exists()
+        )
 
 
 class TestHassConnectorErrorScenarios(TestCase):
@@ -399,7 +456,6 @@ class TestHassConnectorSyncResultGrouping(TestCase):
     def test_groups_built_by_entity_group_alphabetical(self):
         """Group ordering is alphabetical by rollup label. LIGHT
         rolls up to AUTOMATION; MOTION_SENSOR to SECURITY."""
-        from hi.apps.entity.enums import EntityType
         entities = [
             self._entity('Kitchen Light', EntityType.LIGHT, 'light.kitchen'),
             self._entity('Hall Sensor', EntityType.MOTION_SENSOR, 'binary_sensor.hall'),
@@ -444,13 +500,12 @@ class TestHassConnectorSyncResultGrouping(TestCase):
         self.assertTrue(placement_input.is_empty())
 
     def test_item_key_uses_integration_key(self):
-        from hi.apps.entity.enums import EntityType
         entity = self._entity('Front Camera', EntityType.CAMERA, 'camera.front')
         placement_input = self.synchronizer.group_entities_for_placement([entity])
         self.assertEqual(placement_input.groups[0].items[0].key, 'hass:camera.front')
 
 
-class TestHassConnectorCheckNeedsSync(AsyncTaskTestCase):
+class TestHassConnectorCheckNeedsSync(HassSyncTestMixin, AsyncTaskTestCase):
     """Issue #283 — sync-check probe shape for Home Assistant.
 
     Pins the contract that the upstream key set is *post-allowlist*
@@ -464,14 +519,12 @@ class TestHassConnectorCheckNeedsSync(AsyncTaskTestCase):
     """
 
     def _hass_key(self, name: str):
-        from hi.services.hass.hass_metadata import HassMetaData
         return IntegrationKey(
             integration_id=HassMetaData.integration_id,
             integration_name=name,
         )
 
     def _make_hass_entities(self, integration_names):
-        from hi.services.hass.hass_metadata import HassMetaData
         for name in integration_names:
             Entity.objects.create(
                 name=f'HASS Device {name}',
@@ -480,7 +533,7 @@ class TestHassConnectorCheckNeedsSync(AsyncTaskTestCase):
                 integration_name=name,
             )
 
-    def _run_check(self, hass_states_payload, allowlist=''):
+    def _run_check(self, hass_states_payload, allowlist='', entity_id_to_ha_device=None):
         synchronizer = HassConnector()
         manager = Mock()
         manager.include_filter = allowlist
@@ -488,7 +541,11 @@ class TestHassConnectorCheckNeedsSync(AsyncTaskTestCase):
         async def fetch_states(verbose=True):
             return hass_states_payload
 
+        async def fetch_devices():
+            return entity_id_to_ha_device or {}
+
         manager.fetch_hass_states_from_api_async = fetch_states
+        manager.fetch_entity_id_to_ha_device_async = fetch_devices
 
         async def get_manager():
             return manager
@@ -498,7 +555,6 @@ class TestHassConnectorCheckNeedsSync(AsyncTaskTestCase):
 
     def _hass_state(self, entity_id):
         """Build a minimal valid HassState via the converter helper."""
-        from hi.services.hass.hass_converter import HassConverter
         return HassConverter.create_hass_state({
             'entity_id': entity_id,
             'state': 'on',
@@ -508,6 +564,21 @@ class TestHassConnectorCheckNeedsSync(AsyncTaskTestCase):
             'last_reported': '2026-05-06T00:00:00+00:00',
             'context': {'id': '01', 'parent_id': None, 'user_id': None},
         })
+
+    def test_check_agrees_with_sync_after_ha_device_regroup(self):
+        cart = HassDeviceInfo(ha_device_id='cartdev', name='cart')
+        entity_ids = ['sensor.cart_status', 'sensor.cart_raid']
+        states = {x: self._hass_state(x) for x in entity_ids}
+        device_map = {x: cart for x in entity_ids}
+        self._sync_with_states(HassConnector(), list(states.values()))
+
+        delta = self._run_check(hass_states_payload=states, entity_id_to_ha_device=device_map)
+        self.assertEqual(delta.added, {self._hass_key('hadevice:cartdev')})
+        self.assertEqual(delta.removed, {self._hass_key('cart'), self._hass_key('cart_raid')})
+
+        self._sync_with_states(HassConnector(), list(states.values()), entity_id_to_ha_device=device_map)
+        delta = self._run_check(hass_states_payload=states, entity_id_to_ha_device=device_map)
+        self.assertFalse(delta.needs_sync)
 
     def test_in_sync_when_upstream_devices_match_hi(self):
         self._make_hass_entities(['kitchen', 'hall'])

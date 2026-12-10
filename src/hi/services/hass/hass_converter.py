@@ -2069,6 +2069,8 @@ class HassConverter:
 
     @classmethod
     def hass_device_to_entity_name( cls, hass_device : HassDevice ) -> str:
+        if hass_device.name:
+            return hass_device.name
 
         shortest_id_state = hass_device.hass_state_list[0]
         shortest_id = shortest_id_state.entity_id

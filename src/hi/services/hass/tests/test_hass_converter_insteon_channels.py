@@ -30,7 +30,7 @@ def _hass_state(entity_id, insteon_group, state='off', **attributes):
 def _device(hass_states):
     devices = HassDeviceGrouper.group({
         hass_state.entity_id: hass_state for hass_state in hass_states
-    })
+    }).device_id_to_device
     assert len(devices) == 1
     return next(iter(devices.values()))
 

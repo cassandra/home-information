@@ -279,8 +279,9 @@ class HassServiceCall:
 class HassDevice:
     """ An aggregate of one or more HassStates associated with a single device. """
     
-    def __init__( self, device_id : str ):
+    def __init__( self, device_id : str, name : Optional[ str ] = None ):
         self._device_id = device_id
+        self._name = name
         self._hass_state_list = list()
         return
 
@@ -293,6 +294,11 @@ class HassDevice:
     @property
     def device_id(self):
         return self._device_id
+
+    @property
+    def name(self) -> Optional[ str ]:
+        """The HA device's name, when grouped from HA's device registry."""
+        return self._name
 
     def add_state( self, hass_state : HassState ):
         self._hass_state_list.append( hass_state )
