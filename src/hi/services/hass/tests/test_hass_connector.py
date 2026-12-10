@@ -15,7 +15,7 @@ from hi.integrations.transient_models import IntegrationKey
 from hi.services.hass.hass_connector import HassConnector
 from hi.services.hass.hass_converter import HassConverter
 from hi.services.hass.hass_metadata import HassMetaData
-from hi.services.hass.hass_models import HassDeviceInfo, HassState
+from hi.services.hass.hass_models import HassDeviceInfo, HassEntityRegistry, HassState
 from hi.services.hass.integration import HassGateway
 from hi.testing.async_task_utils import AsyncTaskTestCase
 
@@ -158,7 +158,7 @@ class TestHassConnectorTransactionBehavior(TestCase):
             mock_manager = Mock()
             mock_manager.hass_client = Mock()
             mock_manager.include_filter = None
-            mock_manager.fetch_entity_id_to_ha_device.return_value = {}
+            mock_manager.fetch_entity_registry.return_value = HassEntityRegistry()
             mock_hass_manager.return_value = mock_manager
 
             api_states = {
@@ -213,7 +213,7 @@ class HassSyncTestMixin:
             'context': {'id': 'ctx', 'parent_id': None, 'user_id': None},
         })
 
-    def _sync_with_states(self, synchronizer, hass_states, entity_id_to_ha_device=None):
+    def _sync_with_states(self, synchronizer, hass_states, entity_id_to_ha_device=None, wrapper_entity_ids=()):
         mock_manager = Mock()
         mock_manager.hass_client = Mock()
         mock_manager.include_filter = None
@@ -221,7 +221,10 @@ class HassSyncTestMixin:
         mock_manager.fetch_hass_states_from_api.return_value = {
             hass_state.entity_id: hass_state for hass_state in hass_states
         }
-        mock_manager.fetch_entity_id_to_ha_device.return_value = entity_id_to_ha_device or {}
+        mock_manager.fetch_entity_registry.return_value = HassEntityRegistry(
+            entity_id_to_device=entity_id_to_ha_device or {},
+            wrapper_entity_ids=frozenset(wrapper_entity_ids),
+        )
         with patch.object(synchronizer, 'hass_manager', return_value=mock_manager):
             return synchronizer._sync_impl(is_initial_connect=False)
 
@@ -355,6 +358,49 @@ class TestHassConnectorHaDeviceRegroup(HassSyncTestMixin, TestCase):
         self.assertFalse(
             Entity.objects.filter(integration_name__in=['cart', 'cart_load']).exists()
         )
+
+
+class TestHassConnectorSwitchWrappers(HassSyncTestMixin, TestCase):
+    """HA can present one switch as a light too (switch_as_x), which
+    gave HI two states controlling the same load."""
+
+    SWITCH = 'switch.switchlinc_relay_18_36_cb'
+    LIGHT = 'light.switchlinc_relay_18_36_cb'
+
+    def _states(self, *entity_ids):
+        return [self._api_hass_state(x, 'off', {'friendly_name': 'Fireplace Light'}) for x in entity_ids]
+
+    def _entity_state_keys(self, entity):
+        return {
+            tuple(sorted(
+                [x.integration_name for x in entity_state.sensors.all()]
+                + [x.integration_name for x in entity_state.controllers.all()]
+            ))
+            for entity_state in entity.states.all()
+        }
+
+    def test_wrapper_state_is_removed_from_existing_entity(self):
+        # Reproduce an existing import holding both the switch and its
+        # light wrapper: the light was imported first, the switch later.
+        synchronizer = HassConnector()
+        entity = self._sync_with_states(synchronizer, self._states(self.LIGHT)).created_entities[0]
+        self._sync_with_states(synchronizer, self._states(self.LIGHT, self.SWITCH))
+        self.assertEqual(entity.states.count(), 2)
+
+        result = self._sync_with_states(
+            synchronizer,
+            self._states(self.LIGHT, self.SWITCH),
+            wrapper_entity_ids={self.LIGHT},
+        )
+
+        self.assertEqual(result.conflict_list, [])
+        self.assertEqual(self._entity_state_keys(entity), {(self.SWITCH, self.SWITCH)})
+
+    def test_light_beside_switch_stays_out_when_registry_unavailable(self):
+        synchronizer = HassConnector()
+        entity = self._sync_with_states(synchronizer, self._states(self.SWITCH, self.LIGHT)).created_entities[0]
+        self._sync_with_states(synchronizer, self._states(self.SWITCH, self.LIGHT))
+        self.assertEqual(self._entity_state_keys(entity), {(self.SWITCH, self.SWITCH)})
 
 
 class TestHassConnectorErrorScenarios(TestCase):
@@ -541,11 +587,11 @@ class TestHassConnectorCheckNeedsSync(HassSyncTestMixin, AsyncTaskTestCase):
         async def fetch_states(verbose=True):
             return hass_states_payload
 
-        async def fetch_devices():
-            return entity_id_to_ha_device or {}
+        async def fetch_registry():
+            return HassEntityRegistry(entity_id_to_device=entity_id_to_ha_device or {})
 
         manager.fetch_hass_states_from_api_async = fetch_states
-        manager.fetch_entity_id_to_ha_device_async = fetch_devices
+        manager.fetch_entity_registry_async = fetch_registry
 
         async def get_manager():
             return manager

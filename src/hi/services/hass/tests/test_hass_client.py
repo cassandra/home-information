@@ -6,7 +6,7 @@ from django.test import TestCase
 from requests.exceptions import ConnectionError
 
 from hi.services.hass.hass_client import HassClient
-from hi.services.hass.hass_models import HassDeviceInfo, HassState
+from hi.services.hass.hass_models import HassDeviceInfo, HassEntityRegistry, HassState
 
 logging.disable(logging.CRITICAL)
 
@@ -1040,9 +1040,9 @@ class TestHassClientWithRealData(TestCase):
                 self.assertIn(error_message, str(context.exception))
 
 
-class TestHassClientEntityDevicesMethod(TestCase):
-    """entity_devices() parses the template API's text/plain JSON rows
-    and raises on anything it cannot trust."""
+class TestHassClientEntityRegistryMethod(TestCase):
+    """entity_registry() parses the template API's text/plain JSON and
+    raises on anything it cannot trust."""
 
     def setUp(self):
         self.client = HassClient({
@@ -1057,43 +1057,54 @@ class TestHassClientEntityDevicesMethod(TestCase):
         mock_response.text = text
         return patch('hi.services.hass.hass_client.post', return_value=mock_response)
 
-    def test_rows_map_entities_to_their_device(self):
-        text = json.dumps([
-            ['sensor.cart_status', 'dev1', 'cart'],
-            ['sensor.cart_raid', 'dev1', 'cart'],
-            ['light.porch', 'dev2', None],
-        ])
+    def _response(self, devices, wrappers=()):
+        return json.dumps({'devices': devices, 'wrappers': list(wrappers)})
+
+    def test_rows_map_entities_to_their_device_and_wrappers_are_listed(self):
+        text = self._response(
+            devices=[
+                ['sensor.cart_status', 'dev1', 'cart'],
+                ['sensor.cart_raid', 'dev1', 'cart'],
+                ['light.porch', 'dev2', None],
+            ],
+            wrappers=['light.porch'],
+        )
         with self._post_returning(text) as mock_post:
-            result = self.client.entity_devices()
+            result = self.client.entity_registry()
 
         self.assertEqual(mock_post.call_args.args[0], 'https://test.homeassistant.io:8123/api/template')
-        self.assertEqual(result, {
-            'sensor.cart_status': HassDeviceInfo(ha_device_id='dev1', name='cart'),
-            'sensor.cart_raid': HassDeviceInfo(ha_device_id='dev1', name='cart'),
-            'light.porch': HassDeviceInfo(ha_device_id='dev2', name=None),
-        })
+        self.assertEqual(result, HassEntityRegistry(
+            entity_id_to_device={
+                'sensor.cart_status': HassDeviceInfo(ha_device_id='dev1', name='cart'),
+                'sensor.cart_raid': HassDeviceInfo(ha_device_id='dev1', name='cart'),
+                'light.porch': HassDeviceInfo(ha_device_id='dev2', name=None),
+            },
+            wrapper_entity_ids=frozenset({'light.porch'}),
+        ))
 
-    def test_empty_list_means_no_devices(self):
-        with self._post_returning('[]'):
-            self.assertEqual(self.client.entity_devices(), {})
+    def test_empty_lists_mean_an_empty_registry(self):
+        with self._post_returning(self._response(devices=[])):
+            self.assertEqual(self.client.entity_registry(), HassEntityRegistry())
 
     def test_error_status_raises(self):
         with self._post_returning('Unauthorized', status_code=401):
             with self.assertRaises(ValueError):
-                self.client.entity_devices()
+                self.client.entity_registry()
 
     def test_unparseable_or_malformed_responses_raise(self):
         for text in [
             '',
             '<html>not the API</html>',
-            '{"rows": []}',
-            json.dumps([['sensor.x', 'dev1']]),
-            json.dumps([['sensor.x', '', 'name']]),
-            json.dumps([[None, 'dev1', 'name']]),
-            json.dumps([['sensor.x', 'dev1', 42]]),
-            json.dumps(['sensor.x']),
+            '[]',
+            json.dumps({'devices': []}),
+            json.dumps({'devices': [], 'wrappers': [None]}),
+            self._response(devices=[['sensor.x', 'dev1']]),
+            self._response(devices=[['sensor.x', '', 'name']]),
+            self._response(devices=[[None, 'dev1', 'name']]),
+            self._response(devices=[['sensor.x', 'dev1', 42]]),
+            self._response(devices=['sensor.x']),
         ]:
             with self.subTest(text=text):
                 with self._post_returning(text):
                     with self.assertRaises(ValueError):
-                        self.client.entity_devices()
+                        self.client.entity_registry()

@@ -1,10 +1,10 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
 from hi.integrations.transient_models import IntegrationKey
 
-from .hass_models import HassApi, HassDevice, HassDeviceInfo, HassState
+from .hass_models import HassApi, HassDevice, HassDeviceInfo, HassEntityRegistry, HassState
 
 
 class HassStateFilter:
@@ -12,6 +12,8 @@ class HassStateFilter:
     Decides which HA states are imported at all. When the operator has
     configured an include filter (Allowed Item Types), it is the sole
     authority. Otherwise, states in ``IGNORE_DOMAINS`` are skipped.
+    Either way, HA wrapper entities (see ``HassEntityRegistry``) are
+    never imported: the entity they re-present already is.
     """
 
     # Typically non-physical entities that don't represent controllable
@@ -27,7 +29,10 @@ class HassStateFilter:
         HassApi.ZONE_DOMAIN,
     }
 
-    def __init__( self, include_filter : Optional[ str ] = None ):
+    def __init__( self,
+                  include_filter      : Optional[ str ]   = None,
+                  wrapper_entity_ids  : FrozenSet[ str ]  = frozenset() ):
+        self._wrapper_entity_ids = frozenset( IntegrationKey.normalize( x ) for x in wrapper_entity_ids )
         if include_filter:
             self._allowed_domains, self._allowed_domain_classes = self.parse_include_filter( include_filter )
             self._use_allowlist = True
@@ -61,6 +66,8 @@ class HassStateFilter:
         return ( allowed_domains, allowed_domain_classes )
 
     def is_allowed( self, hass_state : HassState ) -> bool:
+        if IntegrationKey.normalize( hass_state.entity_id ) in self._wrapper_entity_ids:
+            return False
         if not self._use_allowlist:
             return bool( hass_state.domain not in self.IGNORE_DOMAINS )
         if hass_state.domain in self._allowed_domains:
@@ -320,28 +327,33 @@ class HassDeviceGrouper:
     def group( cls,
                hass_entity_id_to_state          : Dict[ str, HassState ],
                include_filter                   : Optional[ str ]                         = None,
-               imported_entity_id_to_device_id  : Optional[ Dict[ str, str ] ]            = None,
-               entity_id_to_ha_device           : Optional[ Dict[ str, HassDeviceInfo ] ] = None,
+               imported_entity_id_to_device_id  : Optional[ Dict[ str, str ] ]      = None,
+               entity_registry                  : Optional[ HassEntityRegistry ]    = None,
                ) -> HassGroupingResult:
         """
         ``imported_entity_id_to_device_id`` maps each already-imported
         HA entity_id to the integration name of the HI entity owning
         it (see ``HassConnector.load_imported_entity_id_to_device_id``).
-        ``entity_id_to_ha_device`` is HA's device registry (see
-        ``HassManager.fetch_entity_id_to_ha_device``); empty when it
-        could not be read, which leaves grouping to the other rules.
+        ``entity_registry`` is what HA's registries say (see
+        ``HassManager.fetch_entity_registry``); empty when it could not
+        be read, which leaves grouping to the other rules.
         """
+        if entity_registry is None:
+            entity_registry = HassEntityRegistry()
         imported_entity_id_to_device_id = {
             IntegrationKey.normalize( entity_id ): device_id
             for entity_id, device_id in ( imported_entity_id_to_device_id or dict() ).items()
         }
-        state_filter = HassStateFilter( include_filter = include_filter )
+        state_filter = HassStateFilter(
+            include_filter = include_filter,
+            wrapper_entity_ids = entity_registry.wrapper_entity_ids,
+        )
         hass_state_list = [
             hass_state for hass_state in hass_entity_id_to_state.values()
             if state_filter.is_allowed( hass_state )
         ]
         rule_list = [
-            HaDeviceRule( entity_id_to_ha_device or dict(), imported_entity_id_to_device_id ),
+            HaDeviceRule( entity_registry.entity_id_to_device, imported_entity_id_to_device_id ),
             ImportedStateRule( imported_entity_id_to_device_id ),
             InsteonAddressRule(),
             EntityNameRule(),

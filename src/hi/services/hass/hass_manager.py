@@ -28,7 +28,7 @@ from .enums import HassAttributeType
 from .hass_client import HassClient
 from .hass_client_factory import HassClientFactory
 from .hass_metadata import HassMetaData
-from .hass_models import HassApi, HassDeviceInfo, HassState
+from .hass_models import HassApi, HassEntityRegistry, HassState
 
 logger = logging.getLogger(__name__)
 
@@ -274,24 +274,24 @@ class HassManager( SingletonManager, AggregateHealthProvider, ApiHealthStatusPro
         """
         return await self.run_network_io( self.fetch_hass_states_from_api, verbose = verbose )
     
-    def fetch_entity_id_to_ha_device( self ) -> Dict[ str, HassDeviceInfo ]:
+    def fetch_entity_registry( self ) -> HassEntityRegistry:
         """
-        Each HA entity's device, from HA's device registry, for
-        grouping at sync time (never needed while polling). Empty
-        when it cannot be read, so grouping falls back to its other
-        rules rather than failing the sync.
+        HA's entity and device registry info, for grouping and import
+        at sync time (never needed while polling). Empty when it
+        cannot be read, so grouping and import fall back to their
+        heuristics rather than failing the sync.
         """
         if not self.hass_client:
-            return {}
+            return HassEntityRegistry()
         try:
-            with self.api_call_context( 'hass_entity_devices' ):
-                return self.hass_client.entity_devices()
+            with self.api_call_context( 'hass_entity_registry' ):
+                return self.hass_client.entity_registry()
         except Exception as e:
-            logger.warning( f'Could not read Home Assistant devices; grouping without them: {e}' )
-            return {}
+            logger.warning( f'Could not read Home Assistant registries; grouping without them: {e}' )
+            return HassEntityRegistry()
 
-    async def fetch_entity_id_to_ha_device_async( self ) -> Dict[ str, HassDeviceInfo ]:
-        return await self.run_network_io( self.fetch_entity_id_to_ha_device )
+    async def fetch_entity_registry_async( self ) -> HassEntityRegistry:
+        return await self.run_network_io( self.fetch_entity_registry )
 
     def test_client_with_attributes(
             self,

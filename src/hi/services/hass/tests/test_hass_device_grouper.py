@@ -4,7 +4,7 @@ from django.test import SimpleTestCase
 
 from hi.services.hass.hass_converter import HassConverter
 from hi.services.hass.hass_device_grouper import HassDeviceGrouper
-from hi.services.hass.hass_models import HassDeviceInfo
+from hi.services.hass.hass_models import HassDeviceInfo, HassEntityRegistry
 
 logging.disable( logging.CRITICAL )
 
@@ -168,7 +168,7 @@ class TestHassDeviceGrouperHaDevices( SimpleTestCase ):
         result = HassDeviceGrouper.group(
             hass_entity_id_to_state = { x.entity_id: x for x in hass_state_list },
             imported_entity_id_to_device_id = imported_entity_id_to_device_id,
-            entity_id_to_ha_device = entity_id_to_ha_device,
+            entity_registry = HassEntityRegistry( entity_id_to_device = entity_id_to_ha_device ),
         )
         groups = {
             device_id: sorted( x.entity_id for x in hass_device.hass_state_list )

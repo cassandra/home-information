@@ -528,6 +528,7 @@ class HassConverter:
                 entiity_controllers.update({ x.integration_key: x for x in entity_state.controllers.all() })
                 continue
 
+            redundant_light_entity_ids = cls._redundant_light_entity_ids( hass_device.hass_state_list )
             new_hass_state_list = list()
             seen_state_integration_keys = set()
             for hass_state in hass_device.hass_state_list:
@@ -625,7 +626,7 @@ class HassConverter:
                     )
                     for new_model in created:
                         messages.append( f'Added substate model {new_model}' )
-                else:
+                elif hass_state.entity_id not in redundant_light_entity_ids:
                     messages.append( f'Missing sensors/controllers for {entity}. Adding {hass_state}' )
                     new_hass_state_list.append( hass_state )
                     
@@ -639,19 +640,48 @@ class HassConverter:
                     add_alarm_events = False,
                 )
             
+            affected_entity_state_ids = set()
             for integration_key, sensor in entiity_sensors.items():
                 if integration_key not in seen_state_integration_keys:
                     messages.append(f'Removing sensor {sensor} from {entity}' )
+                    affected_entity_state_ids.add( sensor.entity_state_id )
                     sensor.delete()
                 continue
 
             for integration_key, controller in entiity_controllers.items():
                 if integration_key not in seen_state_integration_keys:
                     messages.append(f'Removing controller {controller} from {entity}' )
+                    affected_entity_state_ids.add( controller.entity_state_id )
                     controller.delete()
                 continue
 
+            # A state left with no sensor or controller came only from
+            # the removed HA state; leaving it would show a dead state.
+            for entity_state in EntityState.objects.filter( id__in = affected_entity_state_ids ):
+                if not entity_state.sensors.exists() and not entity_state.controllers.exists():
+                    messages.append( f'Removing state {entity_state} from {entity}' )
+                    entity_state.delete()
+                continue
+
         return messages
+
+    @classmethod
+    def _redundant_light_entity_ids( cls, hass_state_list : List[ HassState ] ) -> Set[ str ]:
+        """
+        Fallback for when HA's registries could not be read (otherwise
+        the wrapper entities never reach the converter; see
+        ``HassEntityRegistry``). A device with both a ``switch`` and a
+        ``light`` state is taken to be one switch that HA also presents
+        as a light, so its light states are not imported: they would
+        give HI two states controlling the same load. Lights without
+        a switch (e.g., dimmers) are kept.
+        """
+        if not any( x.domain == HassApi.SWITCH_DOMAIN for x in hass_state_list ):
+            return set()
+        return {
+            hass_state.entity_id for hass_state in hass_state_list
+            if hass_state.domain == HassApi.LIGHT_DOMAIN
+        }
 
     @classmethod
     def _is_insteon_keyed( cls, entity : Entity ) -> bool:
@@ -669,45 +699,12 @@ class HassConverter:
         Some may have also require a Controller.
         """
         
-        # Observations:
-        #
-        #   - Some insteon light switches have both a 'switch' and 'light'
-        #     HAss state.  These are just one actualy device state but HAss
-        #     create duplicates to allow the switch to be treated as a
-        #     "light" or something else if it is controlling something
-        #     else. Thus, this is a HAss-internal artifact and not an
-        #     instrinsic state of the device.
-        #
-        #   - Some light switches only have 'light' HAss state. e.g., Dimmers
-        #
-        # To deal with this, we have a special case so that we only create
-        # one underlying EntityState and Sensor for the two different HAss
-        # perspectives.  A HassState is really the equivalent of a Sensor
-        # in our data model and we do not need the duplicates that are just
-        # a HAss-specific need.
-
-        prefixes_seen = set()
-        ignore_light_state_prefixes = set()
-        
-        for hass_state in hass_state_list:
-            
-            if (( hass_state.domain == HassApi.SWITCH_DOMAIN )
-                and ( HassApi.LIGHT_DOMAIN in prefixes_seen )):
-                ignore_light_state_prefixes.add( HassApi.LIGHT_DOMAIN )
-
-            elif (( hass_state.domain == HassApi.LIGHT_DOMAIN )
-                  and ( HassApi.SWITCH_DOMAIN in prefixes_seen )):
-                ignore_light_state_prefixes.add( HassApi.LIGHT_DOMAIN )
-
-            prefixes_seen.add( hass_state.domain )
-            continue
-        
+        redundant_light_entity_ids = cls._redundant_light_entity_ids( hass_state_list )
         prefix_to_entity_state = dict()
         for hass_state in hass_state_list:
             state_integration_key = cls.hass_state_to_integration_key( hass_state = hass_state )
 
-            if (( hass_state.domain == HassApi.LIGHT_DOMAIN )
-                and ( hass_state.domain in ignore_light_state_prefixes )):
+            if hass_state.entity_id in redundant_light_entity_ids:
                 continue
 
             state_specs = cls._state_specs_for_hass_state( hass_state )

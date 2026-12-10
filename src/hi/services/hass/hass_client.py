@@ -4,7 +4,7 @@ from requests import get, post
 from typing import Dict, List, Optional, Tuple
 
 from .hass_converter import HassConverter
-from .hass_models import HassDeviceInfo, HassState
+from .hass_models import HassDeviceInfo, HassEntityRegistry, HassState
 
 logger = logging.getLogger(__name__)
 
@@ -20,11 +20,12 @@ class HassClient:
 
     TRACE = False  # For debugging
 
-    # Renders ``[[entity_id, device_id, device_name], ...]`` for every
-    # entity that belongs to an HA device. ``/api/states`` does not
-    # expose the device registry; the template API is the REST-only
-    # way to read it.
-    ENTITY_DEVICES_TEMPLATE = (
+    # Renders ``{"devices": [[entity_id, device_id, device_name], ...],
+    # "wrappers": [entity_id, ...]}``: the device of every entity that
+    # belongs to one, and the entities HA's switch_as_x helper creates
+    # to re-present a switch. ``/api/states`` exposes neither; the
+    # template API is the REST-only way to read HA's registries.
+    ENTITY_REGISTRY_TEMPLATE = (
         "{%- set ns = namespace(rows=[]) -%}"
         "{%- for s in states -%}"
         "{%- set d = device_id(s.entity_id) -%}"
@@ -33,7 +34,7 @@ class HassClient:
         " device_attr(d, 'name_by_user') or device_attr(d, 'name')]] -%}"
         "{%- endif -%}"
         "{%- endfor -%}"
-        "{{ ns.rows | tojson }}"
+        "{{ {'devices': ns.rows, 'wrappers': integration_entities('switch_as_x')} | tojson }}"
     )
 
     def __init__( self, api_options : Dict[ str, str ], timeout_secs : Optional[float] = None ):
@@ -86,10 +87,10 @@ class HassClient:
             logger.debug( f'HAss Response = {response.text}' )
         return [ HassConverter.create_hass_state(x) for x in data ]
 
-    def entity_devices(self) -> Dict[ str, HassDeviceInfo ]:
+    def entity_registry(self) -> HassEntityRegistry:
         """
-        Map each HA entity_id to the HA device it belongs to. Entities
-        without a device are absent. Raises on any failure: request
+        Read each HA entity's device, and which entities are switch
+        wrappers, from HA's registries. Raises on any failure: request
         errors as ``requests`` raises them, ``ValueError`` for an
         error status (e.g., HA too old for the template functions,
         token not allowed to render templates) or a malformed
@@ -102,7 +103,7 @@ class HassClient:
         url = f'{self._api_base_url}/api/template'
         response = post(
             url,
-            json = { 'template': self.ENTITY_DEVICES_TEMPLATE },
+            json = { 'template': self.ENTITY_REGISTRY_TEMPLATE },
             headers = self._headers,
             timeout = self._timeout_secs,
         )
@@ -111,31 +112,40 @@ class HassClient:
                 f'HASS template render failed: {response.status_code} {response.text}'
             )
         try:
-            row_list = json.loads( response.text )
+            data = json.loads( response.text )
         except json.JSONDecodeError as e:
-            raise ValueError( f'HASS entity devices response was not valid JSON: {e}' ) from e
-        if not isinstance( row_list, list ):
-            raise ValueError( 'HASS entity devices response was not a list.' )
+            raise ValueError( f'HASS entity registry response was not valid JSON: {e}' ) from e
+        if not isinstance( data, dict ):
+            raise ValueError( 'HASS entity registry response was not an object.' )
+        row_list = data.get( 'devices' )
+        wrapper_list = data.get( 'wrappers' )
+        if not isinstance( row_list, list ) or not isinstance( wrapper_list, list ):
+            raise ValueError( 'HASS entity registry response is missing its devices or wrappers list.' )
+        if not all( isinstance( x, str ) and x for x in wrapper_list ):
+            raise ValueError( f'HASS entity registry response has a malformed wrapper id: {wrapper_list}' )
 
         entity_id_to_device = dict()
         for row in row_list:
             entity_id, device_info = self._parse_entity_device_row( row )
             entity_id_to_device[ entity_id ] = device_info
             continue
-        return entity_id_to_device
+        return HassEntityRegistry(
+            entity_id_to_device = entity_id_to_device,
+            wrapper_entity_ids = frozenset( wrapper_list ),
+        )
 
     @staticmethod
     def _parse_entity_device_row( row ) -> Tuple[ str, HassDeviceInfo ]:
         """One ``[entity_id, device_id, device_name]`` row; the name
         may be null for a device HA has no name for."""
         if not isinstance( row, list ) or len( row ) != 3:
-            raise ValueError( f'HASS entity devices row is not a 3-item list: {row}' )
+            raise ValueError( f'HASS entity registry device row is not a 3-item list: {row}' )
         entity_id, ha_device_id, name = row
         for value in ( entity_id, ha_device_id ):
             if not isinstance( value, str ) or not value:
-                raise ValueError( f'HASS entity devices row has a missing id: {row}' )
+                raise ValueError( f'HASS entity registry device row has a missing id: {row}' )
         if name is not None and not isinstance( name, str ):
-            raise ValueError( f'HASS entity devices row has a non-text name: {row}' )
+            raise ValueError( f'HASS entity registry device row has a non-text name: {row}' )
         return entity_id, HassDeviceInfo( ha_device_id = ha_device_id, name = name or None )
 
     def ping(self) -> None:

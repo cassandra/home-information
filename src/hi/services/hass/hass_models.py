@@ -1,5 +1,5 @@
-from dataclasses import dataclass
-from typing import Dict, Optional
+from dataclasses import dataclass, field
+from typing import Dict, FrozenSet, Optional
 
 
 class HassApi:
@@ -264,6 +264,23 @@ class HassDeviceInfo:
 
     ha_device_id  : str
     name          : Optional[ str ]
+
+
+@dataclass( frozen = True )
+class HassEntityRegistry:
+    """
+    What HI reads from Home Assistant's entity and device registries,
+    which ``/api/states`` does not expose. Empty when it could not be
+    read; grouping and import then fall back to their heuristics.
+
+    ``wrapper_entity_ids``: entities that only re-present another HA
+    entity, e.g. a ``switch`` shown as a ``light`` by HA's "change
+    device type of a switch" helper (``switch_as_x``). Importing them
+    would give HI two states controlling the same load.
+    """
+
+    entity_id_to_device  : Dict[ str, HassDeviceInfo ] = field( default_factory = dict )
+    wrapper_entity_ids   : FrozenSet[ str ]            = frozenset()
 
 
 @dataclass

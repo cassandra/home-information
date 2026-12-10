@@ -13,6 +13,7 @@ from hi.services.hass.enums import HassAttributeType
 from hi.services.hass.hass_client import HassClient
 from hi.services.hass.hass_manager import HassManager
 from hi.services.hass.hass_metadata import HassMetaData
+from hi.services.hass.hass_models import HassEntityRegistry
 
 logging.disable(logging.CRITICAL)
 
@@ -898,9 +899,9 @@ class TestHassManagerComplexBusinessLogic(TestCase):
         self.assertGreater(len(results), 0)
 
 
-class TestHassManagerEntityDevices(TestCase):
-    """The device lookup must never fail a sync: any problem yields
-    an empty map so grouping falls back to its other rules."""
+class TestHassManagerEntityRegistry(TestCase):
+    """The registry lookup must never fail a sync: any problem yields
+    an empty registry so grouping and import fall back to heuristics."""
 
     def setUp(self):
         HassManager._instance = None
@@ -908,16 +909,16 @@ class TestHassManagerEntityDevices(TestCase):
         self.manager = HassManager()
 
     def test_client_result_is_returned(self):
-        device_map = {'sensor.x': Mock()}
+        entity_registry = HassEntityRegistry(wrapper_entity_ids=frozenset({'light.x'}))
         self.manager._hass_client = Mock()
-        self.manager._hass_client.entity_devices.return_value = device_map
-        self.assertIs(self.manager.fetch_entity_id_to_ha_device(), device_map)
+        self.manager._hass_client.entity_registry.return_value = entity_registry
+        self.assertIs(self.manager.fetch_entity_registry(), entity_registry)
 
-    def test_client_failure_falls_back_to_empty_map(self):
+    def test_client_failure_falls_back_to_empty_registry(self):
         self.manager._hass_client = Mock()
-        self.manager._hass_client.entity_devices.side_effect = ValueError('HASS template render failed: 401')
-        self.assertEqual(self.manager.fetch_entity_id_to_ha_device(), {})
+        self.manager._hass_client.entity_registry.side_effect = ValueError('HASS template render failed: 401')
+        self.assertEqual(self.manager.fetch_entity_registry(), HassEntityRegistry())
 
-    def test_no_client_gives_empty_map(self):
+    def test_no_client_gives_empty_registry(self):
         self.manager._hass_client = None
-        self.assertEqual(self.manager.fetch_entity_id_to_ha_device(), {})
+        self.assertEqual(self.manager.fetch_entity_registry(), HassEntityRegistry())

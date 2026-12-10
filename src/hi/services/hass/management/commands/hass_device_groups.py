@@ -21,7 +21,7 @@ class Command( BaseCommand, CommandLoggerMixin ):
         parser.add_argument(
             '--devices',
             action = 'store_true',
-            help = "Instead, show each HA entity's device as read from HA's device registry.",
+            help = "Instead, show each HA entity's device, and wrapper entities, as read from HA's registries.",
         )
         return
 
@@ -39,7 +39,7 @@ class Command( BaseCommand, CommandLoggerMixin ):
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = hass_manager.include_filter,
             imported_entity_id_to_device_id = HassConnector().load_imported_entity_id_to_device_id(),
-            entity_id_to_ha_device = hass_manager.fetch_entity_id_to_ha_device(),
+            entity_registry = hass_manager.fetch_entity_registry(),
         )
         hass_device_id_to_device = grouping_result.device_id_to_device
 
@@ -64,13 +64,16 @@ class Command( BaseCommand, CommandLoggerMixin ):
     def _show_ha_devices( self, hass_manager : HassManager ):
         # Raw client call: a failure should show here, not be
         # swallowed by the manager's fallback.
-        entity_id_to_device = hass_manager.hass_client.entity_devices()
+        entity_registry = hass_manager.hass_client.entity_registry()
+        entity_id_to_device = entity_registry.entity_id_to_device
         for entity_id, device_info in sorted(
                 entity_id_to_device.items(),
                 key = lambda item: ( item[1].name or '', item[1].ha_device_id, item[0] ) ):
-            self.stdout.write( f'{device_info.ha_device_id}  "{device_info.name}"  {entity_id}' )
+            wrapper_note = '  (wrapper, not imported)' if entity_id in entity_registry.wrapper_entity_ids else ''
+            self.stdout.write( f'{device_info.ha_device_id}  "{device_info.name}"  {entity_id}{wrapper_note}' )
             continue
         device_count = len({ x.ha_device_id for x in entity_id_to_device.values() })
         self.stdout.write( f'\nEntities with a device: {len( entity_id_to_device )}' )
         self.stdout.write( f'Devices: {device_count}' )
+        self.stdout.write( f'Wrapper entities: {len( entity_registry.wrapper_entity_ids )}' )
         return

@@ -105,7 +105,7 @@ class HassConnector( IntegrationConnector, HassMixin ):
         hass_entity_id_to_state = await hass_manager.fetch_hass_states_from_api_async(
             verbose = False,
         )
-        entity_id_to_ha_device = await hass_manager.fetch_entity_id_to_ha_device_async()
+        entity_registry = await hass_manager.fetch_entity_registry_async()
         imported_entity_id_to_device_id = await sync_to_async(
             self.load_imported_entity_id_to_device_id
         )()
@@ -113,7 +113,7 @@ class HassConnector( IntegrationConnector, HassMixin ):
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = hass_manager.include_filter,
             imported_entity_id_to_device_id = imported_entity_id_to_device_id,
-            entity_id_to_ha_device = entity_id_to_ha_device,
+            entity_registry = entity_registry,
         )
         upstream_keys = {
             HassConverter.hass_device_to_integration_key( hass_device )
@@ -167,7 +167,7 @@ class HassConnector( IntegrationConnector, HassMixin ):
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = include_filter,
             imported_entity_id_to_device_id = self.load_imported_entity_id_to_device_id(),
-            entity_id_to_ha_device = hass_manager.fetch_entity_id_to_ha_device(),
+            entity_registry = hass_manager.fetch_entity_registry(),
         )
         hass_device_id_to_device = grouping_result.device_id_to_device
         result.info_list.append( f'Found {len(hass_device_id_to_device)} current Home Assistant devices.' )

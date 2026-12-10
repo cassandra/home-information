@@ -104,3 +104,15 @@ class TestHassStateFilterIsAllowed( SimpleTestCase ):
         self.assertTrue( state_filter.is_allowed( self._mock_state( 'light' )))
         self.assertFalse( state_filter.is_allowed( self._mock_state( 'automation' )))
         return
+
+    def test_wrapper_entities_are_rejected_even_when_allowed( self ):
+        state = self._mock_state( 'light' )
+        state.entity_id = 'light.switchlinc_relay_18_36_41'
+        for include_filter in ( None, 'light' ):
+            with self.subTest( include_filter = include_filter ):
+                state_filter = HassStateFilter(
+                    include_filter = include_filter,
+                    wrapper_entity_ids = frozenset({ 'light.switchlinc_relay_18_36_41' }),
+                )
+                self.assertFalse( state_filter.is_allowed( state ))
+        return
