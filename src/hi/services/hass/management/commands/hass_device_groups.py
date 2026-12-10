@@ -2,7 +2,9 @@ from django.core.management.base import BaseCommand, CommandError
 
 from hi.apps.common.command_utils import CommandLoggerMixin
 
+from hi.services.hass.hass_connector import HassConnector
 from hi.services.hass.hass_converter import HassConverter
+from hi.services.hass.hass_device_grouper import HassDeviceGrouper
 from hi.services.hass.hass_manager import HassManager
 
 
@@ -22,9 +24,10 @@ class Command( BaseCommand, CommandLoggerMixin ):
             raise CommandError( 'Home Assistant integration is not configured or not enabled.' )
 
         hass_entity_id_to_state = hass_manager.fetch_hass_states_from_api( verbose = False )
-        hass_device_id_to_device = HassConverter.hass_states_to_hass_devices(
+        hass_device_id_to_device = HassDeviceGrouper.group(
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = hass_manager.include_filter,
+            imported_entity_id_to_device_id = HassConnector().load_imported_entity_id_to_device_id(),
         )
 
         for device_id in sorted( hass_device_id_to_device.keys() ):

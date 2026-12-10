@@ -6,6 +6,7 @@ from hi.apps.control.one_click_control_service import OneClickControlService
 from hi.apps.entity.enums import EntityStateRole
 from hi.apps.entity.models import EntityState
 from hi.services.hass.hass_converter import HassConverter
+from hi.services.hass.hass_device_grouper import HassDeviceGrouper
 
 logging.disable(logging.CRITICAL)
 
@@ -27,7 +28,7 @@ def _hass_state(entity_id, insteon_group, state='off', **attributes):
 
 
 def _device(hass_states):
-    devices = HassConverter.hass_states_to_hass_devices({
+    devices = HassDeviceGrouper.group({
         hass_state.entity_id: hass_state for hass_state in hass_states
     })
     assert len(devices) == 1

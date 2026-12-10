@@ -14,6 +14,7 @@ from hi.services.hass.hass_connector import HassConnector
 from hi.services.hass.hass_converter import HassConverter
 from hi.services.hass.hass_models import HassState
 from hi.services.hass.integration import HassGateway
+from hi.testing.async_task_utils import AsyncTaskTestCase
 
 logging.disable(logging.CRITICAL)
 
@@ -186,20 +187,19 @@ class TestHassConnectorTransactionBehavior(TestCase):
         hass_state.state_value = state
         hass_state.entity_name_sans_prefix = entity_id.split('.', 1)[1]
         hass_state.entity_name_sans_suffix = hass_state.entity_name_sans_prefix
-        hass_state.device_group_id = None
+        hass_state.insteon_address = None
         hass_state.attributes = {}
         hass_state.device_class = None
         hass_state.friendly_name = None
         return hass_state
 
 
-class TestHassConnectorRegroupedDeviceConflict(TestCase):
-    """Issue #422 regression: HA reports an imported Insteon device's
-    state without its Insteon address (e.g., a restored/unavailable
-    registry entry), so the state regroups under a name-based device
-    id. The sync must leave the existing entity and its history
-    untouched, report the conflict, and still process other devices,
-    instead of failing on the sensor key unique constraint."""
+class TestHassConnectorUnavailableImportedDevice(TestCase):
+    """Issue #422 / #507: HA restores an offline device's state
+    without its integration attributes (no Insteon address, no fan
+    substate attributes). The state must stay with the entity that
+    imported it, with no conflict, and its existing models, history
+    and Insteon address must be kept until the device is back."""
 
     def _hass_state(self, entity_id, state, attributes):
         return HassConverter.create_hass_state({
@@ -223,7 +223,7 @@ class TestHassConnectorRegroupedDeviceConflict(TestCase):
         with patch.object(synchronizer, 'hass_manager', return_value=mock_manager):
             return synchronizer._sync_impl(is_initial_connect=False)
 
-    def test_regrouped_device_is_reported_and_left_untouched(self):
+    def test_unavailable_door_without_insteon_address_keeps_its_entity(self):
         door_entity_id = 'binary_sensor.open_close_sensor_2d_79_55'
         synchronizer = HassConnector()
         imported = self._sync_with_states(synchronizer, [
@@ -246,37 +246,25 @@ class TestHassConnectorRegroupedDeviceConflict(TestCase):
         ])
 
         self.assertEqual(result.error_list, [])
-        self.assertEqual(len(result.conflict_list), 1)
-        self.assertIn(door_entity_id, result.conflict_list[0])
-        self.assertIn('Garage Outer Door', result.conflict_list[0])
+        self.assertEqual(result.conflict_list, [])
         self.assertEqual(result.removed_list, [])
         self.assertEqual(result.detached_list, [])
-        self.assertEqual(len(result.created_entities), 1)
-        self.assertTrue(
-            Sensor.objects.filter(
-                entity_state__entity=result.created_entities[0],
-                integration_name='switch.porch_light',
-            ).exists()
-        )
+        self.assertEqual(len(result.created_list), 1)
 
         door.refresh_from_db()
         self.assertEqual(door.integration_name, 'insteon:2d.79.55')
         self.assertTrue(
-            Sensor.objects.filter(
-                entity_state__entity=door,
-                integration_name=door_entity_id,
-            ).exists()
+            Sensor.objects.filter(entity_state__entity=door, integration_name=door_entity_id).exists()
         )
+        self.assertTrue(door.attributes.filter(name=HassConverter.INSTEON_ADDRESS_ATTR_NAME).exists())
         self.assertFalse(
             Entity.objects.filter(integration_name='open_close_sensor_2d_79_55').exists()
         )
 
-
-    def test_regrouped_fan_reporting_fewer_substates_is_still_a_conflict(self):
+    def test_unavailable_fan_keeps_its_substate_models(self):
         """An unavailable fan loses the attributes that imply its
-        substates, so the regrouped device would create only the bare
-        ``fan.x`` key -- no constraint collision, but the existing
-        entity would be removed. The state-level claim catches it."""
+        substates; the update must not prune them or add a bare
+        ``fan.x`` model in their place."""
         fan_entity_id = 'fan.bedroom_fan_aa_bb_cc'
         synchronizer = HassConnector()
         imported = self._sync_with_states(synchronizer, [
@@ -289,9 +277,10 @@ class TestHassConnectorRegroupedDeviceConflict(TestCase):
             }),
         ])
         fan = imported.created_entities[0]
-        self.assertFalse(
-            Controller.objects.filter(entity_state__entity=fan, integration_name=fan_entity_id).exists()
+        controller_ids_before = set(
+            Controller.objects.filter(entity_state__entity=fan).values_list('id', flat=True)
         )
+        self.assertTrue(controller_ids_before)
 
         result = self._sync_with_states(synchronizer, [
             self._hass_state(fan_entity_id, 'unavailable', {
@@ -300,11 +289,14 @@ class TestHassConnectorRegroupedDeviceConflict(TestCase):
             }),
         ])
 
-        self.assertEqual(len(result.conflict_list), 1)
-        self.assertIn('Bedroom Fan', result.conflict_list[0])
+        self.assertEqual(result.conflict_list, [])
         self.assertEqual(result.created_list, [])
         self.assertEqual(result.removed_list, [])
         self.assertEqual(result.detached_list, [])
+        self.assertEqual(
+            set(Controller.objects.filter(entity_state__entity=fan).values_list('id', flat=True)),
+            controller_ids_before,
+        )
         self.assertTrue(Entity.objects.filter(id=fan.id, integration_name='insteon:aa.bb.cc').exists())
 
 
@@ -329,7 +321,7 @@ class TestHassConnectorErrorScenarios(TestCase):
         
         self.assertEqual(str(context.exception), "API connection failed")
     
-    @patch('hi.services.hass.hass_connector.HassConverter.hass_states_to_hass_devices')
+    @patch('hi.services.hass.hass_connector.HassDeviceGrouper.group')
     @patch.object(HassConnector, '_get_existing_hass_entities')
     @patch.object(HassConnector, 'hass_manager')
     def test_sync_impl_handles_converter_failure(
@@ -456,9 +448,6 @@ class TestHassConnectorSyncResultGrouping(TestCase):
         entity = self._entity('Front Camera', EntityType.CAMERA, 'camera.front')
         placement_input = self.synchronizer.group_entities_for_placement([entity])
         self.assertEqual(placement_input.groups[0].items[0].key, 'hass:camera.front')
-
-
-from hi.testing.async_task_utils import AsyncTaskTestCase
 
 
 class TestHassConnectorCheckNeedsSync(AsyncTaskTestCase):
