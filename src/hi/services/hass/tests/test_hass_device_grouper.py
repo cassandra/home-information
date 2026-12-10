@@ -57,9 +57,9 @@ class TestHassDeviceGrouper( SimpleTestCase ):
     def test_same_name_in_different_domains_forms_one_device( self ):
         groups = self._group([
             self._hass_state( 'light.porch' ),
-            self._hass_state( 'switch.porch' ),
+            self._hass_state( 'binary_sensor.porch' ),
         ])
-        self.assertEqual( groups, { 'porch': [ 'light.porch', 'switch.porch' ] })
+        self.assertEqual( groups, { 'porch': [ 'binary_sensor.porch', 'light.porch' ] })
         return
 
     def test_known_suffix_joins_base_name_in_either_order( self ):
@@ -101,6 +101,8 @@ class TestHassDeviceGrouper( SimpleTestCase ):
     def test_imported_states_keep_their_owning_device( self ):
         # The SwitchLinc case: a light wrapper (no Insteon address) and
         # the Insteon switch were imported together under a name key.
+        # (The light is dropped: no registry, so the switch/light
+        # fallback applies.)
         groups = self._group(
             [
                 self._hass_state( 'light.switchlinc_relay_18_36_41' ),
@@ -112,7 +114,7 @@ class TestHassDeviceGrouper( SimpleTestCase ):
             },
         )
         self.assertEqual( groups, {
-            'switchlinc_relay_18_36_41': [ 'light.switchlinc_relay_18_36_41', 'switch.switchlinc_relay_18_36_41' ],
+            'switchlinc_relay_18_36_41': [ 'switch.switchlinc_relay_18_36_41' ],
         })
         return
 
@@ -164,11 +166,13 @@ class TestHassDeviceGrouperHaDevices( SimpleTestCase ):
             'attributes': attributes,
         })
 
-    def _group( self, hass_state_list, entity_id_to_ha_device, imported_entity_id_to_device_id = None ):
+    def _group( self, hass_state_list, entity_id_to_ha_device, imported_entity_id_to_device_id = None,
+                include_filter = None ):
         result = HassDeviceGrouper.group(
             hass_entity_id_to_state = { x.entity_id: x for x in hass_state_list },
+            include_filter = include_filter,
             imported_entity_id_to_device_id = imported_entity_id_to_device_id,
-            entity_registry = HassEntityRegistry( entity_id_to_device = entity_id_to_ha_device ),
+            entity_registry = HassEntityRegistry( is_available = True, entity_id_to_device = entity_id_to_ha_device ),
         )
         groups = {
             device_id: sorted( x.entity_id for x in hass_device.hass_state_list )
@@ -278,3 +282,144 @@ class TestHassDeviceGrouperHaDevices( SimpleTestCase ):
             imported_entity_id_to_device_id = { door_entity_id: 'insteon:2d.6f.d5' },
         )
         self.assertEqual( groups, { 'insteon:2d.6f.d5': [ door_entity_id ] })
+
+    def test_regroup_into_an_existing_owner_keeps_that_owner( self ):
+        # The Insteon switch's entity is already keyed by its address,
+        # so the regrouped device keeps it; only the other owner goes.
+        hass_state_list = [
+            self._hass_state( 'switch.switchlinc_relay_18_36_41', insteon_address = '18.36.41' ),
+            self._hass_state( 'sensor.switchlinc_relay_18_36_41_power' ),
+        ]
+        result, groups = self._group(
+            hass_state_list,
+            entity_id_to_ha_device = { x.entity_id: self.DEN for x in hass_state_list },
+            imported_entity_id_to_device_id = {
+                'switch.switchlinc_relay_18_36_41': 'insteon:18.36.41',
+                'sensor.switchlinc_relay_18_36_41_power': 'switchlinc_relay_18_36_41_power',
+            },
+        )
+        self.assertEqual( groups, { 'insteon:18.36.41': sorted( x.entity_id for x in hass_state_list ) })
+        self.assertEqual( result.superseded_device_ids, { 'switchlinc_relay_18_36_41_power' })
+
+    def test_owner_also_holding_a_state_outside_the_ha_device_is_not_split( self ):
+        kitchen_device = HassDeviceInfo( ha_device_id = 'kitchendev', name = 'Kitchen' )
+        other_device = HassDeviceInfo( ha_device_id = 'otherdev', name = 'Other' )
+        hass_state_list = [ self._hass_state( 'light.kitchen' ), self._hass_state( 'sensor.kitchen_x' ) ]
+        imported = { 'light.kitchen': 'kitchen', 'sensor.kitchen_x': 'kitchen' }
+        for label, entity_id_to_ha_device, include_filter, expected in (
+                ( 'state with no HA device',
+                  { 'light.kitchen': kitchen_device }, None,
+                  [ 'light.kitchen', 'sensor.kitchen_x' ] ),
+                ( 'state of another HA device, filtered out',
+                  { 'light.kitchen': kitchen_device, 'sensor.kitchen_x': other_device }, 'light',
+                  [ 'light.kitchen' ] ),
+        ):
+            with self.subTest( label ):
+                result, groups = self._group(
+                    hass_state_list,
+                    entity_id_to_ha_device = entity_id_to_ha_device,
+                    imported_entity_id_to_device_id = imported,
+                    include_filter = include_filter,
+                )
+                self.assertEqual( groups, { 'kitchen': expected })
+                self.assertEqual( result.superseded_device_ids, set() )
+            continue
+
+    def test_ha_device_with_an_owner_also_holding_another_device_is_left_alone( self ):
+        hass_state_list = [
+            self._hass_state( 'sensor.cart_status' ),
+            self._hass_state( 'sensor.cart_raid' ),
+            self._hass_state( 'light.desk' ),
+        ]
+        result, groups = self._group(
+            hass_state_list,
+            entity_id_to_ha_device = {
+                'sensor.cart_status': self.CART,
+                'sensor.cart_raid': self.CART,
+                'light.desk': HassDeviceInfo( ha_device_id = 'deskdev', name = 'Desk' ),
+            },
+            imported_entity_id_to_device_id = {
+                'sensor.cart_status': 'cart',
+                'sensor.cart_raid': 'desk',
+                'light.desk': 'desk',
+            },
+        )
+        self.assertEqual( groups, { 'cart': [ 'sensor.cart_status' ], 'desk': [ 'light.desk', 'sensor.cart_raid' ] })
+        self.assertEqual( result.superseded_device_ids, set() )
+
+    def test_new_ha_device_with_several_insteon_addresses_is_keyed_by_ha_device( self ):
+        hass_state_list = [
+            self._hass_state( 'switch.hub_a', insteon_address = '11.11.11' ),
+            self._hass_state( 'switch.hub_b', insteon_address = '22.22.22' ),
+        ]
+        _, groups = self._group(
+            hass_state_list,
+            entity_id_to_ha_device = { x.entity_id: self.DEN for x in hass_state_list },
+        )
+        self.assertEqual( groups, { 'hadevice:dendev': [ 'switch.hub_a', 'switch.hub_b' ] })
+
+
+class TestHassDeviceGrouperSwitchWrappers( SimpleTestCase ):
+    """One HA switch can also appear as a light (switch_as_x); only one
+    state per load is grouped."""
+
+    SWITCH = 'switch.fireplace'
+    LIGHT = 'light.fireplace'
+    FIREPLACE = HassDeviceInfo( ha_device_id = 'fireplacedev', name = 'Fireplace Light' )
+
+    def _hass_state( self, entity_id ):
+        return HassConverter.create_hass_state({ 'entity_id': entity_id, 'state': 'on', 'attributes': {} })
+
+    def _group( self, entity_id_list, entity_registry, include_filter = None ):
+        result = HassDeviceGrouper.group(
+            hass_entity_id_to_state = { x: self._hass_state( x ) for x in entity_id_list },
+            include_filter = include_filter,
+            entity_registry = entity_registry,
+        )
+        groups = {
+            device_id: sorted( x.entity_id for x in hass_device.hass_state_list )
+            for device_id, hass_device in result.device_id_to_device.items()
+        }
+        return result, groups
+
+    def _registry( self, wrapper_entity_ids = () ):
+        return HassEntityRegistry(
+            is_available = True,
+            entity_id_to_device = { self.SWITCH: self.FIREPLACE, self.LIGHT: self.FIREPLACE },
+            wrapper_entity_ids = frozenset( wrapper_entity_ids ),
+        )
+
+    def test_without_registry_a_light_beside_a_switch_is_dropped( self ):
+        for entity_id_list in ( [ self.SWITCH, self.LIGHT ], [ self.LIGHT, self.SWITCH ] ):
+            with self.subTest( order = entity_id_list ):
+                result, groups = self._group( entity_id_list, HassEntityRegistry() )
+                self.assertEqual( groups, { 'fireplace': [ self.SWITCH ] })
+                self.assertEqual( result.duplicate_entity_ids, { self.LIGHT })
+            continue
+
+    def test_without_registry_a_light_alone_is_kept( self ):
+        _, groups = self._group( [ 'light.dimmer' ], HassEntityRegistry() )
+        self.assertEqual( groups, { 'dimmer': [ 'light.dimmer' ] })
+
+    def test_with_registry_a_real_light_beside_a_switch_is_kept( self ):
+        # E.g., a dimmer whose HA device also has a configuration switch.
+        result, groups = self._group( [ self.SWITCH, self.LIGHT ], self._registry() )
+        self.assertEqual( groups, { 'hadevice:fireplacedev': [ self.LIGHT, self.SWITCH ] })
+        self.assertEqual( result.duplicate_entity_ids, set() )
+
+    def test_wrapper_is_dropped_when_its_switch_is_grouped( self ):
+        result, groups = self._group( [ self.SWITCH, self.LIGHT ], self._registry({ self.LIGHT }) )
+        self.assertEqual( groups, { 'hadevice:fireplacedev': [ self.SWITCH ] })
+        self.assertEqual( result.duplicate_entity_ids, { self.LIGHT })
+
+    def test_wrapper_is_kept_when_its_switch_is_not_grouped( self ):
+        for label, entity_id_list, include_filter in (
+                ( 'switch filtered out', [ self.SWITCH, self.LIGHT ], 'light' ),
+                ( 'switch absent', [ self.LIGHT ], None ),
+        ):
+            with self.subTest( label ):
+                result, groups = self._group( entity_id_list, self._registry({ self.LIGHT }), include_filter )
+                self.assertEqual( groups, { 'hadevice:fireplacedev': [ self.LIGHT ] })
+                self.assertEqual( result.duplicate_entity_ids, set() )
+            continue
+

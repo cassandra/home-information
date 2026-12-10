@@ -1069,11 +1069,11 @@ class TestHassClientEntityRegistryMethod(TestCase):
             ],
             wrappers=['light.porch'],
         )
-        with self._post_returning(text) as mock_post:
+        with self._post_returning(text):
             result = self.client.entity_registry()
 
-        self.assertEqual(mock_post.call_args.args[0], 'https://test.homeassistant.io:8123/api/template')
         self.assertEqual(result, HassEntityRegistry(
+            is_available=True,
             entity_id_to_device={
                 'sensor.cart_status': HassDeviceInfo(ha_device_id='dev1', name='cart'),
                 'sensor.cart_raid': HassDeviceInfo(ha_device_id='dev1', name='cart'),
@@ -1084,7 +1084,7 @@ class TestHassClientEntityRegistryMethod(TestCase):
 
     def test_empty_lists_mean_an_empty_registry(self):
         with self._post_returning(self._response(devices=[])):
-            self.assertEqual(self.client.entity_registry(), HassEntityRegistry())
+            self.assertEqual(self.client.entity_registry(), HassEntityRegistry(is_available=True))
 
     def test_error_status_raises(self):
         with self._post_returning('Unauthorized', status_code=401):

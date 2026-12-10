@@ -130,6 +130,7 @@ class HassClient:
             entity_id_to_device[ entity_id ] = device_info
             continue
         return HassEntityRegistry(
+            is_available = True,
             entity_id_to_device = entity_id_to_device,
             wrapper_entity_ids = frozenset( wrapper_list ),
         )

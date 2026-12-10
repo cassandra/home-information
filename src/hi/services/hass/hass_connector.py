@@ -167,21 +167,19 @@ class HassConnector( IntegrationConnector, HassMixin ):
         result.info_list.append( f'Found {len(integration_key_to_entity)} existing Home Assistant items.' )
 
         include_filter = hass_manager.include_filter
-        entity_registry = hass_manager.fetch_entity_registry()
         grouping_result = HassDeviceGrouper.group(
             hass_entity_id_to_state = hass_entity_id_to_state,
             include_filter = include_filter,
             imported_entity_id_to_device_id = self.load_imported_entity_id_to_device_id(),
-            entity_registry = entity_registry,
+            entity_registry = hass_manager.fetch_entity_registry(),
         )
         hass_device_id_to_device = grouping_result.device_id_to_device
         result.info_list.append( f'Found {len(hass_device_id_to_device)} current Home Assistant devices.' )
 
         if include_filter:
-            # Wrapper entities are skipped whatever the filter says, so
-            # they are not counted against it.
-            wrapper_count = len( hass_entity_id_to_state.keys() & entity_registry.wrapper_entity_ids )
-            total_states = len( hass_entity_id_to_state ) - wrapper_count
+            # States left out as duplicates of another (switch wrappers)
+            # are not the filter's doing, so not counted against it.
+            total_states = len( hass_entity_id_to_state ) - len( grouping_result.duplicate_entity_ids )
             imported_states = sum(
                 len( device.hass_state_list )
                 for device in hass_device_id_to_device.values()

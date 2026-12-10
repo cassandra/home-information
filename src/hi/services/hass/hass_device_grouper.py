@@ -1,6 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Dict, FrozenSet, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from hi.integrations.transient_models import IntegrationKey
 
@@ -12,8 +12,6 @@ class HassStateFilter:
     Decides which HA states are imported at all. When the operator has
     configured an include filter (Allowed Item Types), it is the sole
     authority. Otherwise, states in ``IGNORE_DOMAINS`` are skipped.
-    Either way, HA wrapper entities (see ``HassEntityRegistry``) are
-    never imported: the entity they re-present already is.
     """
 
     # Typically non-physical entities that don't represent controllable
@@ -29,10 +27,7 @@ class HassStateFilter:
         HassApi.ZONE_DOMAIN,
     }
 
-    def __init__( self,
-                  include_filter      : Optional[ str ]   = None,
-                  wrapper_entity_ids  : FrozenSet[ str ]  = frozenset() ):
-        self._wrapper_entity_ids = frozenset( IntegrationKey.normalize( x ) for x in wrapper_entity_ids )
+    def __init__( self, include_filter : Optional[ str ] = None ):
         if include_filter:
             self._allowed_domains, self._allowed_domain_classes = self.parse_include_filter( include_filter )
             self._use_allowlist = True
@@ -66,14 +61,80 @@ class HassStateFilter:
         return ( allowed_domains, allowed_domain_classes )
 
     def is_allowed( self, hass_state : HassState ) -> bool:
-        if IntegrationKey.normalize( hass_state.entity_id ) in self._wrapper_entity_ids:
-            return False
         if not self._use_allowlist:
             return bool( hass_state.domain not in self.IGNORE_DOMAINS )
         if hass_state.domain in self._allowed_domains:
             return True
         device_class = hass_state.device_class or ''
         return bool( ( hass_state.domain, device_class ) in self._allowed_domain_classes )
+
+
+class SwitchWrapperFilter:
+    """
+    HA's "change device type of a switch" helper (switch_as_x) presents
+    a switch as a ``light`` (or fan, cover, ...) too. Importing both
+    would give HI two states controlling the same load, so only one is.
+    """
+
+    @staticmethod
+    def without_registry_wrappers( hass_state_list  : List[ HassState ],
+                                   entity_registry  : HassEntityRegistry ) -> List[ HassState ]:
+        """
+        Drop the wrappers HA's registry names, but only those whose HA
+        device also has a switch among ``hass_state_list`` (present and
+        allowed): that switch is the load's one state. A wrapper whose
+        switch is filtered out (e.g., Allowed Item Types lists ``light``
+        but not ``switch``) or disabled in HA is kept, so the load still
+        comes in through the wrapper.
+        """
+        wrapper_entity_ids = { IntegrationKey.normalize( x ) for x in entity_registry.wrapper_entity_ids }
+        if not wrapper_entity_ids:
+            return hass_state_list
+        entity_id_to_device = {
+            IntegrationKey.normalize( entity_id ): device_info.ha_device_id
+            for entity_id, device_info in entity_registry.entity_id_to_device.items()
+        }
+        ha_device_ids_with_switch = {
+            entity_id_to_device.get( IntegrationKey.normalize( x.entity_id ))
+            for x in hass_state_list
+            if ( x.domain == HassApi.SWITCH_DOMAIN
+                 and IntegrationKey.normalize( x.entity_id ) not in wrapper_entity_ids )
+        }
+        ha_device_ids_with_switch.discard( None )
+
+        def is_skipped_wrapper( hass_state : HassState ) -> bool:
+            entity_id = IntegrationKey.normalize( hass_state.entity_id )
+            return bool( entity_id in wrapper_entity_ids
+                         and entity_id_to_device.get( entity_id ) in ha_device_ids_with_switch )
+
+        return [ x for x in hass_state_list if not is_skipped_wrapper( x ) ]
+
+    @staticmethod
+    def drop_lights_beside_switches( result : 'HassGroupingResult' ):
+        """
+        Fallback for when HA's registry could not be read, so wrappers
+        are unknown: a device with both a ``switch`` and a ``light``
+        state is taken to be one switch also presented as a light, and
+        its light states are dropped. Lights without a switch (e.g.,
+        dimmers) are kept. Not applied when the registry was read: an
+        HA device can genuinely have both (a dimmer with a
+        configuration switch), and real wrappers are known then.
+        """
+        for device_id, hass_device in list( result.device_id_to_device.items() ):
+            if HassApi.SWITCH_DOMAIN not in hass_device.domain_set:
+                continue
+            if HassApi.LIGHT_DOMAIN not in hass_device.domain_set:
+                continue
+            replacement = HassDevice( device_id = device_id, name = hass_device.name )
+            for hass_state in hass_device.hass_state_list:
+                if hass_state.domain == HassApi.LIGHT_DOMAIN:
+                    result.duplicate_entity_ids.add( hass_state.entity_id )
+                else:
+                    replacement.add_state( hass_state )
+                continue
+            result.device_id_to_device[ device_id ] = replacement
+            continue
+        return
 
 
 @dataclass
@@ -84,6 +145,8 @@ class HassGroupingResult:
     of already-imported devices that a regrouped device replaces.
     The sync removes superseded entities, with the usual
     delete-or-detach handling, before creating their replacement.
+    ``duplicate_entity_ids`` are the allowed states left out because
+    they duplicate another (see ``SwitchWrapperFilter``).
 
     Device ids are case-normalized, as integration keys are, so ids
     from different rules (an owning entity's stored key, a
@@ -92,6 +155,7 @@ class HassGroupingResult:
 
     device_id_to_device    : Dict[ str, HassDevice ] = field( default_factory = dict )
     superseded_device_ids  : Set[ str ]              = field( default_factory = set )
+    duplicate_entity_ids   : Set[ str ]              = field( default_factory = set )
 
     def has_device( self, device_id : str ) -> bool:
         return bool( IntegrationKey.normalize( device_id ) in self.device_id_to_device )
@@ -335,8 +399,13 @@ class HassDeviceGrouper:
         HA entity_id to the integration name of the HI entity owning
         it (see ``HassConnector.load_imported_entity_id_to_device_id``).
         ``entity_registry`` is what HA's registries say (see
-        ``HassManager.fetch_entity_registry``); empty when it could not
-        be read, which leaves grouping to the other rules.
+        ``HassManager.fetch_entity_registry``); when it could not be
+        read, grouping is left to the other rules.
+
+        One HA switch can show up twice: as itself and as a ``light``
+        (HA's switch_as_x helper), which would give HI two states
+        controlling one load. Only one is imported: see
+        ``SwitchWrapperFilter``.
         """
         if entity_registry is None:
             entity_registry = HassEntityRegistry()
@@ -344,22 +413,29 @@ class HassDeviceGrouper:
             IntegrationKey.normalize( entity_id ): device_id
             for entity_id, device_id in ( imported_entity_id_to_device_id or dict() ).items()
         }
-        state_filter = HassStateFilter(
-            include_filter = include_filter,
-            wrapper_entity_ids = entity_registry.wrapper_entity_ids,
-        )
+        state_filter = HassStateFilter( include_filter = include_filter )
         hass_state_list = [
             hass_state for hass_state in hass_entity_id_to_state.values()
             if state_filter.is_allowed( hass_state )
         ]
+        result = HassGroupingResult()
+        allowed_state_list = hass_state_list
+        hass_state_list = SwitchWrapperFilter.without_registry_wrappers(
+            hass_state_list = allowed_state_list,
+            entity_registry = entity_registry,
+        )
+        result.duplicate_entity_ids.update(
+            { x.entity_id for x in allowed_state_list } - { x.entity_id for x in hass_state_list }
+        )
         rule_list = [
             HaDeviceRule( entity_registry.entity_id_to_device, imported_entity_id_to_device_id ),
             ImportedStateRule( imported_entity_id_to_device_id ),
             InsteonAddressRule(),
             EntityNameRule(),
         ]
-        result = HassGroupingResult()
         for rule in rule_list:
             hass_state_list = rule.apply( hass_state_list, result )
             continue
+        if not entity_registry.is_available:
+            SwitchWrapperFilter.drop_lights_beside_switches( result )
         return result

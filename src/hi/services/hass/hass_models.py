@@ -270,8 +270,9 @@ class HassDeviceInfo:
 class HassEntityRegistry:
     """
     What HI reads from Home Assistant's entity and device registries,
-    which ``/api/states`` does not expose. Empty when it could not be
-    read; grouping and import then fall back to their heuristics.
+    which ``/api/states`` does not expose. ``is_available`` is False
+    when it could not be read (e.g., HA renders templates only for
+    admin users); grouping then falls back to its heuristics.
 
     ``wrapper_entity_ids``: entities that only re-present another HA
     entity, e.g. a ``switch`` shown as a ``light`` by HA's "change
@@ -279,6 +280,7 @@ class HassEntityRegistry:
     would give HI two states controlling the same load.
     """
 
+    is_available         : bool                        = False
     entity_id_to_device  : Dict[ str, HassDeviceInfo ] = field( default_factory = dict )
     wrapper_entity_ids   : FrozenSet[ str ]            = frozenset()
 

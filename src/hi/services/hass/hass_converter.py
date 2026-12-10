@@ -528,7 +528,6 @@ class HassConverter:
                 entiity_controllers.update({ x.integration_key: x for x in entity_state.controllers.all() })
                 continue
 
-            redundant_light_entity_ids = cls._redundant_light_entity_ids( hass_device.hass_state_list )
             new_hass_state_list = list()
             seen_state_integration_keys = set()
             for hass_state in hass_device.hass_state_list:
@@ -626,7 +625,7 @@ class HassConverter:
                     )
                     for new_model in created:
                         messages.append( f'Added substate model {new_model}' )
-                elif hass_state.entity_id not in redundant_light_entity_ids:
+                else:
                     messages.append( f'Missing sensors/controllers for {entity}. Adding {hass_state}' )
                     new_hass_state_list.append( hass_state )
                     
@@ -666,24 +665,6 @@ class HassConverter:
         return messages
 
     @classmethod
-    def _redundant_light_entity_ids( cls, hass_state_list : List[ HassState ] ) -> Set[ str ]:
-        """
-        Fallback for when HA's registries could not be read (otherwise
-        the wrapper entities never reach the converter; see
-        ``HassEntityRegistry``). A device with both a ``switch`` and a
-        ``light`` state is taken to be one switch that HA also presents
-        as a light, so its light states are not imported: they would
-        give HI two states controlling the same load. Lights without
-        a switch (e.g., dimmers) are kept.
-        """
-        if not any( x.domain == HassApi.SWITCH_DOMAIN for x in hass_state_list ):
-            return set()
-        return {
-            hass_state.entity_id for hass_state in hass_state_list
-            if hass_state.domain == HassApi.LIGHT_DOMAIN
-        }
-
-    @classmethod
     def _is_insteon_keyed( cls, entity : Entity ) -> bool:
         return bool( entity.integration_name
                      and entity.integration_name.startswith( InsteonAddressRule.DEVICE_ID_PREFIX ))
@@ -699,13 +680,9 @@ class HassConverter:
         Some may have also require a Controller.
         """
         
-        redundant_light_entity_ids = cls._redundant_light_entity_ids( hass_state_list )
         prefix_to_entity_state = dict()
         for hass_state in hass_state_list:
             state_integration_key = cls.hass_state_to_integration_key( hass_state = hass_state )
-
-            if hass_state.entity_id in redundant_light_entity_ids:
-                continue
 
             state_specs = cls._state_specs_for_hass_state( hass_state )
             if state_specs:

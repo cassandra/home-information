@@ -22,7 +22,8 @@ devices. See [Known limitations](#known-limitations).
 - A running Home Assistant instance, network-reachable from the host
   running HI.
 - An account in HA with permission to create a long-lived access
-  token.
+  token. Use an **administrator** account if you can: see
+  [How HA entities become HI items](#how-ha-entities-become-hi-items).
 - HA's default REST API enabled (it is on by default in standard
   installs).
 
@@ -46,7 +47,7 @@ See HA's official guide for screenshots and updates if the UI changes:
 | Field | What to enter | Notes |
 |-------|---------------|-------|
 | Server URL | The HA root URL, e.g. `https://hass.local:8123` | No `/api` suffix — HI appends it. Trailing slash is ignored. |
-| API Token | The long-lived access token from the previous section. | |
+| API Token | The long-lived access token from the previous section. | A token from an HA administrator gives the best grouping; any token works. See [How HA entities become HI items](#how-ha-entities-become-hi-items). |
 | Add Alarm Events | Whether to auto-create alarm rules for connectivity, open/close, motion, and battery sensors at import time. | Defaults to enabled. |
 | Allowed Item Types | HA domains and device classes to import, one per line. Use `domain` for all classes, or `domain:class` for specific ones. | Defaults to `binary_sensor`, `camera`, `climate`, `cover`, `fan`, `light`, `lock`, `media_player`, `sensor`, `switch`. The default list reflects what the code attempts to map; only a subset (switches, outlets, open/close, motion) has been verified against real devices. Narrow the list to reduce noise from HA installs that expose many irrelevant entities. |
 
@@ -63,6 +64,33 @@ See HA's official guide for screenshots and updates if the UI changes:
 
 To pick up changes from HA later (new entities, renames, removals),
 click **UPDATE** on the integration's manage page.
+
+## How HA entities become HI items
+
+HA exposes many entities per physical device (a server-health monitor
+can have seven). HI imports each device as one item holding all of
+its states.
+
+- **With an administrator token**, HI reads HA's own device registry
+  and groups exactly as HA does: every entity of an HA device becomes
+  a state of one HI item, named after the HA device. HI also learns
+  which entities are only another view of a switch (HA's "Change
+  device type of a switch" helper, which shows a switch as a light,
+  fan, etc.) and imports just one state for that load.
+- **With any other token**, HA does not allow reading the device
+  registry (HA renders templates only for administrators). HI falls
+  back to grouping by entity names: entities sharing a name, an Insteon
+  address, or a recognized suffix (`_battery`, `_temperature`, ...)
+  are grouped. Devices whose entity names don't follow those patterns
+  come in as several items. When a device has both a `switch` and a
+  `light` entity, HI imports only the switch.
+
+Items already imported keep their states when the registry cannot be
+read (e.g., HA is restarting), so a failed lookup never splits them.
+If you switch to an administrator token later, the next update
+regroups devices that were split, removing the old items (kept and
+detached if you added attributes to them) and adding one item per
+device for you to place.
 
 ## Troubleshooting
 
@@ -100,7 +128,7 @@ serve HA over plain HTTP on a trusted local network.
   type from `domain`, `device_class`, and supported feature flags.
   Some entities may be imported as sensors when they are actually
   controllable, or vice versa.
-- Multi-state HA devices (e.g., a single physical light exposed as
-  both a `light.` and a `switch.` entity) are deduplicated where
-  possible, but the heuristics are not perfect.
+- Without an administrator token, grouping and the switch/light
+  deduplication rely on entity names and can be wrong. See
+  [How HA entities become HI items](#how-ha-entities-become-hi-items).
 
