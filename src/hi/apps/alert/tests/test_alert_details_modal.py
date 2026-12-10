@@ -55,14 +55,16 @@ class TestAlertDetailsModal(BaseTestCase):
         self.assertNotIn( 'Critical: Yard Motion', html_str )
         return
 
-    def test_level_badge_reflects_alarm_level(self):
-        expected_badge_by_level = {
-            AlarmLevel.CRITICAL: 'badge-danger',
-            AlarmLevel.WARNING: 'badge-warning',
-            AlarmLevel.INFO: 'badge-secondary',
+    def test_header_and_badge_use_alert_level_colors(self):
+        expected_level_class_by_level = {
+            AlarmLevel.CRITICAL: 'hi-alarm-level-critical',
+            AlarmLevel.WARNING: 'hi-alarm-level-warning',
+            AlarmLevel.INFO: 'hi-alarm-level-info',
         }
-        for alarm_level, badge_class in expected_badge_by_level.items():
+        for alarm_level, level_class in expected_level_class_by_level.items():
             with self.subTest( alarm_level = alarm_level ):
                 alert = AlertSyntheticData.create_single_alarm_alert( alarm_level = alarm_level )
-                self.assertIn( f'badge {badge_class}', self._render( alert ))
+                html_str = self._render( alert )
+                self.assertIn( f'hi-alert-modal-header {level_class}', html_str )
+                self.assertIn( f'badge hi-alert-level-badge {level_class}', html_str )
         return

@@ -28,6 +28,17 @@
   --on-error-color: #ffffff;
   --error-highlight-color: #a01111;
   --danger-color: var(--error-color);
+
+  /* Alert levels: their own color space, apart from the status colors
+     above (OK/bad states, mostly shown translucent on the SVG overlay).
+     Red-gold-blue: Info is not "all OK", and must not read as the
+     theme's own teal (normal) or orange (warning modals). */
+  --alert-critical-color: #B3261E;
+  --on-alert-critical-color: #ffffff;
+  --alert-warning-color: #F2B630;
+  --on-alert-warning-color: #1d1500;
+  --alert-info-color: #2F6E8F;
+  --on-alert-info-color: #ffffff;
   --muted-color: #7e7e81;
   --on-muted-color: #ffffff;
   --line-color: #cccccc;
@@ -1293,30 +1304,30 @@ g[hover] {
 /* side panel. The layer spans the column but passes pointer events  */
 /* through so only the card itself blocks the canvas beneath.        */
 
+/* Secondary text alphas are set for AA contrast on each level color. */
 .hi-alarm-level-critical {
-    --hi-alert-bg: var(--error-color);
-    --hi-alert-fg: var(--on-error-color);
-    --hi-alert-sub: rgba(255, 255, 255, 0.78);
+    --hi-alert-bg: var(--alert-critical-color);
+    --hi-alert-fg: var(--on-alert-critical-color);
+    --hi-alert-sub: rgba(255, 255, 255, 0.9);
     --hi-alert-tint: rgba(255, 255, 255, 0.16);
-    --hi-alert-primary-fg: var(--error-color);
+    --hi-alert-primary-fg: var(--alert-critical-color);
     --hi-alert-primary-bg: var(--white);
 }
 .hi-alarm-level-warning {
     /* Dark text: white on the warning color fails contrast. */
-    --hi-alert-bg: var(--warning-color);
-    --hi-alert-fg: #1d1500;
+    --hi-alert-bg: var(--alert-warning-color);
+    --hi-alert-fg: var(--on-alert-warning-color);
     --hi-alert-sub: rgba(29, 21, 0, 0.72);
     --hi-alert-tint: rgba(0, 0, 0, 0.08);
     --hi-alert-primary-fg: var(--white);
-    --hi-alert-primary-bg: #1d1500;
+    --hi-alert-primary-bg: var(--on-alert-warning-color);
 }
 .hi-alarm-level-info {
-    --hi-alert-bg: var(--success-color);
-    --hi-alert-fg: var(--on-success-color);
-    /* 0.85, not 0.78: small meta text on this green needs it for AA. */
-    --hi-alert-sub: rgba(255, 255, 255, 0.85);
+    --hi-alert-bg: var(--alert-info-color);
+    --hi-alert-fg: var(--on-alert-info-color);
+    --hi-alert-sub: rgba(255, 255, 255, 0.9);
     --hi-alert-tint: rgba(255, 255, 255, 0.16);
-    --hi-alert-primary-fg: var(--success-color);
+    --hi-alert-primary-fg: var(--alert-info-color);
     --hi-alert-primary-bg: var(--white);
 }
 
@@ -1616,8 +1627,8 @@ g[hover] {
     animation: hi-alert-pill-pulse 2s ease-in-out infinite;
 }
 @keyframes hi-alert-pill-pulse {
-    0%, 100% { box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(160, 17, 17, 0.6); }
-    50%      { box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35), 0 0 0 0.5rem rgba(160, 17, 17, 0); }
+    0%, 100% { box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(179, 38, 30, 0.6); }
+    50%      { box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35), 0 0 0 0.5rem rgba(179, 38, 30, 0); }
 }
 
 /* Narrow column: actions drop to a second row of equal-width buttons. */
@@ -1641,6 +1652,17 @@ g[hover] {
     .hi-alert-ack-label {
         display: none;
     }
+}
+
+/* Alert details modal: header and level badge in the alert's level color. */
+.hi-alert-modal-header,
+.hi-alert-level-badge {
+    color: var(--hi-alert-fg);
+    background-color: var(--hi-alert-bg);
+}
+/* The modal's dismiss button is Bootstrap text-white, which is !important. */
+.hi-alert-modal-header .close.text-white {
+    color: var(--hi-alert-fg) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

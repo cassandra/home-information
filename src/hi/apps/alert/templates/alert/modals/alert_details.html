@@ -4,7 +4,7 @@
 {% load icons %}
 
 {% block modal_dialog_class %}hi-modal-dialog-600 hi-video-compact{% endblock %}
-{% block header_class %}bg-secondary{% endblock %}
+{% block header_class %}hi-alert-modal-header hi-alarm-level-{{ alert.alarm_level }}{% endblock %}
 
 {% block title_text %}
 {{ alert.display_title }}
@@ -21,7 +21,7 @@
         <div class="row">
           <div class="col-6">
             <small class="text-muted">Alert Level</small><br>
-            <span class="badge badge-{% if alert.alarm_level.name == "CRITICAL" %}danger{% elif alert.alarm_level.name == "WARNING" %}warning{% else %}secondary{% endif %}">
+            <span class="badge hi-alert-level-badge hi-alarm-level-{{ alert.alarm_level }}">
               {{ alert.alarm_level.label }}
             </span>
           </div>
