@@ -213,10 +213,11 @@ class HassSyncTestMixin:
             'context': {'id': 'ctx', 'parent_id': None, 'user_id': None},
         })
 
-    def _sync_with_states(self, synchronizer, hass_states, entity_id_to_ha_device=None, wrapper_entity_ids=()):
+    def _sync_with_states(self, synchronizer, hass_states, entity_id_to_ha_device=None, wrapper_entity_ids=(),
+                          include_filter=None):
         mock_manager = Mock()
         mock_manager.hass_client = Mock()
-        mock_manager.include_filter = None
+        mock_manager.include_filter = include_filter
         mock_manager.should_add_alarm_events = False
         mock_manager.fetch_hass_states_from_api.return_value = {
             hass_state.entity_id: hass_state for hass_state in hass_states
@@ -395,6 +396,15 @@ class TestHassConnectorSwitchWrappers(HassSyncTestMixin, TestCase):
 
         self.assertEqual(result.conflict_list, [])
         self.assertEqual(self._entity_state_keys(entity), {(self.SWITCH, self.SWITCH)})
+
+    def test_skipped_wrapper_is_not_reported_as_filtered(self):
+        result = self._sync_with_states(
+            HassConnector(),
+            self._states(self.LIGHT, self.SWITCH),
+            wrapper_entity_ids={self.LIGHT},
+            include_filter='light\nswitch',
+        )
+        self.assertEqual(result.items_filtered_count, 0)
 
     def test_light_beside_switch_stays_out_when_registry_unavailable(self):
         synchronizer = HassConnector()

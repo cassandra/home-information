@@ -1,11 +1,17 @@
+from typing import Set
+
 from django.core.management.base import BaseCommand, CommandError
 
 from hi.apps.common.command_utils import CommandLoggerMixin
+from hi.apps.entity.models import Entity
+from hi.integrations.connector.user_data_detector import EntityUserDataDetector
 
 from hi.services.hass.hass_connector import HassConnector
 from hi.services.hass.hass_converter import HassConverter
-from hi.services.hass.hass_device_grouper import HassDeviceGrouper
+from hi.services.hass.hass_device_grouper import HassDeviceGrouper, HassGroupingResult
 from hi.services.hass.hass_manager import HassManager
+from hi.services.hass.hass_metadata import HassMetaData
+from hi.services.hass.hass_models import HassDevice
 
 
 class Command( BaseCommand, CommandLoggerMixin ):
@@ -22,6 +28,12 @@ class Command( BaseCommand, CommandLoggerMixin ):
             '--devices',
             action = 'store_true',
             help = "Instead, show each HA entity's device, and wrapper entities, as read from HA's registries.",
+        )
+        parser.add_argument(
+            '--compare',
+            action = 'store_true',
+            help = ( 'Instead, compare the grouping with the items already imported into HI:'
+                     ' what a sync would create, change and remove. Read-only.' ),
         )
         return
 
@@ -41,6 +53,9 @@ class Command( BaseCommand, CommandLoggerMixin ):
             imported_entity_id_to_device_id = HassConnector().load_imported_entity_id_to_device_id(),
             entity_registry = hass_manager.fetch_entity_registry(),
         )
+        if options[ 'compare' ]:
+            self._show_comparison( grouping_result )
+            return
         hass_device_id_to_device = grouping_result.device_id_to_device
 
         for device_id in sorted( hass_device_id_to_device.keys() ):
@@ -77,3 +92,83 @@ class Command( BaseCommand, CommandLoggerMixin ):
         self.stdout.write( f'Devices: {device_count}' )
         self.stdout.write( f'Wrapper entities: {len( entity_registry.wrapper_entity_ids )}' )
         return
+
+    def _show_comparison( self, grouping_result : HassGroupingResult ):
+        """
+        What a sync would do to the imported HI items, compared by the
+        HA states each claims (as the sync's conflict guard does).
+        Conflicts the guard would report are not predicted here.
+        """
+        connector = HassConnector()
+        integration_key_to_entity = {
+            entity.integration_key: entity
+            for entity in Entity.objects.filter( integration_id = HassMetaData.integration_id )
+            if entity.integration_key
+        }
+        integration_key_to_hass_device = {
+            HassConverter.hass_device_to_integration_key( x ): x
+            for x in grouping_result.device_id_to_device.values()
+        }
+
+        self.stdout.write( 'NEW (created by sync):' )
+        for integration_key in sorted( integration_key_to_hass_device.keys() - integration_key_to_entity.keys(),
+                                       key = str ):
+            hass_device = integration_key_to_hass_device[ integration_key ]
+            entity_name = HassConverter.hass_device_to_entity_name( hass_device )
+            entity_type = HassConverter.hass_device_to_entity_type( hass_device )
+            self.stdout.write( f'  {integration_key.integration_name}  "{entity_name}"  [{entity_type}]' )
+            for claim_key in sorted( self._upstream_claim_names( hass_device )):
+                self.stdout.write( f'      {claim_key}' )
+                continue
+            continue
+
+        self.stdout.write( '\nCHANGED (existing HI item, states added or removed):' )
+        unchanged_count = 0
+        for integration_key in sorted( integration_key_to_hass_device.keys() & integration_key_to_entity.keys(),
+                                       key = str ):
+            entity = integration_key_to_entity[ integration_key ]
+            upstream_names = self._upstream_claim_names( integration_key_to_hass_device[ integration_key ])
+            existing_names = self._entity_claim_names( connector, entity )
+            if upstream_names == existing_names:
+                unchanged_count += 1
+                continue
+            self.stdout.write( f'  {integration_key.integration_name}  "{entity.name}"' )
+            for name in sorted( upstream_names - existing_names ):
+                self.stdout.write( f'      + {name}' )
+                continue
+            for name in sorted( existing_names - upstream_names ):
+                self.stdout.write( f'      - {name}' )
+                continue
+            continue
+
+        self.stdout.write( '\nREMOVED (deleted, or detached when it has user-added attributes):' )
+        for integration_key in sorted( integration_key_to_entity.keys() - integration_key_to_hass_device.keys(),
+                                       key = str ):
+            entity = integration_key_to_entity[ integration_key ]
+            action = 'detach' if EntityUserDataDetector.has_user_created_attributes( entity ) else 'delete'
+            if integration_key.integration_name in grouping_result.superseded_device_ids:
+                reason = 'regrouped by HA device'
+            else:
+                reason = 'no longer imported from HA'
+            self.stdout.write( f'  {integration_key.integration_name}  "{entity.name}"  {action}, {reason}' )
+            for name in sorted( self._entity_claim_names( connector, entity )):
+                self.stdout.write( f'      {name}' )
+                continue
+            continue
+
+        self.stdout.write( f'\nUnchanged: {unchanged_count}' )
+        return
+
+    @staticmethod
+    def _upstream_claim_names( hass_device : HassDevice ) -> Set[ str ]:
+        return { x.integration_name for x in HassConverter.hass_device_to_state_integration_keys( hass_device )}
+
+    @staticmethod
+    def _entity_claim_names( connector : HassConnector, entity : Entity ) -> Set[ str ]:
+        component_key_list = [
+            component.integration_key
+            for entity_state in entity.states.all()
+            for component in list( entity_state.sensors.all() ) + list( entity_state.controllers.all() )
+            if component.integration_key
+        ]
+        return { connector.get_component_claim_key( x ).integration_name for x in component_key_list }
