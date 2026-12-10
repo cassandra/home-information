@@ -1298,6 +1298,8 @@ g[hover] {
     --hi-alert-fg: var(--on-error-color);
     --hi-alert-sub: rgba(255, 255, 255, 0.78);
     --hi-alert-tint: rgba(255, 255, 255, 0.16);
+    --hi-alert-primary-fg: var(--error-color);
+    --hi-alert-primary-bg: var(--white);
 }
 .hi-alarm-level-warning {
     /* Dark text: white on the warning color fails contrast. */
@@ -1305,12 +1307,17 @@ g[hover] {
     --hi-alert-fg: #1d1500;
     --hi-alert-sub: rgba(29, 21, 0, 0.72);
     --hi-alert-tint: rgba(0, 0, 0, 0.08);
+    --hi-alert-primary-fg: var(--white);
+    --hi-alert-primary-bg: #1d1500;
 }
 .hi-alarm-level-info {
     --hi-alert-bg: var(--success-color);
     --hi-alert-fg: var(--on-success-color);
-    --hi-alert-sub: rgba(255, 255, 255, 0.78);
+    /* 0.85, not 0.78: small meta text on this green needs it for AA. */
+    --hi-alert-sub: rgba(255, 255, 255, 0.85);
     --hi-alert-tint: rgba(255, 255, 255, 0.16);
+    --hi-alert-primary-fg: var(--success-color);
+    --hi-alert-primary-bg: var(--white);
 }
 
 .hi-alert-layer {
@@ -1325,14 +1332,15 @@ g[hover] {
     container-type: inline-size;
     container-name: hi-alert-layer;
 }
-/* Animate the persistent layer, not the card: the poll replaces the card
-   every cycle, and an animation on it would replay each time. */
-.hi-alert-layer:has(.hi-alert-card) {
+/* alert-card.js sets the state classes (no :has(), for older tablets).
+   Animate the persistent layer, not the card: the card is replaced
+   whenever the alert list changes, and an animation on it would replay. */
+.hi-alert-layer.has-alerts {
     display: block;
     animation: hi-alert-enter 0.25s ease-out;
 }
 /* Track the main column: hi_grid's side panel is min(25%, max-width). */
-body:has(.hi-side) .hi-alert-layer {
+.hi-alert-layer.with-side-panel {
     right: min(25%, var(--hi-side-max-width));
 }
 .hi-alert-layer .hi-alert-card,
@@ -1451,17 +1459,13 @@ body:has(.hi-side) .hi-alert-layer {
 .hi-alert-btn:hover {
     text-decoration: none;
 }
+/* Colors come from the nearest level class, so a "+N more" row keeps
+   its own level's button colors inside a card of another level. */
 .hi-alert-btn-primary,
 .hi-alert-btn-primary:hover {
-    color: var(--hi-alert-bg);
-    background-color: var(--white);
-    border-color: var(--white);
-}
-.hi-alarm-level-warning .hi-alert-btn-primary,
-.hi-alarm-level-warning .hi-alert-btn-primary:hover {
-    color: var(--white);
-    background-color: var(--hi-alert-fg);
-    border-color: var(--hi-alert-fg);
+    color: var(--hi-alert-primary-fg);
+    background-color: var(--hi-alert-primary-bg);
+    border-color: var(--hi-alert-primary-bg);
 }
 .hi-alert-btn-primary:hover {
     filter: brightness(0.93);
@@ -1644,6 +1648,9 @@ body:has(.hi-side) .hi-alert-layer {
     .hi-alarm-level-critical .hi-alert-icon,
     .hi-alert-pill.hi-alarm-level-critical {
         animation: none;
+    }
+    .hi-alert-more-chevron {
+        transition: none;
     }
 }
 

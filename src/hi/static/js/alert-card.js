@@ -24,6 +24,12 @@
       - Alerts not seen before restore a minimized card and are announced
         to screen readers. The first content after page load sets the
         baseline and is not announced.
+      - Visibility is a class on the container too (not CSS :has(), which
+        older wall tablets lack).
+      - A content replace drops keyboard focus held inside it (e.g., on
+        Acknowledge, or on View when the details modal closes after an
+        acknowledge). Focus that was lost that way, and only that, goes
+        back to the equivalent control, else the card's View or the pill.
     */
 
     const AlertIdAttr = 'data-alert-id';
@@ -34,12 +40,18 @@
     const PrimaryActionSelector = '.hi-alert-card .hi-alert-btn-primary';
     const PillSelector = '.hi-alert-pill';
     const MoreToggleSelector = '.hi-alert-more-toggle';
+    const AlertControlSelectors = [ '.hi-alert-btn-primary', '.hi-alert-btn-ack' ];
+    const ModalSelector = '.modal';
+    const SidePanelSelector = '.hi-side';
     const MinimizedClass = 'is-minimized';
     const ExpandedClass = 'is-expanded';
+    const HasAlertsClass = 'has-alerts';
+    const WithSidePanelClass = 'with-side-panel';
 
     const RefreshIntervalMs = 5 * 1000;
     const MsPerMinute = 60 * 1000;
     const MsPerHour = 60 * MsPerMinute;
+    const MsPerDay = 24 * MsPerHour;
 
     const relativeTimeFormat = new Intl.RelativeTimeFormat(
         document.documentElement.lang || 'en', { numeric: 'always' } );
@@ -47,6 +59,7 @@
     let gContainer = null;
     let gAnnouncer = null;
     let gKnownAlertIds = null;  // Null until the first content arrives.
+    let gLastFocusedElement = null;
 
     const HiAlertCard = {
         init: function() {
@@ -55,7 +68,13 @@
                 return;
             }
             gAnnouncer = document.querySelector( AnnouncerSelector );
+            if ( document.querySelector( SidePanelSelector )) {
+                gContainer.classList.add( WithSidePanelClass );
+            }
             gContainer.addEventListener( 'click', handleClick );
+            gContainer.addEventListener( 'focusin', handleFocusIn );
+            gContainer.addEventListener( 'focusout', handleFocusOut );
+            $( document ).on( 'hidden.bs.modal', restoreLostFocus );
             new MutationObserver( handleContentReplaced )
                 .observe( gContainer, { childList: true } );
             setInterval( renderAges, RefreshIntervalMs );
@@ -99,6 +118,7 @@
             return element.getAttribute( AlertIdAttr );
         }));
 
+        gContainer.classList.toggle( HasAlertsClass, alertElements.length > 0 );
         if ( alertElements.length === 0 ) {
             gContainer.classList.remove( MinimizedClass, ExpandedClass );
             if ( gAnnouncer ) {
@@ -110,6 +130,74 @@
             announce( newAlertElements );
         }
         syncExpandedState();
+        restoreLostFocus();
+    }
+
+    function handleFocusIn( event ) {
+        gLastFocusedElement = event.target;
+    }
+
+    // Forget the element once focus has really moved on. Deferred, so an
+    // element removed by a content replace (some browsers fire focusout
+    // then) is kept for restoreLostFocus. Focus moving into a modal opened
+    // from the card is kept too: acknowledging there replaces the content.
+    function handleFocusOut( event ) {
+        const element = event.target;
+        setTimeout( function() {
+            if ( gLastFocusedElement !== element || ! element.isConnected ) {
+                return;
+            }
+            const activeElement = document.activeElement;
+            if ( activeElement && activeElement !== document.body
+                 && ( gContainer.contains( activeElement ) || activeElement.closest( ModalSelector ))) {
+                return;
+            }
+            gLastFocusedElement = null;
+        });
+    }
+
+    function restoreLostFocus() {
+        const lostElement = gLastFocusedElement;
+        if ( ! lostElement || lostElement.isConnected ) {
+            return;
+        }
+        const activeElement = document.activeElement;
+        if ( activeElement && activeElement !== document.body ) {
+            return;
+        }
+        gLastFocusedElement = null;
+        const candidates = [ equivalentElement( lostElement ), defaultFocusElement() ];
+        for ( const candidate of candidates ) {
+            if ( candidate ) {
+                candidate.focus();
+                if ( document.activeElement === candidate ) {
+                    return;
+                }
+            }
+        }
+    }
+
+    // The same control in the new content: by action, or by alert and role.
+    function equivalentElement( element ) {
+        const action = element.getAttribute( AlertActionAttr );
+        if ( action ) {
+            return gContainer.querySelector( `[${AlertActionAttr}="${action}"]` );
+        }
+        const alertElement = element.closest( `[${AlertIdAttr}]` );
+        const controlSelector = AlertControlSelectors.find( function( selector ) {
+            return element.matches( selector );
+        });
+        if ( ! alertElement || ! controlSelector ) {
+            return null;
+        }
+        const alertId = CSS.escape( alertElement.getAttribute( AlertIdAttr ));
+        return gContainer.querySelector( `[${AlertIdAttr}="${alertId}"] ${controlSelector}` );
+    }
+
+    function defaultFocusElement() {
+        const selector = gContainer.classList.contains( MinimizedClass )
+              ? PillSelector : PrimaryActionSelector;
+        return gContainer.querySelector( selector );
     }
 
     // The server renders the "+N more" list collapsed; reflect the
@@ -147,7 +235,10 @@
         if ( elapsedMs < MsPerHour ) {
             return relativeTimeFormat.format( -Math.floor( elapsedMs / MsPerMinute ), 'minute' );
         }
-        return relativeTimeFormat.format( -Math.floor( elapsedMs / MsPerHour ), 'hour' );
+        if ( elapsedMs < MsPerDay ) {
+            return relativeTimeFormat.format( -Math.floor( elapsedMs / MsPerHour ), 'hour' );
+        }
+        return relativeTimeFormat.format( -Math.floor( elapsedMs / MsPerDay ), 'day' );
     }
 
     function serverNowMs() {

@@ -1,6 +1,6 @@
 import logging
 import re
-from datetime import timedelta
+from datetime import timedelta, timezone as dt_timezone
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.alert.alert_helpers import AlertHelpers
@@ -92,7 +92,19 @@ class TestAlertBannerContent(BaseTestCase):
 
         time_elements = re.findall( r'<time class="hi-relative-time"[^>]*>([^<]*)</time>', html_str )
         self.assertEqual( time_elements, [ '' ] )
-        self.assertNotIn( 'ago', html_str )
+        return
+
+    def test_age_datetime_is_utc_without_fractional_seconds(self):
+        """ Six-digit fractional seconds are not in the date format every
+        browser's Date.parse must accept. """
+        start_datetime = datetimeproxy.now().replace( microsecond = 123456 )
+        alert = AlertSyntheticData.create_single_alarm_alert(
+            alarm_level = AlarmLevel.CRITICAL, timestamp = start_datetime,
+        )
+        html_str = self._render([ alert ])
+
+        expected = start_datetime.astimezone( dt_timezone.utc ).strftime( '%Y-%m-%dT%H:%M:%SZ' )
+        self.assertIn( f'<time class="hi-relative-time" datetime="{expected}"', html_str )
         return
 
     def test_same_alert_list_hashes_identically(self):

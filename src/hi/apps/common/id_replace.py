@@ -8,11 +8,13 @@ hash, or the next poll will replace it again.
 import hashlib
 import re
 
+# Also used as a literal in status.js handleIdReplacements.
 ID_REPLACE_HASH_ATTR = 'hi-id-replace-hash'
 
 # Django re-masks the CSRF token on every render, so its value is noise
-# for change detection. A token already in the page stays valid for the
-# session, so skipping a replace that differs only by token is safe.
+# for change detection. Ignoring it leaves the token already in the page,
+# which stays valid until the CSRF secret rotates (e.g., on sign-in); like
+# every other form on the page, a stale token then needs a page reload.
 _CSRF_TOKEN_VALUE_RE = re.compile( r'(name="csrfmiddlewaretoken" value=")[^"]*(")' )
 
 
