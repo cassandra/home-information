@@ -1989,9 +1989,9 @@ class HassPingState( HassState ):
 
 
 _SERVER_HEALTH_STATUS_CHOICES = [ ( x, x ) for x in ( 'ok', 'warning', 'error' ) ]
-_SERVER_HEALTH_DISKS_CHOICES = [ ( x, x ) for x in ( 'ok', 'warning', 'failing', 'unknown', 'standby', 'none' ) ]
+_SERVER_HEALTH_DISKS_CHOICES = [ ( x, x ) for x in ( 'ok', 'warning', 'failing', 'unreadable', 'standby', 'none' ) ]
 _SERVER_HEALTH_RAID_CHOICES = [
-    ( x, x ) for x in ( 'ok', 'checking', 'rebuilding', 'degraded', 'failed', 'unknown', 'none' )
+    ( x, x ) for x in ( 'ok', 'checking', 'rebuilding', 'degraded', 'failed', 'unreadable', 'none' )
 ]
 
 
@@ -2070,6 +2070,15 @@ class HassServerHealthStatusState( HassServerHealthEnumState ):
     CHOICES = _SERVER_HEALTH_STATUS_CHOICES
     ICON    = 'mdi:server'
 
+    def extra_attributes(self) -> Dict:
+        # The real integration lists one line per cause of a non-ok
+        # status; a single generic line stands in for them here.
+        status_detail = [] if self.value == 'ok' else [ f'simulated {self.value}' ]
+        return {
+            **super().extra_attributes(),
+            'status_detail': status_detail,
+        }
+
 
 @dataclass
 class HassServerHealthDisksState( HassServerHealthEnumState ):
@@ -2140,24 +2149,32 @@ class HassServerHealthLoadState( HassServerHealthState ):
     value              : str                           = '0.5'
 
     SUFFIX  = 'load'
-    LABEL   = 'Load'
+    LABEL   = 'CPU load (per thread)'
+    UNIT    : ClassVar[ str ] = '×'
 
+    # 15-minute load average per CPU thread: 1.0 is fully busy, and it
+    # can go higher (the script warns at 1.8, errors at 2.0).
     @property
     def min_value(self):
         return 0
 
     @property
     def max_value(self):
-        return 1
+        return 3
 
     @property
     def step_value(self):
         return 0.01
 
+    @property
+    def display_unit(self) -> str:
+        return self.UNIT
+
     def extra_attributes(self) -> Dict:
         return {
             'icon': 'mdi:speedometer',
             'state_class': 'measurement',
+            'unit_of_measurement': self.UNIT,
         }
 
 
