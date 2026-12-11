@@ -179,7 +179,7 @@
         if ( shouldIgnoreEvent( event ) ) { return; }
 
         var initialSize = activePointers.size;
-        activePointers.set( event.pointerId, { x: event.clientX, y: event.clientY } );
+        activePointers.set( event.pointerId, { x: event.clientX, y: event.clientY, event: event } );
         var currentSize = activePointers.size;
 
         if ( currentSize === 1 ) {
@@ -222,7 +222,7 @@
             return;
         }
 
-        activePointers.set( event.pointerId, { x: event.clientX, y: event.clientY } );
+        activePointers.set( event.pointerId, { x: event.clientX, y: event.clientY, event: event } );
 
         if ( activePointers.size === 1 ) {
             if ( gCurrentSingleEvent && gCurrentSingleEvent.commitDragIfBeyondTapSlop( event ) ) {
@@ -236,6 +236,19 @@
             }
         }
         dispatchLastPointerPosition( event.clientX, event.clientY );
+    }
+
+    function getRemainingPointerEvent() {
+        var remaining = activePointers.values().next().value;
+        return remaining ? remaining.event : null;
+    }
+
+    function resetState() {
+        activePointers.clear();
+        gLastMoveEventTimes.clear();
+        gCurrentSingleEvent = null;
+        gCurrentDoubleEvent = null;
+        gPotentialClickState = null;
     }
 
     function handlePointerUpEvent( event ) {
@@ -252,6 +265,7 @@
 
         checkAndHandlePotentialClick( event, initialSize, currentSize );
 
+        var lastPositionEvent = event;
         if ( initialSize === 1 && currentSize === 0 ) {
             if ( gCurrentSingleEvent ) {
                 gCurrentSingleEvent.update( event );
@@ -260,12 +274,19 @@
         } else if ( initialSize === 2 && currentSize === 1 ) {
             dispatchDoublePointerEventEnd( null, gCurrentDoubleEvent );
             gCurrentDoubleEvent = null;
-            gCurrentSingleEvent = new SinglePointerEvent( event );
-            dispatchSinglePointerEventStart( event, gCurrentSingleEvent );
+
+            // Start the remaining finger's single-pointer gesture from its
+            // latest event rather than the lifted finger's pointerup event.
+            var remainingEvent = getRemainingPointerEvent();
+            if ( remainingEvent ) {
+                gCurrentSingleEvent = new SinglePointerEvent( remainingEvent );
+                dispatchSinglePointerEventStart( event, gCurrentSingleEvent );
+                lastPositionEvent = remainingEvent;
+            }
         }
 
         event.target.releasePointerCapture( event.pointerId );
-        dispatchLastPointerPosition( event.clientX, event.clientY );
+        dispatchLastPointerPosition( lastPositionEvent.clientX, lastPositionEvent.clientY );
     }
 
     function handlePointerCancelEvent( event ) {
@@ -416,6 +437,7 @@
         });
 
         $( document ).on( 'keydown', function( event ) {
+            if ( $( CANVAS_AREA_SELECTOR ).length === 0 ) { return; }
             if ( $( event.target ).is( 'input, textarea' ) ) { return; }
             if ( $( event.target ).closest( '.modal' ).length > 0 ) { return; }
 
@@ -455,5 +477,13 @@
             }
         });
     });
+
+    window.Hi.svgBgEventListeners = {
+        handlePointerDownEvent: handlePointerDownEvent,
+        handlePointerMoveEvent: handlePointerMoveEvent,
+        handlePointerUpEvent: handlePointerUpEvent,
+        handlePointerCancelEvent: handlePointerCancelEvent,
+        resetState: resetState,
+    };
 
 })();

@@ -2,6 +2,7 @@
 
     window.Hi = window.Hi || {};
     window.Hi.location = window.Hi.location || {};
+    window.Hi.edit = window.Hi.edit || {};
     window.Hi.edit.icon = window.Hi.edit.icon || {};
     window.Hi.edit.path = window.Hi.edit.path || {};
 
@@ -251,7 +252,7 @@
 	if ( shouldIgnoreEvent( event )) { return; }
 
 	const initialActivePointersSize = activePointers.size;
-	activePointers.set( event.pointerId, { x: event.clientX, y: event.clientY } );
+	activePointers.set( event.pointerId, { x: event.clientX, y: event.clientY, event: event } );
 	const currentActivePointersSize = activePointers.size;
 
 	// Start potential click tracking for single pointer events
@@ -317,7 +318,7 @@
 	    return;
         }
 
-	activePointers.set( event.pointerId, { x: event.clientX, y: event.clientY } );
+	activePointers.set( event.pointerId, { x: event.clientX, y: event.clientY, event: event } );
 
 	if ( activePointers.size === 1 ) {
 	    if ( gCurrentSingleEvent && gCurrentSingleEvent.commitDragIfBeyondTapSlop( event )) {
@@ -335,6 +336,21 @@
 	    // Only one and two pointer events supported.
 	}
 	dispatchLastPointerPosition( event.clientX, event.clientY );
+    }
+
+    function getRemainingPointerEvent() {
+	const remaining = activePointers.values().next().value;
+	return remaining ? remaining.event : null;
+    }
+
+    function resetState() {
+	activePointers.clear();
+	gLastMoveEventTimes.clear();
+	gCurrentSingleEvent = null;
+	gCurrentDoubleEvent = null;
+	gPotentialClickState = null;
+	cancelLongPress();
+	gSuppressNextClick = false;
     }
 
     function handlePointerUpEvent( event ) {
@@ -363,6 +379,7 @@
 	// Check for potential click (trackpad compatibility)
 	checkAndHandlePotentialClick(event, initialActivePointersSize, currentActivePointersSize);
 
+	let lastPositionEvent = event;
 	if (( initialActivePointersSize === 1 ) && ( currentActivePointersSize === 0 )) {
 	    if (gCurrentSingleEvent) {
 		gCurrentSingleEvent.update( event );
@@ -373,8 +390,14 @@
 	    dispatchDoublePointerEventEnd( null, gCurrentDoubleEvent );
 	    gCurrentDoubleEvent = null;
 
-	    gCurrentSingleEvent = new SinglePointerEvent( event );
-	    dispatchSinglePointerEventStart( event, gCurrentSingleEvent );
+	    // Start the remaining finger's single-pointer gesture from its
+	    // latest event rather than the lifted finger's pointerup event.
+	    const remainingEvent = getRemainingPointerEvent();
+	    if ( remainingEvent ) {
+		gCurrentSingleEvent = new SinglePointerEvent( remainingEvent );
+		dispatchSinglePointerEventStart( event, gCurrentSingleEvent );
+		lastPositionEvent = remainingEvent;
+	    }
 	    
 	} else if (( initialActivePointersSize === 3 ) && ( currentActivePointersSize === 2 )) {
 	    dispatchDoublePointerEventEnd( null, gCurrentDoubleEvent );
@@ -387,7 +410,7 @@
 	}
 	
 	event.target.releasePointerCapture( event.pointerId );
-	dispatchLastPointerPosition( event.clientX, event.clientY );
+	dispatchLastPointerPosition( lastPositionEvent.clientX, lastPositionEvent.clientY );
     }
 
     function handlePointerCancelEvent( event ) {
@@ -574,6 +597,9 @@
 	});
 
 	$(document).on('keydown', function( event ) {
+	    if ( $( Hi.LOCATION_VIEW_AREA_SELECTOR ).length === 0 ) {
+		return;
+	    }
 	    if ( $(event.target).is('input, textarea') ) {
 		return;
 	    }
@@ -593,5 +619,13 @@
    	    }
 	});
     });
- 
+
+    window.Hi.svgEntityEventListeners = {
+	handlePointerDownEvent: handlePointerDownEvent,
+	handlePointerMoveEvent: handlePointerMoveEvent,
+	handlePointerUpEvent: handlePointerUpEvent,
+	handlePointerCancelEvent: handlePointerCancelEvent,
+	resetState: resetState,
+    };
+
 })();
