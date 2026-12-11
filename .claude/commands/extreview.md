@@ -32,12 +32,13 @@ The notes are the maintainer's own first pass: what they saw, concerns, things t
 The command may run more than once on the same PR (after the contributor responds, to merge, to clean up). Before anything else, read the PR's state and resume at the right phase:
 
 ```bash
-gh pr view $0 --json state,mergedAt,headRefName,headRefOid,commits,reviews,comments,latestReviews
+gh pr view $0 --json state,mergedAt,isDraft,headRefName,headRefOid,commits,reviews,comments,latestReviews
 git branch --list pr-$0
 ```
 
 - Merged: go to Cleanup.
-- Maintainer commits already pushed and the contributor has since replied or pushed: go to Follow-up round.
+- Maintainer feedback already given (commits pushed or a review posted), and the contributor has since replied, pushed or marked the PR ready for review: go to Follow-up round.
+- Maintainer feedback already given and the PR is still a draft with no new activity: it is waiting on the contributor. Report how long it has waited and stop, unless the maintainer wants to proceed (see Wait window).
 - Otherwise: run the Priority check, then start at Phase 1.
 
 ### Priority check (new reviews only)
@@ -148,14 +149,16 @@ The maintainer does the UI checks. Problems found there go back through this loo
 |---|---|---|
 | Merge as-is | Nothing worth changing | Approving review, merge |
 | Fast-track | Only small changes the contributor would not plausibly push back on | Push; the message goes in the approving review body; merge without waiting |
-| Tweak and wait | Changes the contributor might have opinions on, or requirement refinements | Push; post a comment; wait for their response |
-| Hybrid | Small changes plus larger items better owned by the contributor | Push the small ones; review comments for the rest |
-| Review only | Design problems or extensive changes | "Request changes" review with detailed feedback |
+| Tweak and wait | Changes the contributor might have opinions on, or requirement refinements | Push; post a comment; convert to draft; wait for their response |
+| Hybrid | Small changes plus larger items better owned by the contributor | Push the small ones; review comments for the rest; convert to draft |
+| Review only | Design problems or extensive changes | "Request changes" review with detailed feedback; convert to draft |
 | Deferred | Lower priority than the maintainer's current work | Short queued comment and `review-queued` label; no review yet |
 
 **What the maintainer does directly:** changes that do not alter the contributor's design, that a reasonable contributor would not dispute, and that would take longer to describe than to make. Purely mechanical refactors count, even large ones, when nothing else needs to go back to the contributor. Gaps in the original issue's requirements, discovered during review, are also the maintainer's to fill.
 
 **What goes back to the contributor:** a different design, substantial new work in their area, or anything they would reasonably want to decide themselves. Never ask for work that exists only because of an earlier mistake in the project.
+
+**Waiting on the contributor.** Whenever the next step is the contributor's, convert the PR to draft after the maintainer has posted the comment and approves (`gh pr ready $0 --undo`). Drafts stand out in the PR list, and `is:pr is:open -is:draft` lists only the PRs waiting on the maintainer. The contributor clicks "Ready for review" when they are done, which returns the PR to that list without anyone keeping a label in sync.
 
 **Wait window.** There is no fixed deadline. The maintainer sets it according to how much they want the change and how responsive the contributor has been; default to wording like "relatively soon". If the window passes, the next run drafts a short "proceeding now" comment that still invites feedback, through a follow-up issue if needed.
 
@@ -188,12 +191,13 @@ Draft the text; the maintainer edits and posts it.
 - Do not describe how the review was done when everything checked out; thoroughness is implied. Include review reasoning only when it explains a problem or a change.
 - Invite disagreement or alternatives, plus the wait window when there is one. Do not state the obvious ("it's still your PR").
 - Mention follow-up issues last, as optional reading.
+- When the PR goes to draft, end with how to hand it back: click "Ready for review" when done, no rush.
 - A queued comment (Deferred) is short: thanks, reviews follow the issues' roadmap priority, and this one is queued. Promise no date. If the author was not assigned to the issue, point gently to the contributing guide's ask-to-be-assigned step.
 - Tense follows the posting order: a comment posted before approval says "I will approve and merge". A fast-track message goes in the approving review body (`gh pr review $0 --approve --body-file <file>`) and can say "I'm approving and merging". Tweak and wait uses a regular comment or a "Comment" review; review only uses "Request changes".
 
 ## Follow-up round
 
-When the contributor has replied or pushed: read their reply and any new commits, review the new commits as in Phase 2 (in proportion to their size), and recommend: merge, another small round of changes, or a reply. Draft any reply.
+When the contributor has replied or pushed: read their reply and any new commits, review the new commits as in Phase 2 (in proportion to their size), and recommend: merge, another small round of changes, or a reply. Draft any reply. If the next step is the contributor's again, the PR goes back to draft (see Waiting on the contributor).
 
 ## Cleanup (after merge)
 
