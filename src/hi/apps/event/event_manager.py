@@ -66,6 +66,7 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         self._event_definitions = False
         self._event_definition_reload_needed = True
         self._event_definitions_lock = Lock()
+        self._last_security_level = None
         self._was_initialized = False
         return
     
@@ -100,6 +101,12 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
 
         logger.debug( f'Adding state transitions: {entity_state_transition_list}' )
 
+        security_manager = await self.security_manager_async()
+        if security_manager:
+            self._reset_dedupe_if_security_level_changed(
+                current_security_level = security_manager.security_level,
+            )
+
         self._recent_transitions.extend( entity_state_transition_list )
         self._purge_old_transitions()
         new_event_list = await sync_to_async(self._get_new_events, thread_sensitive=True)()
@@ -108,6 +115,21 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         await self._do_new_event_action( event_list = new_event_list )
         await self._add_to_event_history( event_list = new_event_list )
 
+        return
+
+    def _reset_dedupe_if_security_level_changed(
+            self,
+            current_security_level : SecurityLevel ) -> None:
+        if ( ( self._last_security_level is not None )
+             and ( current_security_level != SecurityLevel.OFF )
+             and ( current_security_level != self._last_security_level ) ):
+            # Rules matched while DISABLED (or under another security level)
+            # may not have fired an AlarmAction yet. Clearing _recent_transitions
+            # alongside _recent_events prevents stale pre-transition matches
+            # from re-firing on unrelated sensor updates within event_window_secs.
+            self._recent_events.clear()
+            self._recent_transitions.clear()
+        self._last_security_level = current_security_level
         return
                                       
     def _get_new_events( self ):
