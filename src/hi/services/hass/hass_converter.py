@@ -17,6 +17,7 @@ from hi.apps.entity.enums import (
     EntityStateValue,
     HumidityUnit,
 )
+from hi.apps.entity.health_vocabulary import HealthVocabulary
 from hi.apps.entity.models import Entity, EntityAttribute, EntityState
 from hi.apps.model_helper import HiModelHelper
 
@@ -848,15 +849,38 @@ class HassConverter:
             entity_state.save( update_fields = [ 'role_str' ] )
         return entity_state
 
+    # Every role ``_bare_state_role_override`` can assign. A refresh
+    # may move a state off one of these (back to its type default)
+    # when the rule no longer applies; any other role is left alone.
+    BARE_STATE_OVERRIDE_ROLES = frozenset({
+        EntityStateRole.SECONDARY_ON_OFF,
+        EntityStateRole.HEALTH_STATUS,
+        EntityStateRole.COMPONENT_HEALTH,
+    })
+
     @classmethod
     def _bare_state_role_override( cls,
                                    hass_device       : HassDevice,
                                    hass_state        : HassState,
                                    entity_state_type : EntityStateType ) -> Optional[ EntityStateRole ]:
         """The role for a bare-key state when its type default does not
-        fit, else None.
+        fit, else None. Every role returned here must be listed in
+        ``BARE_STATE_OVERRIDE_ROLES``."""
+        if entity_state_type == EntityStateType.ON_OFF:
+            return cls._insteon_channel_role(
+                hass_device = hass_device,
+                hass_state = hass_state,
+            )
+        if entity_state_type == EntityStateType.DISCRETE:
+            # An enum whose options read as health words.
+            return HealthVocabulary.role_for_values( hass_state.options )
+        return None
 
-        Multi-channel Insteon devices (e.g., KeypadLinc) report each
+    @classmethod
+    def _insteon_channel_role( cls,
+                               hass_device : HassDevice,
+                               hass_state  : HassState ) -> Optional[ EntityStateRole ]:
+        """Multi-channel Insteon devices (e.g., KeypadLinc) report each
         channel as its own HA state, numbered by ``insteon_group``;
         group 1 is the device's own load. Any other on/off channel
         (a keypad's scene buttons) is SECONDARY_ON_OFF so that
@@ -864,8 +888,6 @@ class HassConverter:
         listing order -- favor the load rather than whichever button
         sorts first. Applies only when the device's group-1 state is
         present, so a partially imported device keeps the defaults."""
-        if entity_state_type != EntityStateType.ON_OFF:
-            return None
         insteon_group = hass_state.insteon_group
         if insteon_group is None or insteon_group == cls.INSTEON_PRIMARY_GROUP:
             return None
@@ -884,8 +906,8 @@ class HassConverter:
                                     entity_state : EntityState ) -> Optional[ str ]:
         """Bring an existing bare-key state's role in line with
         ``_bare_state_role_override``, so devices imported before the
-        override existed (or whose channels changed) pick it up on
-        refresh. Only moves between an override and the type default;
+        override existed (or whose channels or options changed) pick it
+        up on refresh. Only moves between an override and the type default;
         any other role is left alone. Returns a change message, or
         None when nothing changed."""
         role_override = cls._bare_state_role_override(
@@ -896,7 +918,7 @@ class HassConverter:
         current_role = entity_state.entity_state_role
         if role_override is not None:
             target_role = role_override
-        elif current_role == EntityStateRole.SECONDARY_ON_OFF:
+        elif current_role in cls.BARE_STATE_OVERRIDE_ROLES:
             target_role = entity_state.entity_state_type.default_role()
         else:
             return None

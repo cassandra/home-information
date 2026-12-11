@@ -360,9 +360,26 @@ class EntityStateRole(LabeledEnum):
     # ON_OFF so the device's load wins role-driven choices.
     SECONDARY_ON_OFF                   = ( 'On/Off'              , '' )
 
+    # DISCRETE states whose values are health words (see
+    # ``hi.apps.entity.health_vocabulary``). HEALTH_STATUS values are a
+    # severity scale (ok/warning/error): an overall verdict that is
+    # alarm-worthy. COMPONENT_HEALTH values describe one part's
+    # condition (a RAID array, disks) and are only colored.
+    HEALTH_STATUS                      = ( 'Health Status'       , '' )
+    COMPONENT_HEALTH                   = ( 'Component Health'    , '' )
+
     @classmethod
     def default(cls):
         return cls.DISCRETE
+
+
+class HealthSeverity(LabeledEnum):
+    """How bad a health value is, independent of the words an
+    integration uses for it. Drives status colors and default alarms."""
+
+    OK       = ( 'OK'      , '' )
+    WARNING  = ( 'Warning' , '' )
+    ERROR    = ( 'Error'   , '' )
 
 
 class DisplayContext(LabeledEnum):

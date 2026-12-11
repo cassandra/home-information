@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.entity.models import Entity, EntityState
-from hi.apps.entity.enums import EntityStateValue
+from hi.apps.entity.enums import EntityStateRole, EntityStateValue
 from hi.apps.sense.transient_models import SensorResponse
 from hi.apps.monitor.display_data import (
     EntityStateDisplayData,
@@ -1118,3 +1118,53 @@ class TestTemperatureStatusStyle(BaseTestCase):
         self.assertEqual(
             display_data.svg_status_style.status_value, 'unavailable',
         )
+
+
+class TestHealthStatusStyle(BaseTestCase):
+    """DISCRETE states with a health role are colored by the severity
+    of their value; a value the vocabulary doesn't know, or a state
+    without a health role, keeps the plain value display."""
+
+    def setUp(self):
+        super().setUp()
+        self.entity = Entity.objects.create(
+            name = 'cart',
+            entity_type_str = 'SERVER',
+        )
+
+    def _make_display_data(self, value, role):
+        entity_state = EntityState.objects.create(
+            entity = self.entity,
+            entity_state_type_str = 'DISCRETE',
+            role_str = str( role ),
+        )
+        response = Mock(spec=SensorResponse)
+        response.value = value
+        response.timestamp = datetime.now()
+        status_data = EntityStateStatusData(
+            entity_state = entity_state,
+            sensor_response_list = [ response ],
+            controller_data_list = [],
+        )
+        return EntityStateDisplayData( status_data )
+
+    def test_health_roles_map_values_to_severity_styles(self):
+        cases = [
+            ( 'ok', EntityStateRole.HEALTH_STATUS, StatusStyle.HealthOk ),
+            ( 'warning', EntityStateRole.HEALTH_STATUS, StatusStyle.HealthWarning ),
+            ( 'error', EntityStateRole.HEALTH_STATUS, StatusStyle.HealthError ),
+            ( 'rebuilding', EntityStateRole.COMPONENT_HEALTH, StatusStyle.HealthWarning ),
+            ( 'degraded', EntityStateRole.COMPONENT_HEALTH, StatusStyle.HealthError ),
+        ]
+        for value, role, expected_style in cases:
+            with self.subTest( value = value ):
+                display_data = self._make_display_data( value, role )
+                self.assertEqual( display_data.svg_status_style, expected_style )
+
+    def test_unrecognized_value_falls_back_to_default_style(self):
+        display_data = self._make_display_data( 'resyncing', EntityStateRole.COMPONENT_HEALTH )
+        self.assertEqual( display_data.svg_status_style.status_value, 'resyncing' )
+
+    def test_discrete_without_health_role_keeps_default_style(self):
+        display_data = self._make_display_data( 'warning', EntityStateRole.DISCRETE )
+        self.assertEqual( display_data.svg_status_style.status_value, 'warning' )

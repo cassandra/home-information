@@ -3,7 +3,7 @@ from enum import Enum
 from hi.apps.common.svg_models import SvgRadius, SvgStatusStyle, SvgViewBox
 
 from hi.apps.collection.enums import CollectionType
-from hi.apps.entity.enums import EntityType
+from hi.apps.entity.enums import EntityType, HealthSeverity
 
 
 class EntityIconDirection(Enum):
@@ -928,6 +928,43 @@ class StatusStyle:
         ( 25.0, TemperaturePleasant ),  # comfortable
         ( 31.0, TemperatureWarm ),      # warm
     ]
+
+    # Health severities (see ``hi.apps.entity.health_vocabulary``):
+    # the same ok / recent / bad palette as the other status styles.
+    HealthOk = SvgStatusStyle(
+        status_value = 'health_ok',
+        stroke_color = STATUS_OK_COLOR,
+        stroke_width = DEFAULT_STROKE_WIDTH,
+        stroke_dasharray = DEFAULT_STROKE_DASHARRAY,
+        fill_color = STATUS_OK_COLOR,
+        fill_opacity = 0.5,
+    )
+    HealthWarning = SvgStatusStyle(
+        status_value = 'health_warning',
+        stroke_color = STATUS_RECENT_COLOR,
+        stroke_width = DEFAULT_STROKE_WIDTH,
+        stroke_dasharray = DEFAULT_STROKE_DASHARRAY,
+        fill_color = STATUS_RECENT_COLOR,
+        fill_opacity = 0.5,
+    )
+    HealthError = SvgStatusStyle(
+        status_value = 'health_error',
+        stroke_color = STATUS_BAD_COLOR,
+        stroke_width = DEFAULT_STROKE_WIDTH,
+        stroke_dasharray = DEFAULT_STROKE_DASHARRAY,
+        fill_color = STATUS_BAD_COLOR,
+        fill_opacity = 0.5,
+    )
+
+    HEALTH_SEVERITY_TO_STYLE = {
+        HealthSeverity.OK      : HealthOk,
+        HealthSeverity.WARNING : HealthWarning,
+        HealthSeverity.ERROR   : HealthError,
+    }
+
+    @classmethod
+    def health( cls, severity : HealthSeverity ):
+        return cls.HEALTH_SEVERITY_TO_STYLE[ severity ]
 
     @classmethod
     def temperature( cls, celsius : float ):
