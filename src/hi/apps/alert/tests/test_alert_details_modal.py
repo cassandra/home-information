@@ -6,6 +6,8 @@ from django.urls import reverse
 from hi.apps.alert.alert_display import AlertDisplayBuilder
 from hi.apps.alert.enums import AlarmLevel
 from hi.apps.alert.tests.synthetic_data import AlertSyntheticData
+from hi.apps.entity.models import Entity, EntityState
+from hi.apps.sense.models import Sensor
 from hi.testing.base_test_case import BaseTestCase
 
 logging.disable(logging.CRITICAL)
@@ -67,4 +69,29 @@ class TestAlertDetailsModal(BaseTestCase):
                 html_str = self._render( alert )
                 self.assertIn( f'hi-alert-modal-header {level_class}', html_str )
                 self.assertIn( f'badge hi-alert-level-badge {level_class}', html_str )
+        return
+
+    def test_each_source_links_to_its_entity_current_status(self):
+        entity = Entity.objects.create( name = 'cart', entity_type_str = 'SERVER' )
+        entity_state = EntityState.objects.create(
+            entity = entity, entity_state_type_str = 'DISCRETE',
+        )
+        sensor = Sensor.objects.create(
+            name = 'cart Status', entity_state = entity_state,
+            integration_id = 'hass', integration_name = 'sensor.cart_status',
+        )
+        alert = AlertSyntheticData.create_single_alarm_alert( alarm_level = AlarmLevel.WARNING )
+        alert.first_alarm.sensor_response_list[ 0 ].sensor = sensor
+        html_str = self._render( alert )
+
+        status_url = reverse( 'entity_status', kwargs = { 'entity_id': entity.id } )
+        self.assertIn( f'href="{status_url}"', html_str )
+        self.assertNotIn( 'Browse Video Timeline', html_str )
+        return
+
+    def test_source_without_sensor_has_no_status_link(self):
+        alert = AlertSyntheticData.create_single_alarm_alert( alarm_level = AlarmLevel.WARNING )
+        html_str = self._render( alert )
+
+        self.assertNotIn( 'Current Status', html_str )
         return
