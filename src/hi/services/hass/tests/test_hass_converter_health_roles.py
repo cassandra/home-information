@@ -143,3 +143,42 @@ class TestHealthStatusAlarms( TestCase ):
         self._import( add_alarm_events = False )
 
         self.assertFalse( EventDefinition.objects.exists() )
+
+
+def _temperature_state( entity_id, friendly_name ):
+    return HassConverter.create_hass_state({
+        'entity_id': entity_id,
+        'state': '107.6',
+        'attributes': {
+            HassApi.FRIENDLY_NAME_ATTR: friendly_name,
+            HassApi.DEVICE_CLASS_ATTR: HassApi.TEMPERATURE_DEVICE_CLASS,
+            HassApi.UNIT_OF_MEASUREMENT_ATTR: '°F',
+        },
+        'last_changed': '2026-01-01T00:00:00+00:00',
+        'last_reported': '2026-01-01T00:00:00+00:00',
+        'last_updated': '2026-01-01T00:00:00+00:00',
+        'context': { 'id': 'ctx', 'parent_id': None, 'user_id': None },
+    })
+
+
+class TestEquipmentTemperatureRoles( TestCase ):
+    """A temperature state whose id or name names a CPU or a disk gets
+    an equipment role; any other temperature keeps the default."""
+
+    def test_import_assigns_roles_by_keyword( self ):
+        entity = HassConverter.create_models_for_hass_device(
+            hass_device = _device(
+                _temperature_state( 'sensor.cart_cpu_temperature', 'cart CPU temperature' ),
+                _temperature_state( 'sensor.cart_disk_temperature', 'cart Disk temperature' ),
+                _temperature_state( 'sensor.cart_temp_2', 'Processor Temp' ),
+                _temperature_state( 'sensor.driveway_temperature', 'Driveway Temperature' ),
+            ),
+            add_alarm_events = False,
+        )
+
+        self.assertEqual( _roles_by_state_name( entity ), {
+            'cart CPU temperature': EntityStateRole.CPU_TEMPERATURE,
+            'cart Disk temperature': EntityStateRole.DISK_TEMPERATURE,
+            'Processor Temp': EntityStateRole.CPU_TEMPERATURE,
+            'Driveway Temperature': EntityStateRole.TEMPERATURE,
+        })

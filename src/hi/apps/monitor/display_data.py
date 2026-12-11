@@ -624,14 +624,18 @@ class EntityStateDisplayData:
         return StatusStyle.BatteryOk
 
     def _get_temperature_status_style( self ):
-        # Bucket on the absolute temperature (cold -> pleasant -> hot).
-        # Normalize to the canonical °C first so the bucket thresholds are
+        # Bucket on the absolute temperature (cold -> pleasant -> hot), or
+        # for equipment roles (CPU, disk) on hardware health limits.
+        # Normalize to the canonical °C first so the thresholds are
         # unit-agnostic regardless of whether this state is stored in °F,
         # °C, etc. If the value or units can't be resolved, fall back to the
         # plain numeric status display.
         celsius = self._latest_temperature_celsius()
         if celsius is None:
             return self._get_default_status_style()
+        health_limits = StatusStyle.ROLE_TO_HEALTH_LIMITS.get( self.entity_state.entity_state_role )
+        if health_limits is not None:
+            return StatusStyle.health( health_limits.severity_of( celsius ) )
         return StatusStyle.temperature( celsius )
 
     def _latest_temperature_celsius( self ):

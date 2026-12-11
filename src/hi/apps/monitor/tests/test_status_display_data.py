@@ -1168,3 +1168,49 @@ class TestHealthStatusStyle(BaseTestCase):
     def test_discrete_without_health_role_keeps_default_style(self):
         display_data = self._make_display_data( 'warning', EntityStateRole.DISCRETE )
         self.assertEqual( display_data.svg_status_style.status_value, 'warning' )
+
+
+class TestEquipmentTemperatureStatusStyle(BaseTestCase):
+    """CPU and disk temperatures are colored by hardware health limits
+    (in canonical °C) instead of the room-comfort scale."""
+
+    def setUp(self):
+        super().setUp()
+        self.entity = Entity.objects.create(
+            name = 'cart',
+            entity_type_str = 'SERVER',
+        )
+
+    def _make_display_data(self, value, units, role):
+        entity_state = EntityState.objects.create(
+            entity = self.entity,
+            entity_state_type_str = 'TEMPERATURE',
+            units = units,
+            role_str = str( role ),
+        )
+        response = Mock(spec=SensorResponse)
+        response.value = value
+        response.timestamp = datetime.now()
+        status_data = EntityStateStatusData(
+            entity_state = entity_state,
+            sensor_response_list = [ response ],
+            controller_data_list = [],
+        )
+        return EntityStateDisplayData( status_data )
+
+    def test_equipment_roles_use_health_limits(self):
+        cases = [
+            # 107.6 °F = 42 °C: a healthy CPU, "hot" on the room scale.
+            ( '107.6', '°F', EntityStateRole.CPU_TEMPERATURE, StatusStyle.HealthOk ),
+            ( '85', '°C', EntityStateRole.CPU_TEMPERATURE, StatusStyle.HealthWarning ),
+            ( '55', '°C', EntityStateRole.DISK_TEMPERATURE, StatusStyle.HealthWarning ),
+            ( '60', '°C', EntityStateRole.DISK_TEMPERATURE, StatusStyle.HealthError ),
+        ]
+        for value, units, role, expected_style in cases:
+            with self.subTest( value = value, role = role ):
+                display_data = self._make_display_data( value, units, role )
+                self.assertEqual( display_data.svg_status_style, expected_style )
+
+    def test_plain_temperature_role_keeps_comfort_scale(self):
+        display_data = self._make_display_data( '42', '°C', EntityStateRole.TEMPERATURE )
+        self.assertEqual( display_data.svg_status_style, StatusStyle.TemperatureHot )

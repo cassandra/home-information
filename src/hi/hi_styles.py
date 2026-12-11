@@ -3,7 +3,8 @@ from enum import Enum
 from hi.apps.common.svg_models import SvgRadius, SvgStatusStyle, SvgViewBox
 
 from hi.apps.collection.enums import CollectionType
-from hi.apps.entity.enums import EntityType, HealthSeverity
+from hi.apps.entity.enums import EntityStateRole, EntityType, HealthSeverity
+from hi.apps.entity.health_limits import HealthLimits
 
 
 class EntityIconDirection(Enum):
@@ -965,6 +966,16 @@ class StatusStyle:
     @classmethod
     def health( cls, severity : HealthSeverity ):
         return cls.HEALTH_SEVERITY_TO_STYLE[ severity ]
+
+    # Roles whose numeric readings are colored by health severity
+    # rather than their type's usual scale. Limits are in the state's
+    # stored unit (canonical °C for temperatures). Display only: they
+    # start from the Server Health script's thresholds (warning = 90%
+    # of critical; disks use the ATA limits) but are not tied to them.
+    ROLE_TO_HEALTH_LIMITS = {
+        EntityStateRole.CPU_TEMPERATURE  : HealthLimits( warning_at = 81.0, error_at = 90.0 ),
+        EntityStateRole.DISK_TEMPERATURE : HealthLimits( warning_at = 54.0, error_at = 60.0 ),
+    }
 
     @classmethod
     def temperature( cls, celsius : float ):

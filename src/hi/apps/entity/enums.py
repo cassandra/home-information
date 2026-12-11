@@ -368,6 +368,11 @@ class EntityStateRole(LabeledEnum):
     HEALTH_STATUS                      = ( 'Health Status'       , '' )
     COMPONENT_HEALTH                   = ( 'Component Health'    , '' )
 
+    # TEMPERATURE states measuring equipment rather than a space, so
+    # they are judged against hardware limits, not room comfort.
+    CPU_TEMPERATURE                    = ( 'CPU Temperature'     , '' )
+    DISK_TEMPERATURE                   = ( 'Disk Temperature'    , '' )
+
     @classmethod
     def default(cls):
         return cls.DISCRETE

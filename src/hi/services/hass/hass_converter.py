@@ -865,7 +865,21 @@ class HassConverter:
         EntityStateRole.SECONDARY_ON_OFF,
         EntityStateRole.HEALTH_STATUS,
         EntityStateRole.COMPONENT_HEALTH,
+        EntityStateRole.CPU_TEMPERATURE,
+        EntityStateRole.DISK_TEMPERATURE,
     })
+
+    # Words in a temperature state's entity id or name that say it
+    # measures equipment, paired with the role, in precedence order.
+    # Words are delimited by anything but letters and digits, so they
+    # match between the underscores of an entity id ("cart_cpu_temp")
+    # but not inside other words ("driveway" is not "drive").
+    EQUIPMENT_TEMPERATURE_ROLE_PATTERNS = (
+        ( re.compile( r'(?<![a-z0-9])(cpu|processor|soc)(?![a-z0-9])', re.IGNORECASE ),
+          EntityStateRole.CPU_TEMPERATURE ),
+        ( re.compile( r'(?<![a-z0-9])(disk|disks|drive|drives|hdd|ssd|nvme)(?![a-z0-9])', re.IGNORECASE ),
+          EntityStateRole.DISK_TEMPERATURE ),
+    )
 
     @classmethod
     def _bare_state_role_override( cls,
@@ -883,6 +897,17 @@ class HassConverter:
         if entity_state_type == EntityStateType.DISCRETE:
             # An enum whose options read as health words.
             return HealthVocabulary.role_for_values( hass_state.options )
+        if entity_state_type == EntityStateType.TEMPERATURE:
+            return cls._equipment_temperature_role( hass_state )
+        return None
+
+    @classmethod
+    def _equipment_temperature_role( cls, hass_state : HassState ) -> Optional[ EntityStateRole ]:
+        text_list = [ hass_state.entity_id, hass_state.friendly_name or '' ]
+        for pattern, role in cls.EQUIPMENT_TEMPERATURE_ROLE_PATTERNS:
+            if any( pattern.search( text ) for text in text_list ):
+                return role
+            continue
         return None
 
     @classmethod
