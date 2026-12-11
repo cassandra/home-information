@@ -79,6 +79,7 @@ No contribution is too small! Even fixing typos or clarifying confusing document
 - If the approach is sound and only small changes are needed (naming, comments, tidying, small fixes), the maintainer may make them directly and push them to your PR branch, rather than describe them and wait for you to make them. This is more efficient as it saves us a round trip for obvious/trivial things.
 - When the changes needed are more substantial, a regular review will be posted (possibly with code annotations).
 - Sometimes there may be a combination of the maintainer making small changes, but also requesting larger changes through the review comments.
+- When the next step is yours, the maintainer converts the pull request to a draft. Click "Ready for review" when you are done; there is no rush.
 - Pull requests are reviewed in the priority order of their issues on the [Roadmap](https://github.com/users/cassandra/projects/1/views/3?visibleFields=%5B%22Title%22%2C168603197%2C168748500%2C%22Assignees%22%2C%22Labels%22%2C%22Status%22%5D), so one for a lower-priority issue may wait a while before it is reviewed.
 
 ### Design & User Experience
