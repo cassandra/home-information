@@ -1078,6 +1078,43 @@ class TestEventManagerSecurityBoundaryDeduplication(AsyncEventManagerTestCase):
         self.run_async( async_test_logic() )
         return
 
+    def test_change_to_disabled_keeps_dedupe(self):
+        async def async_test_logic():
+            _, entity_state, event_def = await self._setup_security_rule_async()
+            base_time = timezone.now()
+            datetimeproxy.set( base_time )
+
+            self.security_manager.update_security_state_immediate(
+                new_security_state = SecurityState.DAY,
+            )
+            await self.manager.add_entity_state_transitions([
+                self._make_transition(
+                    entity_state = entity_state,
+                    value = 'on',
+                    timestamp = base_time,
+                ),
+            ])
+
+            later_time = base_time + timedelta( seconds = 30 )
+            datetimeproxy.set( later_time )
+            self.security_manager.update_security_state_immediate(
+                new_security_state = SecurityState.DISABLED,
+            )
+            await self.manager.add_entity_state_transitions([
+                self._make_transition(
+                    entity_state = entity_state,
+                    value = 'on',
+                    timestamp = later_time,
+                ),
+            ])
+            history_count = await sync_to_async(
+                EventHistory.objects.filter( event_definition = event_def ).count
+            )()
+            self.assertEqual( history_count, 1 )
+
+        self.run_async( async_test_logic() )
+        return
+
     def test_day_to_night_allows_high_only_alarm_rule(self):
         async def async_test_logic():
             _, entity_state, _ = await self._setup_security_rule_async(
