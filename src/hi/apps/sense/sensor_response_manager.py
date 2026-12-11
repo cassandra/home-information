@@ -210,6 +210,11 @@ class SensorResponseManager( Singleton, SensorHistoryMixin, EventMixin ):
                             hi_value = f'{previous_sensor_response.value} -> {latest_sensor_response.value}',
                         )
                 else:
+                    # Cold-cache first observation for this sensor in the
+                    # current process/Redis lifetime: mark so history
+                    # persistence can avoid inserting a duplicate row if
+                    # the latest DB record already holds the same value.
+                    latest_sensor_response.is_initial_observation = True
                     if settings.DEBUG and settings.DEBUG_TRACE_STATE:
                         sensor = latest_sensor_response.sensor
                         DevOverrideManager.trace_state(

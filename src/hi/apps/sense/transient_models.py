@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 from typing import Dict, Optional
@@ -36,9 +36,19 @@ class SensorResponse:
     correlation_role           : Optional[CorrelationRole]  = None
     correlation_id             : Optional[str]              = None
     sensor_history_id          : int                        = None  # Core Django SensorHistory primary key
+    is_initial_observation     : bool                       = field( default = False,
+                                                                     compare = False,
+                                                                     repr = False )
     
     def __str__(self):
         return json.dumps( self.to_dict() )
+
+    @property
+    def history_value(self) -> Optional[str]:
+        """ The value as SensorHistory stores it, capped to the column length.
+            Persisted values go through this too, so comparisons against stored
+            history match. """
+        return self.value[0:255] if self.value is not None else None
 
     @property
     def entity(self):
@@ -115,7 +125,7 @@ class SensorResponse:
             details = None
         return SensorHistory(
             sensor = self.sensor,
-            value = self.value[0:255],
+            value = self.history_value,
             response_datetime = self.timestamp,
             details = details,
             has_event_video_clip = self.has_event_video_clip,

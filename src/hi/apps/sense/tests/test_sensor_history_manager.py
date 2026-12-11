@@ -297,4 +297,183 @@ class AsyncSensorHistoryManagerCrossConnectionTestCase(AsyncTaskTestCase):
         # Total records should equal number of operations
         final_count = SensorHistory.objects.filter(sensor=self.sensor).count()
         self.assertEqual(final_count, 5)
+        return
+
+
+class TestColdStartHistoryDeduplication( AsyncTaskTestCase ):
+    """Verify cold-start deduplication and bulk latest-history querying."""
+
+    def setUp( self ):
+        super().setUp()
+        SensorHistoryManager._instance = None
+        self.manager = SensorHistoryManager()
+        self.entity = Entity.objects.create(
+            name = 'Test Entity',
+            entity_type_str = 'LIGHT',
+        )
+        self.entity_state = EntityState.objects.create(
+            entity = self.entity,
+            entity_state_type_str = 'ON_OFF',
+        )
+        return
+
+    def _create_sensor( self, sensor_id_suffix : str ) -> Sensor:
+        return Sensor.objects.create(
+            name = f'Sensor {sensor_id_suffix}',
+            entity_state = self.entity_state,
+            sensor_type_str = 'DEFAULT',
+            integration_id = f'sensor_{sensor_id_suffix}',
+            integration_name = 'test_integration',
+            persist_history = True,
+        )
+
+    def test_cold_start_skips_unchanged_and_records_changed_or_new( self ):
+        sensor_same = self._create_sensor( 'same' )
+        sensor_changed = self._create_sensor( 'changed' )
+        sensor_new = self._create_sensor( 'new' )
+
+        t_old = timezone.make_aware( datetime( 2026, 1, 1, 10, 0, 0 ))
+        t_latest = timezone.make_aware( datetime( 2026, 1, 1, 11, 0, 0 ))
+
+        SensorHistory.objects.create(
+            sensor = sensor_same,
+            value = 'off',
+            response_datetime = t_old,
+        )
+        existing_latest = SensorHistory.objects.create(
+            sensor = sensor_same,
+            value = 'on',
+            response_datetime = t_latest,
+        )
+        SensorHistory.objects.create(
+            sensor = sensor_changed,
+            value = 'open',
+            response_datetime = t_latest,
+        )
+
+        async def async_test_logic():
+            t_restart = timezone.make_aware( datetime( 2026, 1, 1, 12, 0, 0 ))
+            resp_same = SensorResponse(
+                integration_key = sensor_same.integration_key,
+                value = 'on',
+                timestamp = t_restart,
+                sensor = sensor_same,
+                is_initial_observation = True,
+            )
+            resp_changed = SensorResponse(
+                integration_key = sensor_changed.integration_key,
+                value = 'closed',
+                timestamp = t_restart,
+                sensor = sensor_changed,
+                is_initial_observation = True,
+            )
+            resp_new = SensorResponse(
+                integration_key = sensor_new.integration_key,
+                value = 'idle',
+                timestamp = t_restart,
+                sensor = sensor_new,
+                is_initial_observation = True,
+            )
+            await self.manager.add_to_sensor_history([
+                resp_same,
+                resp_changed,
+                resp_new,
+            ])
+
+            same_count = await sync_to_async(
+                SensorHistory.objects.filter( sensor = sensor_same ).count
+            )()
+            changed_count = await sync_to_async(
+                SensorHistory.objects.filter( sensor = sensor_changed ).count
+            )()
+            new_count = await sync_to_async(
+                SensorHistory.objects.filter( sensor = sensor_new ).count
+            )()
+            self.assertEqual( same_count, 2 )
+            self.assertEqual( resp_same.sensor_history_id, existing_latest.id )
+            self.assertEqual( changed_count, 2 )
+            self.assertIsNotNone( resp_changed.sensor_history_id )
+            self.assertEqual( new_count, 1 )
+            self.assertIsNotNone( resp_new.sensor_history_id )
+            return
+
+        self.run_async( async_test_logic() )
+        return
+
+    def test_bulk_latest_history_lookup_uses_single_query( self ):
+        sensors = [ self._create_sensor( str( i )) for i in range( 20 ) ]
+        ts = timezone.make_aware( datetime( 2026, 1, 1, 12, 0, 0 ))
+        SensorHistory.objects.bulk_create([
+            SensorHistory(
+                sensor = sensor,
+                value = f'val_{idx}',
+                response_datetime = ts,
+            )
+            for idx, sensor in enumerate( sensors )
+        ])
+        sensor_ids = [ s.id for s in sensors ]
+
+        with self.assertNumQueries( 1 ):
+            latest_map = self.manager._get_latest_sensor_history_map(
+                sensor_ids = sensor_ids,
+            )
+
+        self.assertEqual( len( latest_map ), 20 )
+        for idx, sensor in enumerate( sensors ):
+            self.assertEqual( latest_map[ sensor.id ].value, f'val_{idx}' )
+            continue
+        return
+
+    def test_cold_start_preserves_distinct_correlation_id_and_follow_up_changes( self ):
+        sensor = self._create_sensor( 'corr' )
+        t0 = timezone.make_aware( datetime( 2026, 1, 1, 11, 0, 0 ))
+        SensorHistory.objects.create(
+            sensor = sensor,
+            value = 'active',
+            correlation_id = 'evt_1',
+            response_datetime = t0,
+        )
+
+        async def async_test_logic():
+            t1 = timezone.make_aware( datetime( 2026, 1, 1, 12, 0, 0 ))
+            resp_new_corr = SensorResponse(
+                integration_key = sensor.integration_key,
+                value = 'active',
+                correlation_id = 'evt_2',
+                timestamp = t1,
+                sensor = sensor,
+                is_initial_observation = True,
+            )
+            await self.manager.add_to_sensor_history([ resp_new_corr ])
+            count = await sync_to_async(
+                SensorHistory.objects.filter( sensor = sensor ).count
+            )()
+            self.assertEqual( count, 2 )
+
+            # Initial unchanged observation followed by a real transition in same batch.
+            resp_same = SensorResponse(
+                integration_key = sensor.integration_key,
+                value = 'active',
+                correlation_id = 'evt_2',
+                timestamp = t1,
+                sensor = sensor,
+                is_initial_observation = True,
+            )
+            resp_next = SensorResponse(
+                integration_key = sensor.integration_key,
+                value = 'idle',
+                correlation_id = None,
+                timestamp = timezone.make_aware( datetime( 2026, 1, 1, 12, 0, 5 )),
+                sensor = sensor,
+                is_initial_observation = False,
+            )
+            await self.manager.add_to_sensor_history([ resp_same, resp_next ])
+            count_after = await sync_to_async(
+                SensorHistory.objects.filter( sensor = sensor ).count
+            )()
+            self.assertEqual( count_after, 3 )
+            return
+
+        self.run_async( async_test_logic() )
+        return
 

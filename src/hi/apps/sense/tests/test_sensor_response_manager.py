@@ -1,12 +1,17 @@
 import logging
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, Mock, patch
+
+from asgiref.sync import sync_to_async
 from django.utils import timezone
-from hi.testing.async_task_utils import AsyncTaskFastTestCase
+from hi.testing.async_task_utils import AsyncTaskFastTestCase, AsyncTaskTestCase
 
 from hi.apps.common.redis_client import get_redis_client
 from hi.apps.entity.models import Entity, EntityState
+from hi.apps.event.event_manager import EventManager
+from hi.apps.event.models import EventHistory
 from hi.apps.sense.models import Sensor, SensorHistory
+from hi.apps.sense.sensor_history_manager import SensorHistoryManager
 from hi.apps.sense.sensor_response_manager import SensorResponseManager
 from hi.apps.sense.transient_models import SensorResponse
 from hi.integrations.transient_models import IntegrationKey
@@ -673,3 +678,108 @@ class TestUpdateWithLatestSensorResponseLists(AsyncTaskFastTestCase):
 
         self.run_async( run() )
         mock_event_manager.add_entity_state_transitions.assert_awaited_once()
+        return
+
+
+class TestRestartSensorHistoryDeduplication( AsyncTaskTestCase ):
+    """End-to-end check that cold Redis after a server restart populates
+    Redis without duplicating unchanged DB SensorHistory rows."""
+
+    def setUp( self ):
+        super().setUp()
+        SensorResponseManager._instance = None
+        SensorHistoryManager._instance = None
+        EventManager._instance = None
+        get_redis_client().flushdb()
+        self.manager = SensorResponseManager()
+        self.manager.ensure_initialized()
+        self.entity = Entity.objects.create(
+            name = 'Hall Light',
+            entity_type_str = 'LIGHT',
+        )
+        self.entity_state = EntityState.objects.create(
+            entity = self.entity,
+            entity_state_type_str = 'ON_OFF',
+        )
+        self.sensor_unchanged = Sensor.objects.create(
+            name = 'Unchanged Sensor',
+            entity_state = self.entity_state,
+            sensor_type_str = 'DEFAULT',
+            integration_id = 'unchanged_1',
+            integration_name = 'hass',
+            persist_history = True,
+        )
+        self.sensor_changed = Sensor.objects.create(
+            name = 'Changed Sensor',
+            entity_state = self.entity_state,
+            sensor_type_str = 'DEFAULT',
+            integration_id = 'changed_1',
+            integration_name = 'hass',
+            persist_history = True,
+        )
+        return
+
+    def tearDown( self ):
+        get_redis_client().flushdb()
+        SensorResponseManager._instance = None
+        SensorHistoryManager._instance = None
+        EventManager._instance = None
+        super().tearDown()
+        return
+
+    def test_restart_skips_unchanged_history_row_while_populating_redis( self ):
+        t_before = timezone.now() - timedelta( hours = 1 )
+        existing_unchanged = SensorHistory.objects.create(
+            sensor = self.sensor_unchanged,
+            value = 'on',
+            response_datetime = t_before,
+        )
+        SensorHistory.objects.create(
+            sensor = self.sensor_changed,
+            value = 'off',
+            response_datetime = t_before,
+        )
+
+        async def async_test_logic():
+            t_restart = timezone.now()
+            await self.manager.update_with_latest_sensor_responses({
+                self.sensor_unchanged.integration_key: SensorResponse(
+                    integration_key = self.sensor_unchanged.integration_key,
+                    value = 'on',
+                    timestamp = t_restart,
+                ),
+                self.sensor_changed.integration_key: SensorResponse(
+                    integration_key = self.sensor_changed.integration_key,
+                    value = 'on',
+                    timestamp = t_restart,
+                ),
+            })
+
+            unchanged_count = await sync_to_async(
+                SensorHistory.objects.filter( sensor = self.sensor_unchanged ).count
+            )()
+            changed_count = await sync_to_async(
+                SensorHistory.objects.filter( sensor = self.sensor_changed ).count
+            )()
+            event_history_count = await sync_to_async( EventHistory.objects.count )()
+            self.assertEqual( unchanged_count, 1 )
+            self.assertEqual( changed_count, 2 )
+            self.assertEqual( event_history_count, 0 )
+
+            cached_map = self.manager.get_latest_sensor_response_map([
+                self.sensor_unchanged.integration_key,
+                self.sensor_changed.integration_key,
+            ])
+            self.assertEqual( cached_map[ self.sensor_unchanged.integration_key ].value, 'on' )
+            self.assertEqual(
+                cached_map[ self.sensor_unchanged.integration_key ].sensor_history_id,
+                existing_unchanged.id,
+            )
+            self.assertEqual( cached_map[ self.sensor_changed.integration_key ].value, 'on' )
+            self.assertIsNotNone(
+                cached_map[ self.sensor_changed.integration_key ].sensor_history_id,
+            )
+            return
+
+        self.run_async( async_test_logic() )
+        return

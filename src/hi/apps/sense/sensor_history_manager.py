@@ -1,13 +1,23 @@
 from asgiref.sync import sync_to_async
+from dataclasses import dataclass
 import logging
-from typing import List
+from typing import Dict, Iterable, List, Optional
+
+from django.db.models import OuterRef, Subquery
 
 from hi.apps.common.singleton import Singleton
 
-from .models import SensorHistory
+from .models import Sensor, SensorHistory
 from .transient_models import SensorResponse
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass( frozen = True )
+class _LatestSensorHistory:
+    history_id      : int
+    value           : str
+    correlation_id  : Optional[ str ]
 
 
 class SensorHistoryMixin:
@@ -26,6 +36,10 @@ class SensorHistoryMixin:
 
     
 class SensorHistoryManager( Singleton ):
+
+    # Chunk IN(...) lookups so large sensor counts stay well under SQLite's
+    # bind-parameter limit while still resolving startup checks in bulk.
+    LATEST_HISTORY_QUERY_BATCH_SIZE = 500
     
     def __init_singleton__( self ):
         self._was_initialized = False
@@ -43,15 +57,39 @@ class SensorHistoryManager( Singleton ):
         if not sensor_response_list:
             return
 
+        initial_sensor_ids = {
+            sensor_response.sensor.id
+            for sensor_response in sensor_response_list
+            if ( sensor_response.sensor
+                 and sensor_response.sensor.persist_history
+                 and sensor_response.is_initial_observation )
+        }
+        latest_history_map : Dict[ int, _LatestSensorHistory ] = {}
+        if initial_sensor_ids:
+            latest_history_map = await self._get_latest_sensor_history_map_async(
+                sensor_ids = initial_sensor_ids,
+            )
+
         # Build parallel lists to maintain the mapping between SensorResponse and SensorHistory
         sensor_history_list = list()
         response_indices = list()  # Track which responses need history
 
         for i, sensor_response in enumerate(sensor_response_list):
-            if sensor_response.sensor and sensor_response.sensor.persist_history:
-                sensor_history_list.append( sensor_response.to_sensor_history() )
-                response_indices.append(i)
+            if not ( sensor_response.sensor and sensor_response.sensor.persist_history ):
+                continue
+            if sensor_response.is_initial_observation:
+                latest_entry = latest_history_map.get( sensor_response.sensor.id )
+                if self._matches_latest_history(
+                        sensor_response = sensor_response,
+                        latest_entry = latest_entry ):
+                    sensor_response.sensor_history_id = latest_entry.history_id
+                    continue
+            sensor_history_list.append( sensor_response.to_sensor_history() )
+            response_indices.append(i)
             continue
+
+        if not sensor_history_list:
+            return
 
         created_histories = await self._bulk_create_sensor_history_async( sensor_history_list )
 
@@ -70,6 +108,61 @@ class SensorHistoryManager( Singleton ):
             )
 
         return
+
+    @staticmethod
+    def _matches_latest_history(
+            sensor_response  : SensorResponse,
+            latest_entry     : Optional[ _LatestSensorHistory ] ) -> bool:
+        if latest_entry is None:
+            return False
+        return bool(
+            ( latest_entry.value == sensor_response.history_value )
+            and ( latest_entry.correlation_id == sensor_response.correlation_id )
+        )
+
+    async def _get_latest_sensor_history_map_async(
+            self,
+            sensor_ids : Iterable[ int ] ) -> Dict[ int, _LatestSensorHistory ]:
+        return await sync_to_async(
+            self._get_latest_sensor_history_map,
+            thread_sensitive = True,
+        )( list( sensor_ids ))
+
+    def _get_latest_sensor_history_map(
+            self,
+            sensor_ids : List[ int ] ) -> Dict[ int, _LatestSensorHistory ]:
+        if not sensor_ids:
+            return {}
+
+        latest_qs = SensorHistory.objects.filter(
+            sensor_id = OuterRef( 'pk' ),
+        ).order_by( '-response_datetime', '-id' )
+
+        result : Dict[ int, _LatestSensorHistory ] = {}
+        for start_idx in range( 0, len( sensor_ids ), self.LATEST_HISTORY_QUERY_BATCH_SIZE ):
+            batch_ids = sensor_ids[ start_idx : start_idx + self.LATEST_HISTORY_QUERY_BATCH_SIZE ]
+            rows = Sensor.objects.filter(
+                id__in = batch_ids,
+            ).annotate(
+                latest_history_id = Subquery( latest_qs.values( 'id' )[:1] ),
+                latest_history_value = Subquery( latest_qs.values( 'value' )[:1] ),
+                latest_correlation_id = Subquery( latest_qs.values( 'correlation_id' )[:1] ),
+            ).values_list(
+                'id',
+                'latest_history_id',
+                'latest_history_value',
+                'latest_correlation_id',
+            )
+            for sensor_id, history_id, value, correlation_id in rows:
+                if history_id is not None:
+                    result[ sensor_id ] = _LatestSensorHistory(
+                        history_id = history_id,
+                        value = value,
+                        correlation_id = correlation_id,
+                    )
+                continue
+            continue
+        return result
 
     async def _bulk_create_sensor_history_async( self, sensor_history_list : List[ SensorHistory ] ):
         if not sensor_history_list:
