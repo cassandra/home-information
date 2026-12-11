@@ -77,7 +77,11 @@ class IntegrationSyncResult:
     ``info_list`` carries diagnostic notes -- "Found N upstream
     items", "Filtered N by allowlist", ambiguous-reconnect
     breadcrumbs -- that the per-item lists can't express.
-    ``error_list`` is the parallel for failures. ``conflict_list``
+    ``error_list`` is the parallel for failures. ``warning_list``
+    carries conditions the operator should act on that are not sync
+    failures (e.g., a camera whose live stream is unavailable): shown
+    expanded, unlike ``info_list``, and, unlike ``error_list``, not
+    counted against ``is_successful``. ``conflict_list``
     names upstream items the sync left untouched because applying
     them would take over integration keys owned by another HI entity;
     the operator resolves these upstream.
@@ -99,6 +103,7 @@ class IntegrationSyncResult:
     removed_list: List[str] = field(default_factory=list)
     info_list: List[str] = field(default_factory=list)
     error_list: List[str] = field(default_factory=list)
+    warning_list: List[str] = field(default_factory=list)
     conflict_list: List[str] = field(default_factory=list)
     footer_message: str = ''
     items_filtered_count: int = 0
@@ -126,6 +131,7 @@ class IntegrationSyncResult:
         self.removed_list.extend( other.removed_list )
         self.info_list.extend( other.info_list )
         self.error_list.extend( other.error_list )
+        self.warning_list.extend( other.warning_list )
         self.conflict_list.extend( other.conflict_list )
         return
 

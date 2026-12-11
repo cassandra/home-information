@@ -177,6 +177,10 @@ Camera entities always have `has_video_snapshot`, and `has_video_stream`
 when go2rtc restreams any of the camera's streams: sync checks for their
 names among the top-level `go2rtc.streams` of `/api/config`
 (`FrigateCamera.has_live_stream`). Other cameras are snapshot-only.
+Sync adds a camera to `updated_list` when any of these flags change, and
+adds `FrigateCamera.live_stream_warning()` to `warning_list` on every
+sync: when nothing is restreamed, or when the first-listed stream isn't.
+Warnings name streams by position in `live.streams`, not as main or sub.
 `get_entity_video_stream()` returns a `VideoStreamType.GO2RTC` stream: the
 WebSocket URL of go2rtc's API, which Frigate's web server proxies at
 `/live/mse/api/ws?src=<stream>` on the Base URL's host (`http` maps to
@@ -186,7 +190,8 @@ Frigate-specific: see [Live Video](../frontend/live-video.md).
 - **Stream name.** The camera's configured stream names come from its
   `live.streams` (label to go2rtc stream name, in config order; Frigate
   0.16+), its single `live.stream_name` (0.15), or the camera name when
-  there is neither, which is Frigate's default.
+  there is neither, which is Frigate's default
+  (`FrigateCamera.configured_stream_names`).
   `FrigateCamera.restreamed_stream_names` keeps those go2rtc restreams.
   `FrigateCamera.live_stream_name()` plays the first for `FULL` and the
   second, if any, for `REDUCED` (see

@@ -1,0 +1,25 @@
+{% comment %}
+Collapsible warnings block: conditions the operator should act on that
+did not make the sync fail. Default open, like errors. Caller renders
+this regardless of result state; the partial gates internally so it's
+a no-op when there are no warnings.
+
+Context:
+  sync_result : IntegrationSyncResult (or subclass).
+{% endcomment %}
+{% if sync_result.warning_list %}
+<div class="mb-2 pl-3 hi-category-section hi-category-section--warning">
+  <a class="small text-warning text-uppercase hi-uppercase-label" data-toggle="collapse"
+     href="#hi-sync-result-warnings" role="button"
+     aria-expanded="true" aria-controls="hi-sync-result-warnings">
+    Warnings ({{ sync_result.warning_list|length }})
+  </a>
+  <div class="collapse show" id="hi-sync-result-warnings">
+    <ul class="list-unstyled small mt-1 mb-0">
+      {% for warning_message in sync_result.warning_list %}
+      <li>{{ warning_message }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}

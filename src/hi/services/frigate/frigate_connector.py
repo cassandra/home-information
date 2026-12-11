@@ -301,6 +301,12 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                 entity = self._create_camera_entity( camera = camera,
                                                      result = result )
                 created_entities.append( entity )
+            # Every sync, not only on change: the condition persists
+            # until fixed in Frigate, and the sync result is where the
+            # operator looks.
+            live_stream_warning = camera.live_stream_warning()
+            if live_stream_warning:
+                result.warning_list.append( live_stream_warning )
             continue
 
         for integration_key, entity in integration_key_to_entity.items():
@@ -441,6 +447,9 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         if entity.has_video_stream != camera.has_live_stream:
             entity.has_video_stream = camera.has_live_stream
             update_fields.append( 'has_video_stream' )
+            result.info_list.append(
+                f'{entity.name}: live video turned {"on" if camera.has_live_stream else "off"}.'
+            )
         if not entity.has_video_snapshot:
             entity.has_video_snapshot = True
             update_fields.append( 'has_video_snapshot' )
@@ -449,6 +458,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             update_fields.append( 'video_snapshot_stream_fps' )
         if update_fields:
             entity.save( update_fields = update_fields )
+            result.updated_list.append( entity.name )
         return
 
     def _remove_entity( self,

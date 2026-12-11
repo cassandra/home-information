@@ -255,6 +255,40 @@ class TestFrigateCamera( SimpleTestCase ):
                 self.assertEqual( camera.has_live_stream, expected_full is not None )
             continue
 
+    def test_live_stream_warning_by_restreamed_streams(self):
+        two_streams = { 'live': { 'streams': { 'Main': 'drive', 'Sub': 'drive_sub' } } }
+        for config, go2rtc_stream_names, expected_fragment in [
+                ( two_streams, [ 'drive', 'drive_sub' ], None ),
+                ( two_streams, [ 'drive' ], None ),
+                ( {}, [ 'drive' ], None ),
+                ( two_streams, [ 'drive_sub' ], "'drive', listed first" ),
+                ( two_streams, [], "none of its live streams ('drive', 'drive_sub')" ),
+                ( {}, [], "none of its live streams ('drive')" ),
+        ]:
+            with self.subTest( config = config, go2rtc_stream_names = go2rtc_stream_names ):
+                camera = FrigateCamera.from_api_dict( {
+                    'name': 'drive',
+                    'config': config,
+                    'go2rtc_stream_names': go2rtc_stream_names,
+                } )
+                warning = camera.live_stream_warning()
+                if expected_fragment is None:
+                    self.assertIsNone( warning )
+                else:
+                    self.assertIn( expected_fragment, warning )
+            continue
+
+    def test_qualified_name_adds_technical_name_when_different(self):
+        for config, expected in [
+                ( { 'friendly_name': 'Driveway' }, 'Driveway (drive)' ),
+                ( { 'friendly_name': 'drive' }, 'drive' ),
+                ( {}, 'drive' ),
+        ]:
+            with self.subTest( config = config ):
+                camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
+                self.assertEqual( camera.qualified_name, expected )
+            continue
+
     def test_name_is_required(self):
         for api_dict in [ {}, { 'name': None }, { 'name': '' }, [] ]:
             with self.subTest( api_dict = api_dict ):
