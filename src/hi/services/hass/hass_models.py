@@ -99,6 +99,7 @@ class HassApi:
     
     DEVICE_CLASS_ATTR = 'device_class'
     FRIENDLY_NAME_ATTR = 'friendly_name'
+    ICON_ATTR = 'icon'
     INSTEON_ADDRESS_ATTR = 'insteon_address'
     INSTEON_GROUP_ATTR = 'insteon_group'
     OPTIONS_ATTR = 'options'
@@ -241,6 +242,12 @@ class HassState:
         return self.attributes.get( HassApi.DEVICE_CLASS_ATTR )
 
     @property
+    def icon(self) -> Optional[ str ]:
+        """The ``mdi:`` icon the integration (or the user) chose for
+        this entity, when it is in the state attributes."""
+        return self.attributes.get( HassApi.ICON_ATTR )
+
+    @property
     def insteon_address(self):
         return self.attributes.get( HassApi.INSTEON_ADDRESS_ATTR )
 
@@ -334,6 +341,10 @@ class HassDevice:
     @property
     def domain_set(self):
         return { x.domain for x in self._hass_state_list }
+
+    @property
+    def icon_set(self):
+        return { x.icon for x in self._hass_state_list if x.icon }
     
     # Legacy property for backward compatibility (remove after migration)
     @property

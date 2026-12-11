@@ -2152,6 +2152,34 @@ class HassConverter:
         HassApi.YELLOW_CARTRIDGE_ID_SUFFIX,
     )
 
+    # HA icons that identify the kind of device, in precedence order.
+    # An icon is chosen by the integration author or the user, so it
+    # is a hint: it is consulted only after the structural rules
+    # (camera, weather, printer) and before the device-class rules,
+    # which would otherwise type a server by one of its sensors (a CPU
+    # temperature makes it a THERMOMETER).
+    ICON_TO_ENTITY_TYPE = {
+        'mdi:server'          : EntityType.SERVER,
+        'mdi:server-outline'  : EntityType.SERVER,
+        'mdi:server-network'  : EntityType.SERVER,
+        'mdi:server-security' : EntityType.SERVER,
+        'mdi:server-plus'     : EntityType.SERVER,
+        'mdi:server-minus'    : EntityType.SERVER,
+        'mdi:server-remove'   : EntityType.SERVER,
+        'mdi:server-off'      : EntityType.SERVER,
+        'mdi:nas'             : EntityType.SERVER,
+    }
+
+    @classmethod
+    def _device_icon_to_entity_type(
+            cls, hass_device : HassDevice ) -> Optional[ EntityType ]:
+        icon_set = hass_device.icon_set
+        for icon, entity_type in cls.ICON_TO_ENTITY_TYPE.items():
+            if icon in icon_set:
+                return entity_type
+            continue
+        return None
+
     @classmethod
     def hass_device_to_entity_type( cls, hass_device : HassDevice ) -> EntityType:
         domain_set = hass_device.domain_set
@@ -2172,6 +2200,9 @@ class HassConverter:
             for suffix in cls._PRINTER_CARTRIDGE_SUFFIXES
         ):
             return EntityType.PRINTER
+        icon_entity_type = cls._device_icon_to_entity_type( hass_device )
+        if icon_entity_type is not None:
+            return icon_entity_type
         if HassApi.TIMESTAMP_DEVICE_CLASS in device_class_set:
             return EntityType.TIME_SOURCE
         if ( HassApi.BINARY_SENSOR_DOMAIN in domain_set

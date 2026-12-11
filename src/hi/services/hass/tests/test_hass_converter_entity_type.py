@@ -359,7 +359,7 @@ class HassSwitchNameInferenceTests( TestCase ):
         )
 
 
-def _build_state( entity_id, friendly_name = '', device_class = None ):
+def _build_state( entity_id, friendly_name = '', device_class = None, icon = None ):
     """Construct a real HassState matching the wire shape, for use
     in multi-state combo-device tests below."""
     attributes = {}
@@ -367,6 +367,8 @@ def _build_state( entity_id, friendly_name = '', device_class = None ):
         attributes[ HassApi.FRIENDLY_NAME_ATTR ] = friendly_name
     if device_class is not None:
         attributes[ HassApi.DEVICE_CLASS_ATTR ] = device_class
+    if icon is not None:
+        attributes[ HassApi.ICON_ATTR ] = icon
     api_dict = {
         'entity_id'    : entity_id,
         'state'        : '0',
@@ -437,4 +439,60 @@ class HassDeviceToEntityNameTests( TestCase ):
         self.assertEqual(
             HassConverter.hass_device_to_entity_name( device ),
             'My Custom Name',
+        )
+
+
+def _build_device( device_id, *hass_states ):
+    device = HassDevice( device_id = device_id )
+    for hass_state in hass_states:
+        device.add_state( hass_state )
+        continue
+    return device
+
+
+class HassIconEntityTypeTests( TestCase ):
+    """A server-like icon types the device as SERVER, ahead of the
+    device-class rules that would otherwise type it by one of its
+    sensors, but behind the structural rules."""
+
+    def _server_health_states( self, status_icon ):
+        return (
+            _build_state( 'sensor.cart_status', 'cart Status',
+                          device_class = HassApi.ENUM_DEVICE_CLASS, icon = status_icon ),
+            _build_state( 'sensor.cart_cpu_temperature', 'cart CPU temperature',
+                          device_class = HassApi.TEMPERATURE_DEVICE_CLASS ),
+            _build_state( 'binary_sensor.cart_connectivity', 'cart Connectivity',
+                          device_class = HassApi.CONNECTIVITY_DEVICE_CLASS ),
+        )
+
+    def test_server_icon_wins_over_temperature_device_class( self ):
+        device = _build_device( 'cart', *self._server_health_states( 'mdi:server' ) )
+        self.assertEqual(
+            HassConverter.hass_device_to_entity_type( device ),
+            EntityType.SERVER,
+        )
+
+    def test_nas_icon_maps_to_server( self ):
+        device = _build_device( 'cart', *self._server_health_states( 'mdi:nas' ) )
+        self.assertEqual(
+            HassConverter.hass_device_to_entity_type( device ),
+            EntityType.SERVER,
+        )
+
+    def test_unmapped_icon_falls_through_to_device_class_rules( self ):
+        device = _build_device( 'cart', *self._server_health_states( 'mdi:speedometer' ) )
+        self.assertEqual(
+            HassConverter.hass_device_to_entity_type( device ),
+            EntityType.THERMOMETER,
+        )
+
+    def test_camera_domain_wins_over_server_icon( self ):
+        device = _build_device(
+            'front_door',
+            _build_state( 'camera.front_door', 'Front Door' ),
+            _build_state( 'sensor.front_door_status', 'Front Door Status', icon = 'mdi:server' ),
+        )
+        self.assertEqual(
+            HassConverter.hass_device_to_entity_type( device ),
+            EntityType.CAMERA,
         )
