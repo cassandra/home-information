@@ -81,3 +81,12 @@ curl -s http://<frigate-host>:5000/api/go2rtc/streams
 ```
 
 Consumers with a `format_name` of `mse/fmp4` are browser players; `rtsp` ones are Frigate's own.
+
+## Full-Screen Toggle
+
+Single-camera live views (`console/panes/entity_video_pane.html`) and event history views (`console/panes/entity_video_sensor_history.html`) opt into an overlaid full-screen toggle (`console/panes/video_fullscreen_button.html`, `src/hi/static/js/video-fullscreen.js`) by marking `.video-container` with `data-video-fullscreen="off"`. Other callers of `entity_live_view.html` (alerts, camera tiles, entity modals) and unavailable placeholders do not opt in.
+
+- **Container target**: Full screen targets the `.video-container` wrapper rather than the inner `<video>` or `<img>` so in-player overlays (badge, spinner, fallback reasons) and the clip replay button remain visible.
+- **Native vs fallback**: Uses `requestFullscreen()` / `exitFullscreen()` when `document.fullscreenEnabled` is true, and falls back to a fixed CSS viewport fill when element full screen is unavailable (notably iPhone Safari) or rejected. Both modes keep button state synced across `fullscreenchange`, `Escape`, and async antinode content swaps.
+- **Accepted native full-screen trade-off**: While the native Fullscreen API is active, the browser renders only the full-screen `.video-container` subtree in its top layer, hiding alert banners, alert modals, and the console lock overlay (alert audio still plays). The CSS fallback stacks below alert banners and modals.
+- **QUnit tests**: `src/hi/static/tests/test-video-fullscreen.js` covers native vs fallback selection, external `fullscreenchange` synchronization, rejection fallback, `Escape` handling, and antinode swap / detachment cleanup.

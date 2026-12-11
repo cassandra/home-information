@@ -6,17 +6,19 @@ snapshot state, ``data-fallback-reason``. All text is rendered here and
 CSS shows the parts matching those attributes.
 
 Parameters:
-  entity        : The camera Entity.
-  video_stream  : Its live VideoStream.
-  video_quality : Optional VideoQuality for the snapshot (FULL when not
-                  set); should match the quality video_stream was fetched at.
+  entity           : The camera Entity.
+  video_stream     : Its live VideoStream.
+  video_quality    : Optional VideoQuality for the snapshot (FULL when not
+                     set); should match the quality video_stream was fetched at.
+  allow_fullscreen : Optional boolean enabling the full-screen toggle overlay.
 {% endcomment %}
 {% entity_video_snapshot entity video_quality as video_snapshot %}
 {% if video_snapshot and video_snapshot.source_url %}{% cache_bust_url video_snapshot.source_url as snapshot_url %}{% endif %}
 <div class="video-container hi-live-player" data-video-live
      data-stream-type="{{ video_stream.stream_type }}"
      data-source-url="{{ video_stream.source_url }}"
-     data-state="suspended">
+     data-state="suspended"{% if allow_fullscreen %}
+     data-video-fullscreen="off"{% endif %}>
   <video muted playsinline autoplay aria-label="{{ entity.name }} Live View"{% if snapshot_url %} poster="{{ snapshot_url }}"{% endif %}></video>
   {% if snapshot_url %}
   <img class="hi-live-player-snapshot" src="{{ snapshot_url }}"
@@ -33,4 +35,7 @@ Parameters:
   <div class="hi-live-player-offline">
     {% include "console/panes/video_unavailable_placeholder.html" with heading="Live View Unavailable" subtitle="The integration may be offline or the camera unreachable" %}
   </div>
+  {% if allow_fullscreen %}
+  {% include "console/panes/video_fullscreen_button.html" only %}
+  {% endif %}
 </div>

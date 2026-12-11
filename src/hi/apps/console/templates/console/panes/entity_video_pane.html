@@ -29,7 +29,7 @@
     {% integration_health_banner entity.integration_id "Live view may be stale or unavailable until the integration recovers." %}
 
     {% if entity.has_live_view %}
-    {% include "console/panes/entity_live_view.html" with entity=entity %}
+    {% include "console/panes/entity_live_view.html" with entity=entity allow_fullscreen=True %}
     {% else %}
     <div class="text-muted">Live view not available.</div>
     {% endif %}

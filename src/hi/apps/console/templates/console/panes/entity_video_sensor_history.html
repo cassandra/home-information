@@ -112,9 +112,9 @@
                 </div>
 
                 <!-- Video display area -->
-                <div class="video-container mb-3" role="img" aria-label="Event video playback">
-                    {% sensor_response_video_stream sensor_history_data.current_sensor_response as video_stream %}
-                    {% sensor_response_event_snapshot_url sensor_history_data.current_sensor_response as event_snapshot_url %}
+                {% sensor_response_video_stream sensor_history_data.current_sensor_response as video_stream %}
+                {% sensor_response_event_snapshot_url sensor_history_data.current_sensor_response as event_snapshot_url %}
+                <div class="video-container mb-3"{% if video_stream and video_stream.source_url %} data-video-fullscreen="off"{% elif event_snapshot_url %} data-video-fullscreen="off"{% endif %} role="img" aria-label="Event video playback">
                     {% if video_stream and video_stream.source_url %}
                     {% if video_stream.stream_type.is_mp4 %}
                     <div class="hi-video-clip hi-video-clip--mp4">
@@ -134,9 +134,11 @@
                       {% include "console/panes/video_clip_replay_button.html" %}
                     </div>
                     {% endif %}
+                    {% include "console/panes/video_fullscreen_button.html" only %}
                     {% elif event_snapshot_url %}
                     <!-- Snapshot-only: event carries a captured frame but no playable clip -->
                     <img class="img-fluid" src="{{ event_snapshot_url }}" alt="Image from {{ sensor_history_data.current_sensor_response.timestamp|localtime|date:'F j, Y g:i A' }}" data-event-id="{{ sensor_history_data.current_sensor_response.sensor_history_id }}">
+                    {% include "console/panes/video_fullscreen_button.html" only %}
                     {% else %}
                     {% include "console/panes/video_unavailable_placeholder.html" with heading="Video Stream Unavailable" subtitle="Video clip may not be available for this event" %}
                     {% endif %}
