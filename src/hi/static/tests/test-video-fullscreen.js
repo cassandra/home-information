@@ -277,27 +277,6 @@
             assert.false( prevented );
             assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
         });
-
-        QUnit.test( 'direct DOM replacement outside antinode clears CSS fallback via observer', async function( assert ) {
-            const fakeDoc = createFakeDoc({ fullscreenEnabled: false });
-            const controller = new VideoFullscreenController({
-                document: fakeDoc,
-                rootElement: fakeDoc.documentElement,
-            });
-            const wrapper = document.createElement( 'div' );
-            document.getElementById( 'qunit-fixture' ).appendChild( wrapper );
-            createVideoContainer({ parent: wrapper });
-
-            await controller.toggle( wrapper.firstElementChild );
-            assert.true( fakeDoc.documentElement.classList.contains( 'hi-video-fullscreen-open' ));
-
-            // Simulates auto-view revert replacing main content directly with .html().
-            wrapper.innerHTML = '<div>Reverted</div>';
-            await new Promise( ( resolve ) => setTimeout( resolve, 20 ));
-            assert.strictEqual( controller.activeContainer, null );
-            assert.strictEqual( controller.activeMode, null );
-            assert.false( fakeDoc.documentElement.classList.contains( 'hi-video-fullscreen-open' ));
-        });
     });
 
 })();

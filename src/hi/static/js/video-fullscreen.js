@@ -53,7 +53,6 @@
             this.activeContainer = null;
             this.activeMode = null;
             this._transitionSeq = 0;
-            this._fallbackObserver = null;
         }
 
         isNativeSupported( container ) {
@@ -260,15 +259,9 @@
             if ( this.rootElement ) {
                 this.rootElement.classList.toggle( OPEN_ROOT_CLASS, mode === MODE.FALLBACK );
             }
-            if ( mode === MODE.FALLBACK ) {
-                this._startFallbackObserver();
-            } else {
-                this._stopFallbackObserver();
-            }
         }
 
         _clearState() {
-            this._stopFallbackObserver();
             if ( this.activeContainer ) {
                 this._resetContainer( this.activeContainer );
             }
@@ -276,29 +269,6 @@
             this.activeMode = null;
             if ( this.rootElement ) {
                 this.rootElement.classList.remove( OPEN_ROOT_CLASS );
-            }
-        }
-
-        // Watches for non-antinode DOM replacements (such as auto-view revert)
-        // only while CSS fallback is active, clearing scroll-lock on detach.
-        _startFallbackObserver() {
-            this._stopFallbackObserver();
-            const observeTarget = this.doc.body || this.rootElement;
-            if ( typeof MutationObserver !== 'function' || ! observeTarget ) {
-                return;
-            }
-            this._fallbackObserver = new MutationObserver( () => {
-                if ( this.activeContainer && ! this.activeContainer.isConnected ) {
-                    this._clearState();
-                }
-            });
-            this._fallbackObserver.observe( observeTarget, { childList: true, subtree: true });
-        }
-
-        _stopFallbackObserver() {
-            if ( this._fallbackObserver ) {
-                this._fallbackObserver.disconnect();
-                this._fallbackObserver = null;
             }
         }
 
