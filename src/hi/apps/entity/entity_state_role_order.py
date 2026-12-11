@@ -35,6 +35,7 @@ DEFAULT_ENTITY_STATE_ROLE_ORDER : List[ EntityStateRole ] = [
     EntityStateRole.MOVEMENT,
     EntityStateRole.PRESENCE,
     EntityStateRole.OPEN_CLOSE,
+    EntityStateRole.HEALTH_STATUS,
 
     # Primary control axes.
     EntityStateRole.FAN_SPEED,
@@ -53,6 +54,9 @@ DEFAULT_ENTITY_STATE_ROLE_ORDER : List[ EntityStateRole ] = [
     # Environmental readings.
     EntityStateRole.THERMOSTAT_CURRENT_TEMPERATURE,
     EntityStateRole.TEMPERATURE,
+    EntityStateRole.CPU_TEMPERATURE,
+    EntityStateRole.DISK_TEMPERATURE,
+    EntityStateRole.CPU_LOAD,
     EntityStateRole.HUMIDITY,
     EntityStateRole.AIR_PRESSURE,
     EntityStateRole.WIND_SPEED,
@@ -90,6 +94,7 @@ DEFAULT_ENTITY_STATE_ROLE_ORDER : List[ EntityStateRole ] = [
     EntityStateRole.BANDWIDTH_USAGE,
     EntityStateRole.BATTERY_LEVEL,
     EntityStateRole.HIGH_LOW,
+    EntityStateRole.COMPONENT_HEALTH,
     EntityStateRole.CONNECTIVITY,
     EntityStateRole.DATETIME,
 
@@ -150,6 +155,20 @@ ENTITY_STATUS_VIEW_ENTITY_TYPE_OVERRIDES : Dict[ EntityType, List[ EntityStateRo
         EntityStateRole.GAS,
         EntityStateRole.BATTERY_LEVEL,
     ],
+    EntityType.SERVER: [
+        EntityStateRole.HEALTH_STATUS,
+        EntityStateRole.COMPONENT_HEALTH,
+        EntityStateRole.CPU_TEMPERATURE,
+        EntityStateRole.DISK_TEMPERATURE,
+        EntityStateRole.CPU_LOAD,
+    ],
+    EntityType.COMPUTER: [
+        EntityStateRole.HEALTH_STATUS,
+        EntityStateRole.COMPONENT_HEALTH,
+        EntityStateRole.CPU_TEMPERATURE,
+        EntityStateRole.DISK_TEMPERATURE,
+        EntityStateRole.CPU_LOAD,
+    ],
 }
 
 
@@ -195,6 +214,14 @@ ENTITY_PRIMARY_STATE_ENTITY_TYPE_OVERRIDES : Dict[ EntityType, List[ EntityState
     EntityType.LEAK_SENSOR             : [ EntityStateRole.MOISTURE ],
     EntityType.CARBON_MONOXIDE_DETECTOR : [ EntityStateRole.CO ],
     EntityType.GAS_DETECTOR            : [ EntityStateRole.GAS ],
+    # The overall health verdict colors the machine; without one,
+    # reachability is the next best summary.
+    EntityType.SERVER                  : [ EntityStateRole.HEALTH_STATUS,
+                                           EntityStateRole.CONNECTIVITY,
+                                           EntityStateRole.COMPONENT_HEALTH ],
+    EntityType.COMPUTER                : [ EntityStateRole.HEALTH_STATUS,
+                                           EntityStateRole.CONNECTIVITY,
+                                           EntityStateRole.COMPONENT_HEALTH ],
 }
 
 

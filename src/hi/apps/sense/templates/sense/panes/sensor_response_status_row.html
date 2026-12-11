@@ -39,7 +39,7 @@
       <div class="hi-status-display text-center px-2"
            data-state-id="{{ sensor_response.entity_state.id }}"
            data-status data-display-text
-           status="{{ sensor_response.value }}">{% render_state_value_text sensor_response.entity_state sensor_response.value %}</div>
+           status="{% state_value_status sensor_response.entity_state sensor_response.value %}">{% render_state_value_text sensor_response.entity_state sensor_response.value %}</div>
     </a>
   </div>
 </div>

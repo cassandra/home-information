@@ -10,6 +10,7 @@ from hi.apps.attribute.enums import (
     AttributeType,
     AttributeValueType,
 )
+from hi.apps.common.utils import get_humanized_name
 from hi.apps.entity.enums import (
     EntityStateRole,
     EntityStateType,
@@ -17,6 +18,7 @@ from hi.apps.entity.enums import (
     EntityStateValue,
     HumidityUnit,
 )
+from hi.apps.entity.health_vocabulary import HealthVocabulary
 from hi.apps.entity.models import Entity, EntityAttribute, EntityState
 from hi.apps.model_helper import HiModelHelper
 
@@ -223,9 +225,9 @@ class HassConverter:
         # wind_speed, illuminance); a sensor without one is almost always
         # status-like text (command_line script output, template sensor
         # emitting a state string, custom integration reporting categorical
-        # state). DISCRETE is a heuristic — for the rare continuous case
-        # we trade range/unit affordances for history retention, which is
-        # the right call when history loss is the alternative.
+        # state). A numeric one is recognized by its ``state_class`` and
+        # becomes CONTINUOUS before this table is consulted (see
+        # ``_determine_entity_state_type_from_mapping``).
         (HassApi.SENSOR_DOMAIN, None, None): EntityStateType.DISCRETE,
         
         # Other domains (read-only)
@@ -846,7 +848,47 @@ class HassConverter:
         if role_override is not None:
             entity_state.entity_state_role = role_override
             entity_state.save( update_fields = [ 'role_str' ] )
+
+        # Most default alarms follow from the state type (created with
+        # the sensor above); these follow from a role.
+        if add_alarm_events and entity_state.entity_state_role == EntityStateRole.HEALTH_STATUS:
+            HiModelHelper.create_health_status_event_definitions(
+                entity_state = entity_state,
+                integration_key = integration_key,
+            )
         return entity_state
+
+    # Every role ``_bare_state_role_override`` can assign. A refresh
+    # may move a state off one of these (back to its type default)
+    # when the rule no longer applies; any other role is left alone.
+    BARE_STATE_OVERRIDE_ROLES = frozenset({
+        EntityStateRole.SECONDARY_ON_OFF,
+        EntityStateRole.HEALTH_STATUS,
+        EntityStateRole.COMPONENT_HEALTH,
+        EntityStateRole.CPU_TEMPERATURE,
+        EntityStateRole.DISK_TEMPERATURE,
+        EntityStateRole.CPU_LOAD,
+    })
+
+    # Words in a temperature state's entity id or name that say it
+    # measures equipment, paired with the role, in precedence order.
+    # A word may not touch other letters, so it matches between the
+    # underscores of an entity id ("cart_cpu_temp") and before a device
+    # number ("nvme0_temp"), but not inside other words ("driveway" is
+    # not "drive").
+    EQUIPMENT_TEMPERATURE_ROLE_PATTERNS = (
+        ( re.compile( r'(?<![a-z0-9])(cpu|processor|soc)(?![a-z])', re.IGNORECASE ),
+          EntityStateRole.CPU_TEMPERATURE ),
+        ( re.compile( r'(?<![a-z0-9])(disk|disks|drive|drives|hdd|ssd|nvme)(?![a-z])', re.IGNORECASE ),
+          EntityStateRole.DISK_TEMPERATURE ),
+    )
+
+    # A CPU load reported per CPU thread (1.0 = fully busy) needs both
+    # signals: the word, and the ratio unit that says it is normalized.
+    # A raw load average (e.g., HA's System Monitor) has no unit and
+    # must not be judged on this scale.
+    CPU_LOAD_NAME_PATTERN = re.compile( r'(?<![a-z0-9])load(?![a-z0-9])', re.IGNORECASE )
+    CPU_LOAD_RATIO_UNIT = '×'
 
     @classmethod
     def _bare_state_role_override( cls,
@@ -854,9 +896,45 @@ class HassConverter:
                                    hass_state        : HassState,
                                    entity_state_type : EntityStateType ) -> Optional[ EntityStateRole ]:
         """The role for a bare-key state when its type default does not
-        fit, else None.
+        fit, else None. Every role returned here must be listed in
+        ``BARE_STATE_OVERRIDE_ROLES``."""
+        if entity_state_type == EntityStateType.ON_OFF:
+            return cls._insteon_channel_role(
+                hass_device = hass_device,
+                hass_state = hass_state,
+            )
+        if entity_state_type == EntityStateType.DISCRETE:
+            # An enum whose options read as health words.
+            return HealthVocabulary.role_for_values( hass_state.options )
+        if entity_state_type == EntityStateType.TEMPERATURE:
+            return cls._equipment_temperature_role( hass_state )
+        if entity_state_type == EntityStateType.CONTINUOUS:
+            return cls._cpu_load_role( hass_state )
+        return None
 
-        Multi-channel Insteon devices (e.g., KeypadLinc) report each
+    @classmethod
+    def _cpu_load_role( cls, hass_state : HassState ) -> Optional[ EntityStateRole ]:
+        if hass_state.unit_of_measurement != cls.CPU_LOAD_RATIO_UNIT:
+            return None
+        text_list = [ hass_state.entity_id, hass_state.friendly_name or '' ]
+        if any( cls.CPU_LOAD_NAME_PATTERN.search( text ) for text in text_list ):
+            return EntityStateRole.CPU_LOAD
+        return None
+
+    @classmethod
+    def _equipment_temperature_role( cls, hass_state : HassState ) -> Optional[ EntityStateRole ]:
+        text_list = [ hass_state.entity_id, hass_state.friendly_name or '' ]
+        for pattern, role in cls.EQUIPMENT_TEMPERATURE_ROLE_PATTERNS:
+            if any( pattern.search( text ) for text in text_list ):
+                return role
+            continue
+        return None
+
+    @classmethod
+    def _insteon_channel_role( cls,
+                               hass_device : HassDevice,
+                               hass_state  : HassState ) -> Optional[ EntityStateRole ]:
+        """Multi-channel Insteon devices (e.g., KeypadLinc) report each
         channel as its own HA state, numbered by ``insteon_group``;
         group 1 is the device's own load. Any other on/off channel
         (a keypad's scene buttons) is SECONDARY_ON_OFF so that
@@ -864,8 +942,6 @@ class HassConverter:
         listing order -- favor the load rather than whichever button
         sorts first. Applies only when the device's group-1 state is
         present, so a partially imported device keeps the defaults."""
-        if entity_state_type != EntityStateType.ON_OFF:
-            return None
         insteon_group = hass_state.insteon_group
         if insteon_group is None or insteon_group == cls.INSTEON_PRIMARY_GROUP:
             return None
@@ -884,10 +960,10 @@ class HassConverter:
                                     entity_state : EntityState ) -> Optional[ str ]:
         """Bring an existing bare-key state's role in line with
         ``_bare_state_role_override``, so devices imported before the
-        override existed (or whose channels changed) pick it up on
-        refresh. Only moves between an override and the type default;
-        any other role is left alone. Returns a change message, or
-        None when nothing changed."""
+        override existed (or whose channels or options changed) pick it
+        up on refresh. An applicable override replaces whatever role the
+        state has; without one, only an override role reverts to the type
+        default. Returns a change message, or None when nothing changed."""
         role_override = cls._bare_state_role_override(
             hass_device = hass_device,
             hass_state = hass_state,
@@ -896,7 +972,7 @@ class HassConverter:
         current_role = entity_state.entity_state_role
         if role_override is not None:
             target_role = role_override
-        elif current_role == EntityStateRole.SECONDARY_ON_OFF:
+        elif current_role in cls.BARE_STATE_OVERRIDE_ROLES:
             target_role = entity_state.entity_state_type.default_role()
         else:
             return None
@@ -976,6 +1052,15 @@ class HassConverter:
              and cls._has_percentage_capability( hass_state )
              and not cls._fan_has_multi_features( hass_state ) ):
             return EntityStateType.POWER_LEVEL
+
+        # A sensor HA gives no device class but marks as numeric
+        # (e.g., a CPU load ratio) is a plain number, not the generic
+        # sensor's DISCRETE text. Needs no device class, so
+        # it never overrides a typed mapping below.
+        if ( domain == HassApi.SENSOR_DOMAIN
+             and device_class is None
+             and hass_state.state_class in HassApi.NUMERIC_STATE_CLASSES ):
+            return EntityStateType.CONTINUOUS
 
         # Try exact match first
         mapping_key = (domain, device_class, has_brightness)
@@ -1886,12 +1971,15 @@ class HassConverter:
                 EntityStateType.ELECTRIC_USAGE,
                 EntityStateType.AIR_PRESSURE,
                 EntityStateType.WIND_SPEED,
+                EntityStateType.CONTINUOUS,
         ):
             # Generic numeric sensor with a unit pulled verbatim
             # from HA. Used for power (W/kW), pressure (hPa/mbar),
-            # wind speed (km/h, mph). No unit conversion at the HI
-            # boundary — the user's display-unit preference applies
-            # at template-render time via the canonical Pint path.
+            # wind speed (km/h, mph), and unclassified numbers
+            # (whatever unit HA reports, if any). No unit conversion
+            # at the HI boundary — the user's display-unit preference
+            # applies at template-render time via the canonical Pint
+            # path.
             sensor = HiModelHelper.create_sensor(
                 entity = entity,
                 entity_state_type = entity_state_type,
@@ -2152,6 +2240,34 @@ class HassConverter:
         HassApi.YELLOW_CARTRIDGE_ID_SUFFIX,
     )
 
+    # HA icons that identify the kind of device, in precedence order.
+    # An icon is chosen by the integration author or the user, so it
+    # is a hint: it is consulted only after the structural rules
+    # (camera, weather, printer) and before the device-class rules,
+    # which would otherwise type a server by one of its sensors (a CPU
+    # temperature makes it a THERMOMETER).
+    ICON_TO_ENTITY_TYPE = {
+        'mdi:server'          : EntityType.SERVER,
+        'mdi:server-outline'  : EntityType.SERVER,
+        'mdi:server-network'  : EntityType.SERVER,
+        'mdi:server-security' : EntityType.SERVER,
+        'mdi:server-plus'     : EntityType.SERVER,
+        'mdi:server-minus'    : EntityType.SERVER,
+        'mdi:server-remove'   : EntityType.SERVER,
+        'mdi:server-off'      : EntityType.SERVER,
+        'mdi:nas'             : EntityType.SERVER,
+    }
+
+    @classmethod
+    def _device_icon_to_entity_type(
+            cls, hass_device : HassDevice ) -> Optional[ EntityType ]:
+        icon_set = hass_device.icon_set
+        for icon, entity_type in cls.ICON_TO_ENTITY_TYPE.items():
+            if icon in icon_set:
+                return entity_type
+            continue
+        return None
+
     @classmethod
     def hass_device_to_entity_type( cls, hass_device : HassDevice ) -> EntityType:
         domain_set = hass_device.domain_set
@@ -2172,6 +2288,9 @@ class HassConverter:
             for suffix in cls._PRINTER_CARTRIDGE_SUFFIXES
         ):
             return EntityType.PRINTER
+        icon_entity_type = cls._device_icon_to_entity_type( hass_device )
+        if icon_entity_type is not None:
+            return icon_entity_type
         if HassApi.TIMESTAMP_DEVICE_CLASS in device_class_set:
             return EntityType.TIME_SOURCE
         if ( HassApi.BINARY_SENSOR_DOMAIN in domain_set
@@ -2299,6 +2418,39 @@ class HassConverter:
             integration_id = component_key.integration_id,
             integration_name = parent_entity_id,
         )
+
+    @classmethod
+    def hass_state_to_detail_attrs( cls, hass_state : HassState ) -> Dict[ str, str ]:
+        """Details kept with a health state's reading: the attributes
+        its integration adds beyond HA's standard ones (e.g., Server
+        Health's reasons for a non-ok status), labeled for display.
+        Other states get none, so ordinary readings don't fill history
+        with attribute noise."""
+        if HealthVocabulary.role_for_values( hass_state.options ) is None:
+            return {}
+        detail_attrs = dict()
+        for attr_name, attr_value in hass_state.attributes.items():
+            if attr_name in HassApi.STANDARD_ATTRS:
+                continue
+            value_str = cls._detail_attr_value_str( attr_value )
+            if value_str:
+                detail_attrs[ get_humanized_name( attr_name ) ] = value_str
+            continue
+        return detail_attrs
+
+    @staticmethod
+    def _detail_attr_value_str( attr_value ) -> str:
+        """Display text for one attribute value; empty for no value.
+        A list of plain values reads as one item per cause, so it is
+        joined; nested structures are kept as JSON."""
+        if attr_value is None:
+            return ''
+        if isinstance( attr_value, list ) and all(
+                isinstance( item, ( str, int, float ) ) for item in attr_value ):
+            return '; '.join( str( item ) for item in attr_value )
+        if isinstance( attr_value, ( list, dict ) ):
+            return json.dumps( attr_value ) if attr_value else ''
+        return str( attr_value )
 
     @classmethod
     def hass_state_to_sensor_value_map(

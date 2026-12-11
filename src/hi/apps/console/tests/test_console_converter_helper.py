@@ -6,6 +6,7 @@ from hi.apps.console.console_converter_helper import (
     DisplayValue,
 )
 from hi.apps.console.enums import DisplayUnits
+from hi.apps.entity.enums import EntityStateType
 from hi.testing.base_test_case import BaseTestCase
 
 logging.disable(logging.CRITICAL)
@@ -41,12 +42,13 @@ class TestDisplayValue(BaseTestCase):
         self.assertEqual( str( DisplayValue() ), '' )
 
 
-def _entity_state_with_units( units ):
+def _entity_state_with_units( units, entity_state_type = EntityStateType.TEMPERATURE ):
     """Build a minimal EntityState-shaped object — the helper only
-    reads ``.units`` and ``.id``, so a MagicMock is sufficient and
-    avoids per-test DB setup."""
+    reads ``.units``, ``.entity_state_type`` and ``.id``, so a MagicMock
+    is sufficient and avoids per-test DB setup."""
     state = MagicMock()
     state.units = units
+    state.entity_state_type = entity_state_type
     state.id = 1
     return state
 
@@ -148,6 +150,37 @@ class TestFromEntityStateValue(BaseTestCase):
             )
         self.assertEqual( display.unit_symbol, '' )
         self.assertEqual( display.magnitude, '50' )
+
+    def test_plain_number_is_shown_in_its_reported_unit(self):
+        # A CONTINUOUS unit is whatever the integration reports;
+        # an imperial preference must not turn watts into horsepower.
+        state = _entity_state_with_units( 'W', EntityStateType.CONTINUOUS )
+        with _patch_user_display_units( DisplayUnits.IMPERIAL ):
+            display = ConsoleConverterHelper.from_entity_state_value(
+                entity_state_value = '5',
+                entity_state = state,
+            )
+        self.assertEqual( str( display ), '5.0 W' )
+
+    def test_unit_unknown_to_pint_is_shown_as_reported(self):
+        # Integrations may report free-form units (a "×" ratio):
+        # nothing to convert, but the unit stays with the number.
+        state = _entity_state_with_units( '×' )
+        with _patch_user_display_units( DisplayUnits.IMPERIAL ):
+            display = ConsoleConverterHelper.from_entity_state_value(
+                entity_state_value = '0.41',
+                entity_state = state,
+            )
+        self.assertEqual( str( display ), '0.41×' )
+
+    def test_non_numeric_value_with_units_returns_value_only(self):
+        state = _entity_state_with_units( '×' )
+        with _patch_user_display_units( DisplayUnits.IMPERIAL ):
+            display = ConsoleConverterHelper.from_entity_state_value(
+                entity_state_value = 'unknown',
+                entity_state = state,
+            )
+        self.assertEqual( str( display ), 'unknown' )
 
     def test_none_value_returns_empty_display_value(self):
         state = _entity_state_with_units( '°C' )

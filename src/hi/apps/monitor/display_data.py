@@ -22,6 +22,8 @@ from hi.apps.console.console_converter_helper import (
 )
 from hi.apps.entity.entity_state_role_order import ENTITY_STATUS_VIEW_ORDERING
 from hi.apps.entity.enums import EntityStateRole, EntityStateType, EntityStateValue
+from hi.apps.entity.health_limits import EquipmentHealthLimits
+from hi.apps.entity.health_vocabulary import HealthVocabulary
 from hi.apps.entity.models import Entity
 from hi.apps.sense.transient_models import SensorResponse
 
@@ -342,6 +344,10 @@ class EntityStateDisplayData:
 
     def _get_svg_status_style(self):
 
+        # Roles refine a type's meaning, so they are consulted first.
+        if self.entity_state.entity_state_role in HealthVocabulary.HEALTH_ROLES:
+            return self._get_health_status_style()
+
         entity_state_type = self.entity_state.entity_state_type
 
         if entity_state_type == EntityStateType.MOVEMENT:
@@ -392,6 +398,9 @@ class EntityStateDisplayData:
         if entity_state_type == EntityStateType.TEMPERATURE:
             return self._get_temperature_status_style()
 
+        if entity_state_type == EntityStateType.CONTINUOUS:
+            return self._get_continuous_status_style()
+
         # TODO: These should map the latest value into a continuous range of colors/opacity
         #
         # EntityStateType.AIR_PRESSURE
@@ -419,6 +428,12 @@ class EntityStateDisplayData:
         if not status_value:
             status_value = StatusStyle.DEFAULT_STATUS_VALUE
         return StatusStyle.default( status_value = status_value )
+
+    def _get_health_status_style( self ):
+        severity = HealthVocabulary.severity_of( self.latest_sensor_value )
+        if severity is None:
+            return self._get_default_status_style()
+        return StatusStyle.health( severity )
 
     def _get_movement_status_style( self ):
 
@@ -607,15 +622,31 @@ class EntityStateDisplayData:
             return StatusStyle.BatteryLow
         return StatusStyle.BatteryOk
 
+    def _get_continuous_status_style( self ):
+        # A plain number has no scale of its own; only roles with
+        # health limits (e.g., CPU load) are colored.
+        health_limits = EquipmentHealthLimits.for_role( self.entity_state.entity_state_role )
+        if health_limits is None:
+            return self._get_default_status_style()
+        try:
+            magnitude = float( self.latest_sensor_value )
+        except ( TypeError, ValueError ):
+            return self._get_default_status_style()
+        return StatusStyle.health( health_limits.severity_of( magnitude ) )
+
     def _get_temperature_status_style( self ):
-        # Bucket on the absolute temperature (cold -> pleasant -> hot).
-        # Normalize to the canonical °C first so the bucket thresholds are
+        # Bucket on the absolute temperature (cold -> pleasant -> hot), or
+        # for equipment roles (CPU, disk) on hardware health limits.
+        # Normalize to the canonical °C first so the thresholds are
         # unit-agnostic regardless of whether this state is stored in °F,
         # °C, etc. If the value or units can't be resolved, fall back to the
         # plain numeric status display.
         celsius = self._latest_temperature_celsius()
         if celsius is None:
             return self._get_default_status_style()
+        health_limits = EquipmentHealthLimits.for_role( self.entity_state.entity_state_role )
+        if health_limits is not None:
+            return StatusStyle.health( health_limits.severity_of( celsius ) )
         return StatusStyle.temperature( celsius )
 
     def _latest_temperature_celsius( self ):

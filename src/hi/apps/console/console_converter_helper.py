@@ -75,9 +75,20 @@ class ConsoleConverterHelper:
         EntityStateType.ELECTRIC_USAGE: 'W',
     }
 
+    # Types whose unit is whatever the integration reports, with no
+    # physical quantity behind the type: shown in that unit, since a
+    # preference-driven conversion (W → hp, rpm → rad/s) would be
+    # arbitrary.
+    STORED_UNIT_DISPLAY_TYPES = frozenset({
+        EntityStateType.CONTINUOUS,
+    })
+
     @classmethod
     def _display_unit_override( cls, entity_state : EntityState ):
-        return cls.DISPLAY_UNIT_OVERRIDES.get( entity_state.entity_state_type )
+        entity_state_type = entity_state.entity_state_type
+        if entity_state_type in cls.STORED_UNIT_DISPLAY_TYPES:
+            return entity_state.units
+        return cls.DISPLAY_UNIT_OVERRIDES.get( entity_state_type )
 
     @classmethod
     def to_entity_state_value(
@@ -140,9 +151,16 @@ class ConsoleConverterHelper:
         if not units:
             return DisplayValue( magnitude = raw_str )
         try:
-            quantity = UnitQuantity( float( entity_state_value ), units )
-        except Exception:
+            magnitude_float = float( entity_state_value )
+        except ( TypeError, ValueError ):
             return DisplayValue( magnitude = raw_str )
+        try:
+            quantity = UnitQuantity( magnitude_float, units )
+        except Exception:
+            # A unit Pint doesn't know (e.g., a free-form "×" from an
+            # integration): nothing to convert, but the unit is still
+            # part of the reading.
+            return DisplayValue( magnitude = raw_str, unit_symbol = units )
         override = cls._display_unit_override( entity_state )
         if override is not None:
             try:

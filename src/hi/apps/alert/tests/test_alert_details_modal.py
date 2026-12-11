@@ -6,6 +6,8 @@ from django.urls import reverse
 from hi.apps.alert.alert_display import AlertDisplayBuilder
 from hi.apps.alert.enums import AlarmLevel
 from hi.apps.alert.tests.synthetic_data import AlertSyntheticData
+from hi.apps.entity.models import Entity, EntityState
+from hi.apps.sense.models import Sensor
 from hi.testing.base_test_case import BaseTestCase
 
 logging.disable(logging.CRITICAL)
@@ -67,4 +69,48 @@ class TestAlertDetailsModal(BaseTestCase):
                 html_str = self._render( alert )
                 self.assertIn( f'hi-alert-modal-header {level_class}', html_str )
                 self.assertIn( f'badge hi-alert-level-badge {level_class}', html_str )
+        return
+
+    def _alert_from_sensor( self, provides_event_video_clip = False ):
+        entity = Entity.objects.create( name = 'cart', entity_type_str = 'SERVER' )
+        entity_state = EntityState.objects.create(
+            entity = entity, entity_state_type_str = 'DISCRETE',
+        )
+        sensor = Sensor.objects.create(
+            name = 'cart Status', entity_state = entity_state,
+            integration_id = 'hass', integration_name = 'sensor.cart_status',
+            provides_event_video_clip = provides_event_video_clip,
+        )
+        alert = AlertSyntheticData.create_single_alarm_alert( alarm_level = AlarmLevel.WARNING )
+        alert.first_alarm.sensor_response_list[ 0 ].sensor = sensor
+        return alert, entity, sensor
+
+    def _video_url( self, entity, sensor ) -> str:
+        return reverse( 'console_entity_video_sensor_history',
+                        kwargs = { 'entity_id': entity.id, 'sensor_id': sensor.id } )
+
+    def test_each_source_links_to_its_entity_current_status(self):
+        alert, entity, sensor = self._alert_from_sensor()
+        html_str = self._render( alert )
+
+        status_url = reverse( 'entity_status', kwargs = { 'entity_id': entity.id } )
+        self.assertIn( f'href="{status_url}"', html_str )
+        self.assertNotIn( self._video_url( entity, sensor ), html_str )
+        return
+
+    def test_video_source_also_links_to_video_timeline(self):
+        alert, entity, sensor = self._alert_from_sensor( provides_event_video_clip = True )
+        html_str = self._render( alert )
+
+        status_url = reverse( 'entity_status', kwargs = { 'entity_id': entity.id } )
+        self.assertIn( f'href="{status_url}"', html_str )
+        self.assertIn( f'href="{self._video_url( entity, sensor )}"', html_str )
+        return
+
+    def test_source_without_sensor_has_no_status_link(self):
+        alert = AlertSyntheticData.create_single_alarm_alert( alarm_level = AlarmLevel.WARNING )
+        html_str = self._render( alert )
+
+        status_url_prefix = reverse( 'entity_status', kwargs = { 'entity_id': 0 } )[ :-1 ]
+        self.assertNotIn( status_url_prefix, html_str )
         return

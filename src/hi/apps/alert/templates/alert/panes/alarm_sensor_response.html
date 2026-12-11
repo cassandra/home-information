@@ -12,17 +12,25 @@
       <div class="col-9">{{ value }}</div>
     </div>
     {% endfor %}
-    {% if sensor_response.has_event_video_clip or sensor_response.sensor.provides_event_video_clip %}
+    {% if sensor_response.sensor %}
+    {% with entity=sensor_response.sensor.entity_state.entity %}
     <div class="row mt-2">
       <div class="col-12">
         <small>
-          <a href="{% url 'console_entity_video_sensor_history' entity_id=sensor_response.sensor.entity_state.entity.id sensor_id=sensor_response.sensor.id %}"
+          <a href="{% url 'entity_status' entity_id=entity.id %}"
+             data-async="modal" class="text-muted mr-3">
+            {% icon "info-circle" css_class="hi-icon-left" %}Current Status
+          </a>
+          {% if sensor_response.has_event_video_clip or sensor_response.sensor.provides_event_video_clip %}
+          <a href="{% url 'console_entity_video_sensor_history' entity_id=entity.id sensor_id=sensor_response.sensor.id %}"
              data-async="true" class="text-muted">
             {% icon "video" css_class="hi-icon-left" %}Browse Video Timeline
           </a>
+          {% endif %}
         </small>
       </div>
     </div>
+    {% endwith %}
     {% endif %}
   </div>  
 </div>

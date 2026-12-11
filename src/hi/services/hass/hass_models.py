@@ -97,12 +97,38 @@ class HassApi:
     MAGENTA_CARTRIDGE_ID_SUFFIX = '_magenta_cartridge'
     YELLOW_CARTRIDGE_ID_SUFFIX = '_yellow_cartridge'
     
+    ASSUMED_STATE_ATTR = 'assumed_state'
+    ATTRIBUTION_ATTR = 'attribution'
     DEVICE_CLASS_ATTR = 'device_class'
+    ENTITY_PICTURE_ATTR = 'entity_picture'
     FRIENDLY_NAME_ATTR = 'friendly_name'
+    ICON_ATTR = 'icon'
     INSTEON_ADDRESS_ATTR = 'insteon_address'
     INSTEON_GROUP_ATTR = 'insteon_group'
     OPTIONS_ATTR = 'options'
+    STATE_CLASS_ATTR = 'state_class'
+    SUPPORTED_FEATURES_ATTR = 'supported_features'
     UNIT_OF_MEASUREMENT_ATTR = 'unit_of_measurement'
+
+    # ``state_class`` values that mark a sensor's state as a number
+    # (HA records long-term statistics for these).
+    NUMERIC_STATE_CLASSES = frozenset({ 'measurement', 'total', 'total_increasing' })
+
+    # Attributes HA itself defines for every entity (presentation and
+    # metadata), as opposed to the ones an integration adds to describe
+    # its state (e.g., a health sensor's reasons).
+    STANDARD_ATTRS = frozenset({
+        ASSUMED_STATE_ATTR,
+        ATTRIBUTION_ATTR,
+        DEVICE_CLASS_ATTR,
+        ENTITY_PICTURE_ATTR,
+        FRIENDLY_NAME_ATTR,
+        ICON_ATTR,
+        OPTIONS_ATTR,
+        STATE_CLASS_ATTR,
+        SUPPORTED_FEATURES_ATTR,
+        UNIT_OF_MEASUREMENT_ATTR,
+    })
     
     BATTERY_DEVICE_CLASS = 'battery'
     BLIND_DEVICE_CLASS = 'blind'  # cover domain
@@ -241,6 +267,16 @@ class HassState:
         return self.attributes.get( HassApi.DEVICE_CLASS_ATTR )
 
     @property
+    def state_class(self) -> Optional[ str ]:
+        return self.attributes.get( HassApi.STATE_CLASS_ATTR )
+
+    @property
+    def icon(self) -> Optional[ str ]:
+        """The ``mdi:`` icon the integration (or the user) chose for
+        this entity, when it is in the state attributes."""
+        return self.attributes.get( HassApi.ICON_ATTR )
+
+    @property
     def insteon_address(self):
         return self.attributes.get( HassApi.INSTEON_ADDRESS_ATTR )
 
@@ -334,6 +370,10 @@ class HassDevice:
     @property
     def domain_set(self):
         return { x.domain for x in self._hass_state_list }
+
+    @property
+    def icon_set(self):
+        return { x.icon for x in self._hass_state_list if x.icon }
     
     # Legacy property for backward compatibility (remove after migration)
     @property
