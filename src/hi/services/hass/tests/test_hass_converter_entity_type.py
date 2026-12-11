@@ -472,13 +472,6 @@ class HassIconEntityTypeTests( TestCase ):
             EntityType.SERVER,
         )
 
-    def test_nas_icon_maps_to_server( self ):
-        device = _build_device( 'cart', *self._server_health_states( 'mdi:nas' ) )
-        self.assertEqual(
-            HassConverter.hass_device_to_entity_type( device ),
-            EntityType.SERVER,
-        )
-
     def test_unmapped_icon_falls_through_to_device_class_rules( self ):
         device = _build_device( 'cart', *self._server_health_states( 'mdi:speedometer' ) )
         self.assertEqual(

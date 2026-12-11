@@ -22,6 +22,7 @@ from hi.apps.console.console_converter_helper import (
 )
 from hi.apps.entity.entity_state_role_order import ENTITY_STATUS_VIEW_ORDERING
 from hi.apps.entity.enums import EntityStateRole, EntityStateType, EntityStateValue
+from hi.apps.entity.health_limits import EquipmentHealthLimits
 from hi.apps.entity.health_vocabulary import HealthVocabulary
 from hi.apps.entity.models import Entity
 from hi.apps.sense.transient_models import SensorResponse
@@ -341,15 +342,10 @@ class EntityStateDisplayData:
         # input's parsing.
         return self.latest_display_value.magnitude
 
-    HEALTH_ROLES = frozenset({
-        EntityStateRole.HEALTH_STATUS,
-        EntityStateRole.COMPONENT_HEALTH,
-    })
-
     def _get_svg_status_style(self):
 
         # Roles refine a type's meaning, so they are consulted first.
-        if self.entity_state.entity_state_role in self.HEALTH_ROLES:
+        if self.entity_state.entity_state_role in HealthVocabulary.HEALTH_ROLES:
             return self._get_health_status_style()
 
         entity_state_type = self.entity_state.entity_state_type
@@ -629,7 +625,7 @@ class EntityStateDisplayData:
     def _get_continuous_status_style( self ):
         # A plain number has no scale of its own; only roles with
         # health limits (e.g., CPU load) are colored.
-        health_limits = StatusStyle.ROLE_TO_HEALTH_LIMITS.get( self.entity_state.entity_state_role )
+        health_limits = EquipmentHealthLimits.for_role( self.entity_state.entity_state_role )
         if health_limits is None:
             return self._get_default_status_style()
         try:
@@ -648,7 +644,7 @@ class EntityStateDisplayData:
         celsius = self._latest_temperature_celsius()
         if celsius is None:
             return self._get_default_status_style()
-        health_limits = StatusStyle.ROLE_TO_HEALTH_LIMITS.get( self.entity_state.entity_state_role )
+        health_limits = EquipmentHealthLimits.for_role( self.entity_state.entity_state_role )
         if health_limits is not None:
             return StatusStyle.health( health_limits.severity_of( celsius ) )
         return StatusStyle.temperature( celsius )

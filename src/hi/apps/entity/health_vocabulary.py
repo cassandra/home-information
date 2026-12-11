@@ -29,6 +29,13 @@ class HealthVocabulary:
 
     OK_VALUE = 'ok'
 
+    # The roles ``role_for_values`` assigns: states whose values are
+    # health words, colored by their severity.
+    HEALTH_ROLES = frozenset({
+        EntityStateRole.HEALTH_STATUS,
+        EntityStateRole.COMPONENT_HEALTH,
+    })
+
     SEVERITY_SCALE_TO_SEVERITY = {
         'ok'       : HealthSeverity.OK,
         'warning'  : HealthSeverity.WARNING,

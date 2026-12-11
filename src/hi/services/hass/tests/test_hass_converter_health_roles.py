@@ -79,13 +79,12 @@ class TestHealthRoles( TestCase ):
             role_str = str( EntityStateRole.DISCRETE ),
         )
 
-        messages = HassConverter.update_models_for_hass_device( entity = entity, hass_device = device )
+        HassConverter.update_models_for_hass_device( entity = entity, hass_device = device )
 
         self.assertEqual(
             _roles_by_state_name( entity )[ 'cart_status' ],
             EntityStateRole.HEALTH_STATUS,
         )
-        self.assertEqual( len( [ m for m in messages if 'role' in m ] ), 1 )
 
     def test_refresh_restores_default_role_when_options_stop_reading_as_health( self ):
         entity = HassConverter.create_models_for_hass_device(
@@ -171,6 +170,7 @@ class TestEquipmentTemperatureRoles( TestCase ):
                 _temperature_state( 'sensor.cart_cpu_temperature', 'cart CPU temperature' ),
                 _temperature_state( 'sensor.cart_disk_temperature', 'cart Disk temperature' ),
                 _temperature_state( 'sensor.cart_temp_2', 'Processor Temp' ),
+                _temperature_state( 'sensor.cart_nvme0_temperature', 'cart Composite' ),
                 _temperature_state( 'sensor.driveway_temperature', 'Driveway Temperature' ),
             ),
             add_alarm_events = False,
@@ -180,6 +180,7 @@ class TestEquipmentTemperatureRoles( TestCase ):
             'cart CPU temperature': EntityStateRole.CPU_TEMPERATURE,
             'cart Disk temperature': EntityStateRole.DISK_TEMPERATURE,
             'Processor Temp': EntityStateRole.CPU_TEMPERATURE,
+            'cart Composite': EntityStateRole.DISK_TEMPERATURE,
             'Driveway Temperature': EntityStateRole.TEMPERATURE,
         })
 

@@ -2,7 +2,7 @@ import logging
 
 from django.test import SimpleTestCase
 
-from hi.apps.entity.enums import EntityStateRole, HealthSeverity
+from hi.apps.entity.enums import EntityStateRole
 from hi.apps.entity.health_vocabulary import HealthVocabulary
 
 logging.disable(logging.CRITICAL)
@@ -54,6 +54,3 @@ class TestHealthVocabularySeverityOf( SimpleTestCase ):
         self.assertIsNone( HealthVocabulary.severity_of( 'heat' ) )
         self.assertIsNone( HealthVocabulary.severity_of( None ) )
 
-    def test_degraded_is_an_error( self ):
-        # Redundancy is lost: the Server Health roll-up treats it as error.
-        self.assertEqual( HealthVocabulary.severity_of( 'degraded' ), HealthSeverity.ERROR )

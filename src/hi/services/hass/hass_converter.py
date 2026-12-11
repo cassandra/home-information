@@ -872,13 +872,14 @@ class HassConverter:
 
     # Words in a temperature state's entity id or name that say it
     # measures equipment, paired with the role, in precedence order.
-    # Words are delimited by anything but letters and digits, so they
-    # match between the underscores of an entity id ("cart_cpu_temp")
-    # but not inside other words ("driveway" is not "drive").
+    # A word may not touch other letters, so it matches between the
+    # underscores of an entity id ("cart_cpu_temp") and before a device
+    # number ("nvme0_temp"), but not inside other words ("driveway" is
+    # not "drive").
     EQUIPMENT_TEMPERATURE_ROLE_PATTERNS = (
-        ( re.compile( r'(?<![a-z0-9])(cpu|processor|soc)(?![a-z0-9])', re.IGNORECASE ),
+        ( re.compile( r'(?<![a-z0-9])(cpu|processor|soc)(?![a-z])', re.IGNORECASE ),
           EntityStateRole.CPU_TEMPERATURE ),
-        ( re.compile( r'(?<![a-z0-9])(disk|disks|drive|drives|hdd|ssd|nvme)(?![a-z0-9])', re.IGNORECASE ),
+        ( re.compile( r'(?<![a-z0-9])(disk|disks|drive|drives|hdd|ssd|nvme)(?![a-z])', re.IGNORECASE ),
           EntityStateRole.DISK_TEMPERATURE ),
     )
 
@@ -960,9 +961,9 @@ class HassConverter:
         """Bring an existing bare-key state's role in line with
         ``_bare_state_role_override``, so devices imported before the
         override existed (or whose channels or options changed) pick it
-        up on refresh. Only moves between an override and the type default;
-        any other role is left alone. Returns a change message, or
-        None when nothing changed."""
+        up on refresh. An applicable override replaces whatever role the
+        state has; without one, only an override role reverts to the type
+        default. Returns a change message, or None when nothing changed."""
         role_override = cls._bare_state_role_override(
             hass_device = hass_device,
             hass_state = hass_state,
