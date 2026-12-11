@@ -6,10 +6,12 @@ snapshot state, ``data-fallback-reason``. All text is rendered here and
 CSS shows the parts matching those attributes.
 
 Parameters:
-  entity       : The camera Entity.
-  video_stream : Its live VideoStream.
+  entity        : The camera Entity.
+  video_stream  : Its live VideoStream.
+  video_quality : Optional "reduced" or "full" (default) for the snapshot;
+                  should match the quality video_stream was fetched at.
 {% endcomment %}
-{% entity_video_snapshot entity as video_snapshot %}
+{% entity_video_snapshot entity video_quality as video_snapshot %}
 {% if video_snapshot and video_snapshot.source_url %}{% cache_bust_url video_snapshot.source_url as snapshot_url %}{% endif %}
 <div class="video-container hi-live-player" data-video-live
      data-stream-type="{{ video_stream.stream_type }}"
