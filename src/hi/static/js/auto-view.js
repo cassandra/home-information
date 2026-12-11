@@ -202,19 +202,20 @@
                 console.log(`Reverting to original view and URL: ${this.originalUrl}`);
             }
             
-            // Restore original content directly
-            // Note: We can't use AN.loadAsyncContent here since we have HTML content, not a URL
-            // We just do direct DOM manipulation since this is reverting to cached content
+            // Restore original content through antinode so outgoing
+            // transient widgets tear down via beforeContentRemoval and
+            // restored content re-initializes via afterAsyncRender.
             const $target = $(Hi.MAIN_AREA_SELECTOR);
-            $target.html(this.originalContent);
-            
+            if (window.AN && typeof window.AN.replaceContent === 'function') {
+                window.AN.replaceContent($target, this.originalContent);
+            } else {
+                $target.html(this.originalContent);
+            }
+
             // Restore original URL using proper history semantics
             // Since antinode.js pushed the transient URL, we should pop it back off the stack
             this.restoreOriginalUrl();
-            
-            // Note: antinode's handleNewContentAdded is internal and handles autofocus/modals
-            // Since we're restoring previous content, those behaviors aren't needed here
-            
+
             this.resetTransientState();
         },
 

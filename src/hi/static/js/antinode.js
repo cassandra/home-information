@@ -66,6 +66,8 @@
 //   config.success          - Callback: function(data, status, xhr)
 //   config.error            - Callback: function(xhr, ajaxOptions, thrownError)
 //
+// AN.displayModal(modalContent) - Display modal HTML rendered server-side
+// AN.replaceContent(target, html, mode) - Replace target HTML while running removal/render hooks
 // AN.get(url)               - GET request, target determined by response
 // AN.post(url, data)        - POST request, target determined by response
 
@@ -310,6 +312,26 @@
             let targetObj = getNewModal();
             targetObj.append( modalContent );
             showModal( targetObj );
+        },
+
+        // Replace target's HTML content synchronously while running the
+        // antinode content-removal, scroll-preservation, and post-render
+        // lifecycle hooks. mode: 'insert' (default) or 'replace'.
+        replaceContent: function( target, html, mode ) {
+            if ( ! target ) {
+                console.error('AN.replaceContent requires a target');
+                return;
+            }
+            let $target = ( typeof target === 'string' )
+                ? $(target)
+                : ( target.jquery ? target : $(target) );
+            if ( ! $target || $target.length === 0 ) {
+                console.error('AN.replaceContent: target element not found:', target);
+                return;
+            }
+            saveScrollBarPositions();
+            swapTargetContent( $target, mode || 'insert', html );
+            afterAsyncRender();
         },
 
         // Close the modal that contains the given DOM node, if any.
@@ -597,14 +619,7 @@ function asyncUpdateData( $target, $mode, data, xhr ) {
 
     if (ct.indexOf('html') > -1) {
      if ( $target ) {
-         beforeContentRemoval( $target );
-         if ( $mode == 'replace' ) {
-          $target.replaceWith( data );
-         }
-         else {
-          $target.html(data);
-         }
-         handleNewContentAdded( $target );
+         swapTargetContent( $target, $mode, data );
          afterAsyncRender();
      }
     }
@@ -670,15 +685,7 @@ function asyncUpdateDataFromJson( $target, $mode, json ) {
     //
     if ( 'html' in json ) {
      if ( $target ) {
-         beforeContentRemoval( $target );
-         if ( $mode == 'replace' ) {
-             $target.replaceWith( json['html'] );
-         }
-         else {
-             $target.empty();
-             $target.html( json['html'] );
-         }
-         handleNewContentAdded( $target );
+         swapTargetContent( $target, $mode, json['html'] );
      }
     }
     
@@ -768,6 +775,16 @@ function asyncUpdateDataFromJson( $target, $mode, json ) {
         }
     }
 };
+
+function swapTargetContent( $target, mode, html ) {
+    beforeContentRemoval( $target );
+    if ( mode === 'replace' ) {
+        $target.replaceWith( html );
+    } else {
+        $target.html( html );
+    }
+    handleNewContentAdded( $target );
+}
 
 //====================
 function handleSetAttributes( attributesMap ) {
