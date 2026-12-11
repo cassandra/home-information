@@ -1,8 +1,9 @@
 {% load icons %}
-{# Full-screen expand/collapse toggle for a ``.video-container``        #}
-{# carrying ``data-video-fullscreen``. Clicks are handled via document   #}
-{# delegation in video-fullscreen.js; icon visibility follows the        #}
-{# container's ``data-video-fullscreen`` attribute.                      #}
+{% comment %}
+Full-screen toggle for a .video-container carrying data-video-fullscreen.
+Clicks are handled via document delegation in video-fullscreen.js; icon
+visibility follows the container's data-video-fullscreen attribute.
+{% endcomment %}
 <button type="button"
         class="hi-video-fullscreen-toggle"
         data-video-fullscreen-toggle
