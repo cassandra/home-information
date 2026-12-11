@@ -32,6 +32,9 @@ from hi.services.frigate.enums import FrigateAttributeType
 from hi.services.frigate.frigate_manager import FrigateManager
 from hi.services.frigate.frigate_metadata import FrigateMetaData
 from hi.services.frigate.frigate_connector import FrigateConnector
+from hi.services.frigate.frigate_models import FrigateCamera
+from hi.services.frigate.frigate_stream_role_attributes import FrigateStreamRoleAttributes
+from hi.integrations.connector.sync_result import IntegrationSyncResult
 from hi.integrations.models import IntegrationAttribute
 from hi.integrations.transient_models import IntegrationKey
 
@@ -263,7 +266,7 @@ class TestFrigateGatewayEntityLiveStream( _FrigateCameraMapTestBase ):
                              has_video_stream  : bool = True,
                              integration_id    : str  = None,
                              integration_name  : str  = 'camera.front_yard' ) -> Entity:
-        return Entity(
+        return Entity.objects.create(
             name = 'Front Yard',
             entity_type_str = str( EntityType.CAMERA ),
             integration_id = integration_id or FrigateMetaData.integration_id,
@@ -273,6 +276,8 @@ class TestFrigateGatewayEntityLiveStream( _FrigateCameraMapTestBase ):
         )
 
     def test_returns_go2rtc_stream_for_video_quality(self):
+        """Before any sync the entity has no role attributes, so the roles
+        are recognized from the config."""
         entity = self._make_camera_entity()
         for video_quality, expected_url in [
                 ( VideoQuality.FULL, 'ws://frigate.example/live/mse/api/ws?src=front_main' ),
@@ -284,6 +289,28 @@ class TestFrigateGatewayEntityLiveStream( _FrigateCameraMapTestBase ):
                                                                          video_quality = video_quality )
                 self.assertEqual( video_stream.stream_type, VideoStreamType.GO2RTC )
                 self.assertEqual( video_stream.source_url, expected_url )
+            continue
+
+    def test_plays_the_streams_the_attributes_hold(self):
+        entity = self._make_camera_entity()
+        FrigateStreamRoleAttributes.sync(
+            entity = entity,
+            camera = FrigateCamera.from_api_dict( self.API_CAMERAS[ 0 ] ),
+            result = IntegrationSyncResult( title = 'test' ),
+        )
+        for attribute_name, stream_name in [ ( 'Full-size stream', 'front_sub' ),
+                                             ( 'Preview stream', 'front_main' ) ]:
+            attribute = entity.attributes.get( name = attribute_name )
+            attribute.value = stream_name
+            attribute.save()
+            continue
+        for video_quality, expected_src in [ ( VideoQuality.FULL, 'front_sub' ),
+                                             ( VideoQuality.REDUCED, 'front_main' ) ]:
+            with self.subTest( video_quality = video_quality ):
+                with self._patch_client( self._client_with_cameras() ):
+                    video_stream = self.gateway.get_entity_video_stream( entity = entity,
+                                                                         video_quality = video_quality )
+                self.assertTrue( video_stream.source_url.endswith( f'src={expected_src}' ))
             continue
 
     def test_returns_none_when_unavailable(self):
@@ -301,6 +328,7 @@ class TestFrigateGatewayEntityLiveStream( _FrigateCameraMapTestBase ):
                                                    integration_name = integration_name )
                 with self._patch_client( active_client ):
                     self.assertIsNone( self.gateway.get_entity_video_stream( entity = entity ))
+                entity.delete()
             continue
 
 

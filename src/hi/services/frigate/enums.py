@@ -49,13 +49,21 @@ class FrigateAttributeType( IntegrationAttributeType ):
 
 
 class FrigateLiveStreamStatus( LabeledEnum ):
-    """Whether a camera's configured live streams can play, as far as
-    config order tells: streams are known by position in
-    ``live.streams``, never as main or sub."""
+    """Whether a camera's live video can play from the stream chosen for
+    full-size views (``FrigateStreamRoles``)."""
 
-    OK                    = ( 'OK', 'The first-listed stream is restreamed' )
-    FIRST_NOT_RESTREAMED  = ( 'First Not Restreamed', 'Another stream plays in its place' )
-    NONE_RESTREAMED       = ( 'None Restreamed', 'No live video; snapshots only' )
+    OK                        = ( 'OK', 'The full-size stream is restreamed' )
+    FULL_SIZE_NOT_RESTREAMED  = ( 'Full-Size Not Restreamed', 'Another stream plays in its place' )
+    NONE_RESTREAMED           = ( 'None Restreamed', 'No live video; snapshots only' )
+
+
+class FrigateStreamRole( LabeledEnum ):
+    """What a camera's live stream is used for. Frigate reports no stream
+    resolution, so HI recognizes roles from labels and names
+    (``FrigateStreamRoles``)."""
+
+    FULL_SIZE  = ( 'Full Size', 'Played in full-size views' )
+    PREVIEW    = ( 'Preview', 'Played in previews' )
 
 
 class FrigateSeverity( LabeledEnum ):

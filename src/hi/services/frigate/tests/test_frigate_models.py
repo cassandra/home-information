@@ -12,6 +12,7 @@ from hi.services.frigate.frigate_models import (
     FrigateObjectTimeline,
     FrigateVersion,
 )
+from hi.services.frigate.frigate_stream_roles import FrigateConfiguredStream
 
 logging.disable( logging.CRITICAL )
 
@@ -222,6 +223,20 @@ class TestFrigateCamera( SimpleTestCase ):
                 self.assertEqual( camera.restreamed_stream_names, expected )
             continue
 
+    def test_configured_streams_keep_their_labels(self):
+        for config, expected in [
+                ( { 'live': { 'streams': { 'Main': 'drive_main', 'Sub': 'drive_sub' } } },
+                  ( FrigateConfiguredStream( name = 'drive_main', label = 'Main' ),
+                    FrigateConfiguredStream( name = 'drive_sub', label = 'Sub' ) ) ),
+                ( { 'live': { 'stream_name': 'drive_main' } },
+                  ( FrigateConfiguredStream( name = 'drive_main' ), ) ),
+                ( {}, ( FrigateConfiguredStream( name = 'drive' ), ) ),
+        ]:
+            with self.subTest( config = config ):
+                camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
+                self.assertEqual( camera.configured_streams, expected )
+            continue
+
     def test_display_name_prefers_friendly_name(self):
         for config, expected in [
                 ( { 'friendly_name': 'Driveway' }, 'Driveway' ),
@@ -250,18 +265,34 @@ class TestFrigateCamera( SimpleTestCase ):
                     'config': config,
                     'go2rtc_stream_names': go2rtc_stream_names,
                 } )
-                self.assertEqual( camera.live_stream_name( VideoQuality.FULL ), expected_full )
-                self.assertEqual( camera.live_stream_name( VideoQuality.REDUCED ), expected_reduced )
+                stream_roles = camera.recognized_stream_roles
+                self.assertEqual( camera.live_stream_name( VideoQuality.FULL, stream_roles ), expected_full )
+                self.assertEqual( camera.live_stream_name( VideoQuality.REDUCED, stream_roles ), expected_reduced )
                 self.assertEqual( camera.has_live_stream, expected_full is not None )
             continue
 
+    def test_live_stream_name_falls_back_past_both_roles(self):
+        """A third stream still plays when neither role's stream is
+        restreamed."""
+        camera = FrigateCamera.from_api_dict( {
+            'name': 'drive',
+            'config': { 'live': { 'streams': { 'Main': 'drive', 'Sub': 'drive_sub', 'Wide': 'drive_wide' } } },
+            'go2rtc_stream_names': [ 'drive_wide' ],
+        } )
+        stream_roles = camera.recognized_stream_roles
+        self.assertEqual( camera.live_stream_name( VideoQuality.FULL, stream_roles ), 'drive_wide' )
+        self.assertEqual( camera.live_stream_name( VideoQuality.REDUCED, stream_roles ), 'drive_wide' )
+
     def test_live_stream_status_by_restreamed_streams(self):
         two_streams = { 'live': { 'streams': { 'Main': 'drive', 'Sub': 'drive_sub' } } }
+        swapped = { 'live': { 'streams': { 'Sub': 'drive_sub', 'Main': 'drive' } } }
         for config, go2rtc_stream_names, expected in [
                 ( two_streams, [ 'drive', 'drive_sub' ], FrigateLiveStreamStatus.OK ),
                 ( two_streams, [ 'drive' ], FrigateLiveStreamStatus.OK ),
                 ( {}, [ 'drive' ], FrigateLiveStreamStatus.OK ),
-                ( two_streams, [ 'drive_sub' ], FrigateLiveStreamStatus.FIRST_NOT_RESTREAMED ),
+                ( two_streams, [ 'drive_sub' ], FrigateLiveStreamStatus.FULL_SIZE_NOT_RESTREAMED ),
+                ( swapped, [ 'drive' ], FrigateLiveStreamStatus.OK ),
+                ( swapped, [ 'drive_sub' ], FrigateLiveStreamStatus.FULL_SIZE_NOT_RESTREAMED ),
                 ( two_streams, [], FrigateLiveStreamStatus.NONE_RESTREAMED ),
                 ( {}, [], FrigateLiveStreamStatus.NONE_RESTREAMED ),
         ]:
@@ -271,7 +302,7 @@ class TestFrigateCamera( SimpleTestCase ):
                     'config': config,
                     'go2rtc_stream_names': go2rtc_stream_names,
                 } )
-                self.assertEqual( camera.live_stream_status, expected )
+                self.assertEqual( camera.live_stream_status( camera.recognized_stream_roles ), expected )
             continue
 
     def test_qualified_name_adds_technical_name_when_different(self):

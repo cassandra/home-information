@@ -4,6 +4,7 @@ from typing import Dict, List, Optional
 from django.http import Http404
 
 from hi.services.frigate.frigate_models import FrigateCamera
+from hi.services.frigate.frigate_stream_roles import FrigateConfiguredStream
 
 T0 = datetime( 2026, 5, 20, 12, 0, 0, tzinfo = timezone.utc )
 
@@ -116,6 +117,7 @@ class FakeFrigate:
         return {
             name: FrigateCamera(
                 name = name,
+                configured_streams = ( FrigateConfiguredStream( name = name ), ),
                 is_recording = self.is_recording,
             )
             for name in self.camera_names

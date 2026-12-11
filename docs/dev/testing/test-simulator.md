@@ -92,20 +92,27 @@ Frigate restart.
 The camera's **Stream setup** field (set when adding or editing the
 camera, not a control) picks the `live.streams` Frigate reports for it and
 which of them go2rtc restreams. HI picks it up at the next sync (**UPDATE**).
-The streams are `<camera_name>` and `<camera_name>_sub`.
+The streams are `<camera_name>` and `<camera_name>_sub`, labelled "Main" and
+"Sub", except in the unrecognized setup.
 
 `live.streams` is the part of a Frigate camera's config that lists the
 go2rtc streams its live view may use (label to stream name, e.g., `Main:
-front`, `Sub: front_sub`). HI takes them in that order: the first for
-full-size views, the second for previews. Without the list, Frigate (and
-HI) use the one go2rtc stream named after the camera.
+front`, `Sub: front_sub`). HI recognizes the full-size and preview streams
+from their labels or names, in any order, and falls back to listed order
+when it can't. Without the list, Frigate (and HI) use the one go2rtc
+stream named after the camera. Each synced camera's **Full-size stream**
+and **Preview stream** attributes show HI's choice and can override it.
+Switching to or from the unrecognized setup changes the stream names, so
+the next sync chooses again and warns. Going from a one-stream setup to a
+two-stream one chooses again without a warning.
 
 | Stream setup | Exercises |
 |---|---|
-| Two streams (default) | Full-size views play the first stream, previews the second; no warning |
-| Two streams, sub listed first | The sub stream listed first: full-size views play it, with no warning (#518) |
+| Two streams (default) | Full-size views play `<camera_name>`, previews `<camera_name>_sub`; no warning |
+| Two streams, sub listed first | Roles recognized despite the order: full-size views play `<camera_name>`; no warning |
+| Two streams, unrecognized labels and names | `<camera_name>_a` and `<camera_name>_b`: listed order decides; the first sync warns that it guessed |
 | Two streams, only the first restreamed | Previews fall back to the first stream; no warning |
-| Two streams, only the second restreamed | Sync warning that the first-listed stream isn't restreamed; full-size views play the second |
+| Two streams, only the second restreamed | Sync warning that the full-size stream isn't restreamed; full-size views play the sub stream |
 | Two streams, none restreamed | Sync warning; snapshot polling with the SNAPSHOT badge |
 | One stream, named after the camera | No `live.streams`; that stream plays everywhere |
 | No live stream (snapshots only) | Sync warning; snapshot polling with the SNAPSHOT badge |

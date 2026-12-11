@@ -1,3 +1,4 @@
+import json
 import logging
 from unittest.mock import Mock
 
@@ -14,6 +15,7 @@ from hi.services.frigate.frigate_manager import FrigateManager
 from hi.services.frigate.frigate_models import FrigateCamera
 from hi.services.frigate.frigate_metadata import FrigateMetaData
 from hi.services.frigate.frigate_connector import FrigateConnector
+from hi.services.frigate.frigate_stream_role_attributes import FrigateStreamRoleAttributes
 
 logging.disable( logging.CRITICAL )
 
@@ -217,7 +219,7 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
         self.assertEqual( len( result.warning_list ), 1 )
         self.assertIn( 'front_yard', result.warning_list[ 0 ] )
 
-    def test_sync_warns_when_first_listed_stream_is_not_restreamed(self):
+    def test_sync_warns_when_full_size_stream_is_not_restreamed(self):
         config = { 'live': { 'streams': { 'Main': 'front_yard', 'Sub': 'front_yard_sub' } } }
         for go2rtc_stream_names, expected_warning_count in [
                 ( [ 'front_yard', 'front_yard_sub' ], 0 ),
@@ -310,3 +312,127 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
             ).count(),
             1,
         )
+
+
+class TestFrigateStreamRoleAttributeSync( _FrigateSyncTestBase ):
+    """The sync records each camera's full-size and preview streams in
+    its attributes, keeps them while their streams exist, and warns only
+    when it writes a guess."""
+
+    def _sync_camera( self, streams : dict, go2rtc_stream_names : list = None ):
+        if go2rtc_stream_names is None:
+            go2rtc_stream_names = list( streams.values() )
+        self._set_upstream_cameras( [ ( 'front', { 'live': { 'streams': streams } } ) ],
+                                    go2rtc_stream_names = go2rtc_stream_names )
+        return self.synchronizer._sync_impl( is_initial_connect = False )
+
+    def _entity( self ) -> Entity:
+        return Entity.objects.get( integration_id = FrigateMetaData.integration_id )
+
+    def _stream_names( self ):
+        stream_roles = FrigateStreamRoleAttributes.read_stream_roles( entity = self._entity(), camera_name = 'front' )
+        self.assertIsNotNone( stream_roles )
+        return ( stream_roles.full_size_stream_name, stream_roles.preview_stream_name )
+
+    def _set_attribute( self, attribute_name : str, value : str ):
+        attribute = self._entity().attributes.get( name = attribute_name )
+        attribute.value = value
+        attribute.save()
+
+    def test_new_camera_gets_its_roles_and_warns_only_on_a_guess(self):
+        for streams, expected_stream_names, expected_warning_names in [
+                ( { 'Main': 'front_1', 'Sub': 'front_2' }, ( 'front_1', 'front_2' ), [] ),
+                ( { 'Sub': 'front_2', 'Main': 'front_1' }, ( 'front_1', 'front_2' ), [] ),
+                ( { 'B': 'front_b', 'A': 'front_a' }, ( 'front_b', 'front_a' ), [ 'front_b', 'front_a' ] ),
+                ( { 'A': 'front_a' }, ( 'front_a', 'front_a' ), [] ),
+        ]:
+            with self.subTest( streams = streams ):
+                Entity.objects.all().delete()
+                result = self._sync_camera( streams )
+                self.assertEqual( self._stream_names(), expected_stream_names )
+                self.assertEqual( len( result.warning_list ), 1 if expected_warning_names else 0 )
+                for stream_name in expected_warning_names:
+                    self.assertIn( f"'{stream_name}'", result.warning_list[ 0 ] )
+                    continue
+            continue
+
+    def test_guess_warns_only_when_written(self):
+        streams = { 'B': 'front_b', 'A': 'front_a' }
+        self._sync_camera( streams )
+        result = self._sync_camera( streams )
+        self.assertEqual( result.warning_list, [] )
+
+    def test_user_choice_survives_resync_without_warning(self):
+        streams = { 'Main': 'front', 'Sub': 'front_sub' }
+        self._sync_camera( streams )
+        self._set_attribute( 'Full-size stream', 'front_sub' )
+        self._set_attribute( 'Preview stream', 'front' )
+        result = self._sync_camera( streams )
+        self.assertEqual( self._stream_names(), ( 'front_sub', 'front' ))
+        self.assertEqual( result.warning_list, [] )
+
+    def test_stream_gone_from_config_is_rechosen_with_warning(self):
+        self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub' } )
+        result = self._sync_camera( { 'Main': 'front', 'Sub': 'front_low' } )
+        self.assertEqual( self._stream_names(), ( 'front', 'front_low' ))
+        self.assertEqual( len( result.warning_list ), 1 )
+        self.assertIn( "'front_sub'", result.warning_list[ 0 ] )
+
+    def test_rechosen_role_avoids_the_stream_the_other_role_kept(self):
+        """A user's swap survives a rename: the rechosen role takes the
+        new stream rather than duplicating the kept one, and a kept
+        value is never reported as a guess."""
+        for streams, renamed_streams, expected_stream_names in [
+                ( { 'Main': 'front', 'Sub': 'front_sub' },
+                  { 'Main': 'front', 'Sub': 'front_low' }, ( 'front_low', 'front' )),
+                ( { 'A': 'front_a', 'B': 'front_b' },
+                  { 'A': 'front_a', 'C': 'front_c' }, ( 'front_c', 'front_a' )),
+        ]:
+            with self.subTest( streams = streams ):
+                Entity.objects.all().delete()
+                stream_names = list( streams.values() )
+                self._sync_camera( streams )
+                self._set_attribute( 'Full-size stream', stream_names[ 1 ] )
+                self._set_attribute( 'Preview stream', stream_names[ 0 ] )
+                result = self._sync_camera( renamed_streams )
+                self.assertEqual( self._stream_names(), expected_stream_names )
+                self.assertEqual( len( result.warning_list ), 1, 'only the "no longer" warning' )
+            continue
+
+    def test_camera_gaining_a_stream_chooses_again(self):
+        """A one-stream camera's values were no choice, so a second stream
+        moves previews to it."""
+        self._sync_camera( { 'Main': 'front' } )
+        result = self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub' } )
+        self.assertEqual( self._stream_names(), ( 'front', 'front_sub' ))
+        self.assertEqual( result.warning_list, [] )
+
+    def test_blank_value_is_chosen_again_without_a_stale_warning(self):
+        self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub' } )
+        self._set_attribute( 'Preview stream', '' )
+        result = self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub' } )
+        self.assertEqual( self._stream_names(), ( 'front', 'front_sub' ))
+        self.assertEqual( result.warning_list, [] )
+
+    def test_restreaming_warning_follows_the_attributes(self):
+        streams = { 'Main': 'front', 'Sub': 'front_sub' }
+        self._sync_camera( streams )
+        self._set_attribute( 'Full-size stream', 'front_sub' )
+        self._set_attribute( 'Preview stream', 'front' )
+        for go2rtc_stream_names, expected_warning_count in [
+                ( [ 'front' ], 1 ),
+                ( [ 'front_sub' ], 0 ),
+        ]:
+            with self.subTest( go2rtc_stream_names = go2rtc_stream_names ):
+                result = self._sync_camera( streams, go2rtc_stream_names = go2rtc_stream_names )
+                self.assertEqual( len( result.warning_list ), expected_warning_count )
+                if expected_warning_count:
+                    self.assertIn( "'front_sub', chosen for full-size views", result.warning_list[ 0 ] )
+            continue
+
+    def test_choices_follow_the_config(self):
+        self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub' } )
+        self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub', 'Wide': 'front_wide' } )
+        attribute = self._entity().attributes.get( name = 'Preview stream' )
+        self.assertEqual( json.loads( attribute.value_range_str ), [ 'front', 'front_sub', 'front_wide' ] )
+        self.assertEqual( attribute.value, 'front_sub' )
