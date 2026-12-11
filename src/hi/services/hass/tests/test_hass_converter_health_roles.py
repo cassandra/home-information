@@ -3,7 +3,7 @@ import logging
 from django.test import TestCase
 
 from hi.apps.alert.enums import AlarmLevel
-from hi.apps.entity.enums import EntityStateRole
+from hi.apps.entity.enums import EntityStateRole, EntityStateType
 from hi.apps.entity.models import EntityState
 from hi.apps.event.enums import EventClauseOperator
 from hi.apps.event.models import EventDefinition
@@ -182,3 +182,62 @@ class TestEquipmentTemperatureRoles( TestCase ):
             'Processor Temp': EntityStateRole.CPU_TEMPERATURE,
             'Driveway Temperature': EntityStateRole.TEMPERATURE,
         })
+
+
+def _numeric_state( entity_id, friendly_name, **attributes ):
+    return HassConverter.create_hass_state({
+        'entity_id': entity_id,
+        'state': '0.41',
+        'attributes': { HassApi.FRIENDLY_NAME_ATTR: friendly_name, **attributes },
+        'last_changed': '2026-01-01T00:00:00+00:00',
+        'last_reported': '2026-01-01T00:00:00+00:00',
+        'last_updated': '2026-01-01T00:00:00+00:00',
+        'context': { 'id': 'ctx', 'parent_id': None, 'user_id': None },
+    })
+
+
+class TestNumericSensorType( TestCase ):
+    """A sensor with no device class is a number when HA gives it a
+    numeric state class, and text (DISCRETE) otherwise; a device class
+    HI maps keeps its own type."""
+
+    def test_state_class_decides_unclassified_sensor_type( self ):
+        cases = [
+            ( { HassApi.STATE_CLASS_ATTR: 'measurement' }, EntityStateType.CONTINUOUS ),
+            ( { HassApi.STATE_CLASS_ATTR: 'total_increasing' }, EntityStateType.CONTINUOUS ),
+            ( {}, EntityStateType.DISCRETE ),
+            ( { HassApi.STATE_CLASS_ATTR: 'measurement',
+                HassApi.DEVICE_CLASS_ATTR: HassApi.TEMPERATURE_DEVICE_CLASS }, EntityStateType.TEMPERATURE ),
+        ]
+        for attributes, expected_type in cases:
+            with self.subTest( attributes = attributes ):
+                hass_state = _numeric_state( 'sensor.thing', 'Thing', **attributes )
+                self.assertEqual(
+                    HassConverter._determine_entity_state_type_from_mapping( hass_state ),
+                    expected_type,
+                )
+
+
+class TestCpuLoadRole( TestCase ):
+    """A numeric load gets the CPU_LOAD role only when its unit says it
+    is a per-thread ratio; a raw load average keeps the default."""
+
+    def test_import_assigns_cpu_load_role_only_with_ratio_unit( self ):
+        entity = HassConverter.create_models_for_hass_device(
+            hass_device = _device(
+                _numeric_state( 'sensor.cart_load', 'cart CPU load (per thread)',
+                                **{ HassApi.STATE_CLASS_ATTR: 'measurement',
+                                    HassApi.UNIT_OF_MEASUREMENT_ATTR: '×' } ),
+                _numeric_state( 'sensor.cart_load_15m', 'cart Load (15m)',
+                                **{ HassApi.STATE_CLASS_ATTR: 'measurement' } ),
+            ),
+            add_alarm_events = False,
+        )
+
+        states = { x.name: x for x in EntityState.objects.filter( entity = entity ) }
+        ratio_load = states[ 'cart CPU load (per thread)' ]
+        raw_load = states[ 'cart Load (15m)' ]
+        self.assertEqual( ratio_load.entity_state_type, EntityStateType.CONTINUOUS )
+        self.assertEqual( ratio_load.units, '×' )
+        self.assertEqual( ratio_load.entity_state_role, EntityStateRole.CPU_LOAD )
+        self.assertEqual( raw_load.entity_state_role, EntityStateRole.CONTINUOUS )

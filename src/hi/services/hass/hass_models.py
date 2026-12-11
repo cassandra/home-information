@@ -110,6 +110,10 @@ class HassApi:
     SUPPORTED_FEATURES_ATTR = 'supported_features'
     UNIT_OF_MEASUREMENT_ATTR = 'unit_of_measurement'
 
+    # ``state_class`` values that mark a sensor's state as a number
+    # (HA records long-term statistics for these).
+    NUMERIC_STATE_CLASSES = frozenset({ 'measurement', 'total', 'total_increasing' })
+
     # Attributes HA itself defines for every entity (presentation and
     # metadata), as opposed to the ones an integration adds to describe
     # its state (e.g., a health sensor's reasons).
@@ -261,6 +265,10 @@ class HassState:
     @property
     def device_class(self):
         return self.attributes.get( HassApi.DEVICE_CLASS_ATTR )
+
+    @property
+    def state_class(self) -> Optional[ str ]:
+        return self.attributes.get( HassApi.STATE_CLASS_ATTR )
 
     @property
     def icon(self) -> Optional[ str ]:

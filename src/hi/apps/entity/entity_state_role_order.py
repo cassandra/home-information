@@ -56,6 +56,7 @@ DEFAULT_ENTITY_STATE_ROLE_ORDER : List[ EntityStateRole ] = [
     EntityStateRole.TEMPERATURE,
     EntityStateRole.CPU_TEMPERATURE,
     EntityStateRole.DISK_TEMPERATURE,
+    EntityStateRole.CPU_LOAD,
     EntityStateRole.HUMIDITY,
     EntityStateRole.AIR_PRESSURE,
     EntityStateRole.WIND_SPEED,
@@ -159,12 +160,14 @@ ENTITY_STATUS_VIEW_ENTITY_TYPE_OVERRIDES : Dict[ EntityType, List[ EntityStateRo
         EntityStateRole.COMPONENT_HEALTH,
         EntityStateRole.CPU_TEMPERATURE,
         EntityStateRole.DISK_TEMPERATURE,
+        EntityStateRole.CPU_LOAD,
     ],
     EntityType.COMPUTER: [
         EntityStateRole.HEALTH_STATUS,
         EntityStateRole.COMPONENT_HEALTH,
         EntityStateRole.CPU_TEMPERATURE,
         EntityStateRole.DISK_TEMPERATURE,
+        EntityStateRole.CPU_LOAD,
     ],
 }
 

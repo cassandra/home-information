@@ -969,12 +969,14 @@ class StatusStyle:
 
     # Roles whose numeric readings are colored by health severity
     # rather than their type's usual scale. Limits are in the state's
-    # stored unit (canonical °C for temperatures). Display only: they
+    # stored unit (canonical °C for temperatures, the per-thread ratio
+    # for CPU load). Display only: they
     # start from the Server Health script's thresholds (warning = 90%
     # of critical; disks use the ATA limits) but are not tied to them.
     ROLE_TO_HEALTH_LIMITS = {
         EntityStateRole.CPU_TEMPERATURE  : HealthLimits( warning_at = 81.0, error_at = 90.0 ),
         EntityStateRole.DISK_TEMPERATURE : HealthLimits( warning_at = 54.0, error_at = 60.0 ),
+        EntityStateRole.CPU_LOAD         : HealthLimits( warning_at = 1.8, error_at = 2.0 ),
     }
 
     @classmethod

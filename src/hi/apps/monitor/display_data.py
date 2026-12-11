@@ -402,6 +402,9 @@ class EntityStateDisplayData:
         if entity_state_type == EntityStateType.TEMPERATURE:
             return self._get_temperature_status_style()
 
+        if entity_state_type == EntityStateType.CONTINUOUS:
+            return self._get_continuous_status_style()
+
         # TODO: These should map the latest value into a continuous range of colors/opacity
         #
         # EntityStateType.AIR_PRESSURE
@@ -622,6 +625,18 @@ class EntityStateDisplayData:
         if magnitude < self.BATTERY_LOW_THRESHOLD_PCT:
             return StatusStyle.BatteryLow
         return StatusStyle.BatteryOk
+
+    def _get_continuous_status_style( self ):
+        # A plain number has no scale of its own; only roles with
+        # health limits (e.g., CPU load) are colored.
+        health_limits = StatusStyle.ROLE_TO_HEALTH_LIMITS.get( self.entity_state.entity_state_role )
+        if health_limits is None:
+            return self._get_default_status_style()
+        try:
+            magnitude = float( self.latest_sensor_value )
+        except ( TypeError, ValueError ):
+            return self._get_default_status_style()
+        return StatusStyle.health( health_limits.severity_of( magnitude ) )
 
     def _get_temperature_status_style( self ):
         # Bucket on the absolute temperature (cold -> pleasant -> hot), or

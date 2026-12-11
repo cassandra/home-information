@@ -373,6 +373,9 @@ class EntityStateRole(LabeledEnum):
     CPU_TEMPERATURE                    = ( 'CPU Temperature'     , '' )
     DISK_TEMPERATURE                   = ( 'Disk Temperature'    , '' )
 
+    # CONTINUOUS CPU load per CPU thread (1.0 = fully busy).
+    CPU_LOAD                           = ( 'CPU Load'            , '' )
+
     @classmethod
     def default(cls):
         return cls.DISCRETE

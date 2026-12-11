@@ -225,9 +225,9 @@ class HassConverter:
         # wind_speed, illuminance); a sensor without one is almost always
         # status-like text (command_line script output, template sensor
         # emitting a state string, custom integration reporting categorical
-        # state). DISCRETE is a heuristic — for the rare continuous case
-        # we trade range/unit affordances for history retention, which is
-        # the right call when history loss is the alternative.
+        # state). A numeric one is recognized by its ``state_class`` and
+        # becomes CONTINUOUS before this table is consulted (see
+        # ``_determine_entity_state_type_from_mapping``).
         (HassApi.SENSOR_DOMAIN, None, None): EntityStateType.DISCRETE,
         
         # Other domains (read-only)
@@ -867,6 +867,7 @@ class HassConverter:
         EntityStateRole.COMPONENT_HEALTH,
         EntityStateRole.CPU_TEMPERATURE,
         EntityStateRole.DISK_TEMPERATURE,
+        EntityStateRole.CPU_LOAD,
     })
 
     # Words in a temperature state's entity id or name that say it
@@ -880,6 +881,13 @@ class HassConverter:
         ( re.compile( r'(?<![a-z0-9])(disk|disks|drive|drives|hdd|ssd|nvme)(?![a-z0-9])', re.IGNORECASE ),
           EntityStateRole.DISK_TEMPERATURE ),
     )
+
+    # A CPU load reported per CPU thread (1.0 = fully busy) needs both
+    # signals: the word, and the ratio unit that says it is normalized.
+    # A raw load average (e.g., HA's System Monitor) has no unit and
+    # must not be judged on this scale.
+    CPU_LOAD_NAME_PATTERN = re.compile( r'(?<![a-z0-9])load(?![a-z0-9])', re.IGNORECASE )
+    CPU_LOAD_RATIO_UNIT = '×'
 
     @classmethod
     def _bare_state_role_override( cls,
@@ -899,6 +907,17 @@ class HassConverter:
             return HealthVocabulary.role_for_values( hass_state.options )
         if entity_state_type == EntityStateType.TEMPERATURE:
             return cls._equipment_temperature_role( hass_state )
+        if entity_state_type == EntityStateType.CONTINUOUS:
+            return cls._cpu_load_role( hass_state )
+        return None
+
+    @classmethod
+    def _cpu_load_role( cls, hass_state : HassState ) -> Optional[ EntityStateRole ]:
+        if hass_state.unit_of_measurement != cls.CPU_LOAD_RATIO_UNIT:
+            return None
+        text_list = [ hass_state.entity_id, hass_state.friendly_name or '' ]
+        if any( cls.CPU_LOAD_NAME_PATTERN.search( text ) for text in text_list ):
+            return EntityStateRole.CPU_LOAD
         return None
 
     @classmethod
@@ -1032,6 +1051,15 @@ class HassConverter:
              and cls._has_percentage_capability( hass_state )
              and not cls._fan_has_multi_features( hass_state ) ):
             return EntityStateType.POWER_LEVEL
+
+        # A sensor HA gives no device class but marks as numeric
+        # (e.g., a CPU load ratio) is a plain number, not the generic
+        # sensor's DISCRETE text. Needs no device class, so
+        # it never overrides a typed mapping below.
+        if ( domain == HassApi.SENSOR_DOMAIN
+             and device_class is None
+             and hass_state.state_class in HassApi.NUMERIC_STATE_CLASSES ):
+            return EntityStateType.CONTINUOUS
 
         # Try exact match first
         mapping_key = (domain, device_class, has_brightness)
@@ -1942,12 +1970,15 @@ class HassConverter:
                 EntityStateType.ELECTRIC_USAGE,
                 EntityStateType.AIR_PRESSURE,
                 EntityStateType.WIND_SPEED,
+                EntityStateType.CONTINUOUS,
         ):
             # Generic numeric sensor with a unit pulled verbatim
             # from HA. Used for power (W/kW), pressure (hPa/mbar),
-            # wind speed (km/h, mph). No unit conversion at the HI
-            # boundary — the user's display-unit preference applies
-            # at template-render time via the canonical Pint path.
+            # wind speed (km/h, mph), and unclassified numbers
+            # (whatever unit HA reports, if any). No unit conversion
+            # at the HI boundary — the user's display-unit preference
+            # applies at template-render time via the canonical Pint
+            # path.
             sensor = HiModelHelper.create_sensor(
                 entity = entity,
                 entity_state_type = entity_state_type,

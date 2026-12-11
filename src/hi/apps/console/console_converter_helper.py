@@ -140,9 +140,16 @@ class ConsoleConverterHelper:
         if not units:
             return DisplayValue( magnitude = raw_str )
         try:
-            quantity = UnitQuantity( float( entity_state_value ), units )
-        except Exception:
+            magnitude_float = float( entity_state_value )
+        except ( TypeError, ValueError ):
             return DisplayValue( magnitude = raw_str )
+        try:
+            quantity = UnitQuantity( magnitude_float, units )
+        except Exception:
+            # A unit Pint doesn't know (e.g., a free-form "×" from an
+            # integration): nothing to convert, but the unit is still
+            # part of the reading.
+            return DisplayValue( magnitude = raw_str, unit_symbol = units )
         override = cls._display_unit_override( entity_state )
         if override is not None:
             try:

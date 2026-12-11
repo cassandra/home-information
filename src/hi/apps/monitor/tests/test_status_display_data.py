@@ -1214,3 +1214,47 @@ class TestEquipmentTemperatureStatusStyle(BaseTestCase):
     def test_plain_temperature_role_keeps_comfort_scale(self):
         display_data = self._make_display_data( '42', '°C', EntityStateRole.TEMPERATURE )
         self.assertEqual( display_data.svg_status_style, StatusStyle.TemperatureHot )
+
+
+class TestContinuousStatusStyle(BaseTestCase):
+    """A plain number is colored only when its role has health limits
+    (CPU load per thread); otherwise it shows as its value."""
+
+    def setUp(self):
+        super().setUp()
+        self.entity = Entity.objects.create(
+            name = 'cart',
+            entity_type_str = 'SERVER',
+        )
+
+    def _make_display_data(self, value, role):
+        entity_state = EntityState.objects.create(
+            entity = self.entity,
+            entity_state_type_str = 'CONTINUOUS',
+            units = '×',
+            role_str = str( role ),
+        )
+        response = Mock(spec=SensorResponse)
+        response.value = value
+        response.timestamp = datetime.now()
+        status_data = EntityStateStatusData(
+            entity_state = entity_state,
+            sensor_response_list = [ response ],
+            controller_data_list = [],
+        )
+        return EntityStateDisplayData( status_data )
+
+    def test_cpu_load_uses_health_limits(self):
+        cases = [
+            ( '0.41', StatusStyle.HealthOk ),
+            ( '1.8', StatusStyle.HealthWarning ),
+            ( '2.0', StatusStyle.HealthError ),
+        ]
+        for value, expected_style in cases:
+            with self.subTest( value = value ):
+                display_data = self._make_display_data( value, EntityStateRole.CPU_LOAD )
+                self.assertEqual( display_data.svg_status_style, expected_style )
+
+    def test_number_without_limits_role_shows_its_value(self):
+        display_data = self._make_display_data( '0.41', EntityStateRole.CONTINUOUS )
+        self.assertEqual( display_data.svg_status_style.status_value, '0.41×' )
