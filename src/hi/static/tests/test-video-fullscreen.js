@@ -11,6 +11,10 @@
     const MODE = videoFullscreen.MODE;
     const VideoFullscreenController = videoFullscreen.VideoFullscreenController;
 
+    function fullscreenState( container ) {
+        return container.getAttribute( 'data-video-fullscreen-state' );
+    }
+
     function createFakeDoc( options = {} ) {
         const rootElement = document.createElement( 'div' );
         const fixture = document.getElementById( 'qunit-fixture' );
@@ -40,7 +44,7 @@
     function createVideoContainer( options = {} ) {
         const container = document.createElement( 'div' );
         container.className = 'video-container';
-        container.setAttribute( 'data-video-fullscreen', MODE.OFF );
+        container.setAttribute( 'data-video-fullscreen', '' );
 
         const button = document.createElement( 'button' );
         button.type = 'button';
@@ -79,7 +83,7 @@
 
             await controller.toggle( container );
             assert.strictEqual( requestCalls, 1, 'calls requestFullscreen on container' );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.NATIVE );
+            assert.strictEqual( fullscreenState( container ), MODE.NATIVE );
             assert.strictEqual( button.getAttribute( 'aria-pressed' ), 'true' );
             assert.strictEqual( button.getAttribute( 'aria-label' ), 'Exit full screen' );
             assert.false(
@@ -90,7 +94,7 @@
             // Simulate Esc / system gesture exiting native full screen.
             fakeDoc.fullscreenElement = null;
             controller.handleFullscreenChange();
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.OFF );
+            assert.strictEqual( fullscreenState( container ), null );
             assert.strictEqual( button.getAttribute( 'aria-pressed' ), 'false' );
             assert.strictEqual( button.getAttribute( 'aria-label' ), 'Enter full screen' );
         });
@@ -112,12 +116,12 @@
             container.appendChild( innerVideo );
 
             await controller.toggle( container );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.NATIVE );
+            assert.strictEqual( fullscreenState( container ), MODE.NATIVE );
 
             // E.g. user clicked MP4 <video controls> native fullscreen button instead.
             fakeDoc.fullscreenElement = innerVideo;
             controller.handleFullscreenChange();
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.OFF );
+            assert.strictEqual( fullscreenState( container ), null );
             assert.strictEqual( controller.activeContainer, null );
         });
 
@@ -130,7 +134,7 @@
             const { container, button } = createVideoContainer();
 
             await controller.toggle( container );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.FALLBACK );
+            assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
             assert.true(
                 fakeDoc.documentElement.classList.contains( 'hi-video-fullscreen-open' ),
                 'sets scroll-lock class on root in CSS fallback mode'
@@ -139,7 +143,7 @@
 
             // Pressing the toggle button again exits CSS fallback.
             await controller.toggle( container );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.OFF );
+            assert.strictEqual( fullscreenState( container ), null );
             assert.false(
                 fakeDoc.documentElement.classList.contains( 'hi-video-fullscreen-open' )
             );
@@ -159,7 +163,7 @@
             });
 
             await controller.toggle( container );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.FALLBACK );
+            assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
             assert.true( fakeDoc.documentElement.classList.contains( 'hi-video-fullscreen-open' ));
         });
 
@@ -172,7 +176,7 @@
             const { container, button } = createVideoContainer();
 
             await controller.toggle( container );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.FALLBACK );
+            assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
 
             let prevented = false;
             controller.handleKeydown({
@@ -180,7 +184,7 @@
                 preventDefault: function() { prevented = true; },
             });
             assert.true( prevented, 'prevents default Escape handling while fallback is active' );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.OFF );
+            assert.strictEqual( fullscreenState( container ), null );
             assert.false( fakeDoc.documentElement.classList.contains( 'hi-video-fullscreen-open' ));
             assert.strictEqual( button.getAttribute( 'aria-pressed' ), 'false' );
         });
@@ -204,7 +208,7 @@
             });
             assert.true( prevented );
             assert.true( stopped );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.FALLBACK );
+            assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
         });
 
         QUnit.test( 'closeWithin clears CSS fallback when swapped subtree contains container, and ignores unrelated swaps', async function( assert ) {
@@ -221,16 +225,16 @@
 
             const { container } = createVideoContainer({ parent: mainScope });
             await controller.toggle( container );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.FALLBACK );
+            assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
 
             // An unrelated fragment swap (e.g., alert banner) does not close fullscreen.
             controller.closeWithin( otherScope );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.FALLBACK );
+            assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
             assert.true( fakeDoc.documentElement.classList.contains( 'hi-video-fullscreen-open' ));
 
             // Main content swap cleans up before removal.
             controller.closeWithin( mainScope );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.OFF );
+            assert.strictEqual( fullscreenState( container ), null );
             assert.false( fakeDoc.documentElement.classList.contains( 'hi-video-fullscreen-open' ));
         });
 
@@ -263,7 +267,7 @@
             document.getElementById( 'qunit-fixture' ).appendChild( modal );
 
             await controller.toggle( container );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.FALLBACK );
+            assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
 
             let prevented = false;
             controller.handleKeydown({
@@ -271,7 +275,7 @@
                 preventDefault: function() { prevented = true; },
             });
             assert.false( prevented );
-            assert.strictEqual( container.getAttribute( 'data-video-fullscreen' ), MODE.FALLBACK );
+            assert.strictEqual( fullscreenState( container ), MODE.FALLBACK );
         });
 
         QUnit.test( 'direct DOM replacement outside antinode clears CSS fallback via observer', async function( assert ) {

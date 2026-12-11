@@ -962,7 +962,7 @@ html.hi-video-fullscreen-open body {
 
 /* Hide enter control when live player shows the offline placeholder,
    but keep exit visible if it went offline mid-fullscreen. */
-[data-video-fullscreen="off"].hi-live-player[data-state="offline"] .hi-video-fullscreen-toggle {
+.hi-live-player:not([data-video-fullscreen-state])[data-state="offline"] .hi-video-fullscreen-toggle {
     display: none;
 }
 
@@ -978,21 +978,15 @@ html.hi-video-fullscreen-open body {
     z-index: 2;
 }
 
-.video-container[data-video-fullscreen="native"] .hi-video-fullscreen-icon-enter,
-.video-container[data-video-fullscreen="fallback"] .hi-video-fullscreen-icon-enter,
-.video-container:fullscreen .hi-video-fullscreen-icon-enter {
+.video-container[data-video-fullscreen-state] .hi-video-fullscreen-icon-enter {
     display: none;
 }
 
-.video-container[data-video-fullscreen="native"] .hi-video-fullscreen-icon-exit,
-.video-container[data-video-fullscreen="fallback"] .hi-video-fullscreen-icon-exit,
-.video-container:fullscreen .hi-video-fullscreen-icon-exit {
+.video-container[data-video-fullscreen-state] .hi-video-fullscreen-icon-exit {
     display: inline-flex;
 }
 
-.video-container[data-video-fullscreen="fallback"],
-.video-container[data-video-fullscreen="native"],
-.video-container:fullscreen {
+.video-container[data-video-fullscreen-state] {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1006,7 +1000,7 @@ html.hi-video-fullscreen-open body {
     background-color: var(--hi-video-letterbox-bg);
 }
 
-.video-container[data-video-fullscreen="fallback"] {
+.video-container[data-video-fullscreen-state="fallback"] {
     position: fixed;
     inset: 0;
     z-index: 1035;
@@ -1015,9 +1009,7 @@ html.hi-video-fullscreen-open body {
     height: 100dvh;
 }
 
-.video-container[data-video-fullscreen="fallback"] .hi-video-clip,
-.video-container[data-video-fullscreen="native"] .hi-video-clip,
-.video-container:fullscreen .hi-video-clip {
+.video-container[data-video-fullscreen-state] .hi-video-clip {
     width: 100%;
     height: 100%;
     display: flex;
@@ -1025,12 +1017,8 @@ html.hi-video-fullscreen-open body {
     justify-content: center;
 }
 
-.video-container[data-video-fullscreen="fallback"] img,
-.video-container[data-video-fullscreen="fallback"] video,
-.video-container[data-video-fullscreen="native"] img,
-.video-container[data-video-fullscreen="native"] video,
-.video-container:fullscreen img,
-.video-container:fullscreen video {
+.video-container[data-video-fullscreen-state] img,
+.video-container[data-video-fullscreen-state] video {
     width: 100%;
     height: 100%;
     max-width: 100%;
@@ -1039,30 +1027,22 @@ html.hi-video-fullscreen-open body {
     object-fit: contain;
 }
 
-.video-container[data-video-fullscreen="fallback"] .hi-video-fullscreen-toggle,
-.video-container[data-video-fullscreen="native"] .hi-video-fullscreen-toggle,
-.video-container:fullscreen .hi-video-fullscreen-toggle {
+.video-container[data-video-fullscreen-state] .hi-video-fullscreen-toggle {
     top: max(8px, env(safe-area-inset-top));
     right: max(8px, env(safe-area-inset-right));
 }
 
-.video-container[data-video-fullscreen="fallback"] .hi-video-clip-replay,
-.video-container[data-video-fullscreen="native"] .hi-video-clip-replay,
-.video-container:fullscreen .hi-video-clip-replay {
+.video-container[data-video-fullscreen-state] .hi-video-clip-replay {
     top: max(8px, env(safe-area-inset-top));
     right: calc(56px + env(safe-area-inset-right));
 }
 
-.video-container[data-video-fullscreen="fallback"] .hi-live-player-badge,
-.video-container[data-video-fullscreen="native"] .hi-live-player-badge,
-.video-container:fullscreen .hi-live-player-badge {
+.video-container[data-video-fullscreen-state] .hi-live-player-badge {
     top: max(8px, env(safe-area-inset-top));
     left: max(8px, env(safe-area-inset-left));
 }
 
-.hi-live-player[data-video-fullscreen="fallback"] .hi-live-player-reason,
-.hi-live-player[data-video-fullscreen="native"] .hi-live-player-reason,
-.hi-live-player:fullscreen .hi-live-player-reason {
+.hi-live-player[data-video-fullscreen-state] .hi-live-player-reason {
     top: max(34px, calc(26px + env(safe-area-inset-top)));
     left: max(8px, env(safe-area-inset-left));
     right: calc(48px + env(safe-area-inset-right));

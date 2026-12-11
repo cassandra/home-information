@@ -2,7 +2,8 @@
 {% comment %}
 Full-screen toggle for a .video-container carrying data-video-fullscreen.
 Clicks are handled via document delegation in video-fullscreen.js; icon
-visibility follows the container's data-video-fullscreen attribute.
+visibility follows the container's data-video-fullscreen-state attribute,
+which only the JS sets.
 {% endcomment %}
 <button type="button"
         class="hi-video-fullscreen-toggle"

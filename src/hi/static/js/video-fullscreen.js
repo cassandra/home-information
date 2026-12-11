@@ -1,8 +1,10 @@
 // Full-screen toggle for single-camera live views and event history clips.
 //
-// Templates opt a ``.video-container`` in by carrying
-// ``data-video-fullscreen="off"`` and including
-// ``console/panes/video_fullscreen_button.html``. Clicking the toggle
+// Templates opt a ``.video-container`` in by carrying the
+// ``data-video-fullscreen`` marker and including
+// ``console/panes/video_fullscreen_button.html``. The JS alone owns
+// ``data-video-fullscreen-state`` (``native`` or ``fallback``); its
+// absence means the container is not full screen. Clicking the toggle
 // expands the container itself (not just its inner <video>/<img>) so all
 // overlaid status badges, spinner, fallback reasons, and replay controls
 // remain visible in full screen.
@@ -15,7 +17,7 @@
 //   (alert audio still plays).
 // - Where element full screen is unavailable (notably iPhone Safari) or
 //   rejected, falls back to a fixed-position CSS viewport fill toggled
-//   through the same ``data-video-fullscreen`` attribute.
+//   through the same state attribute.
 //
 // All DOM lookups happen on demand via delegated events and lifecycle
 // reconciliation so async MAIN re-renders and live player instances are
@@ -27,11 +29,11 @@
     window.Hi = window.Hi || {};
 
     const CONTAINER_ATTR = 'data-video-fullscreen';
+    const STATE_ATTR = 'data-video-fullscreen-state';
     const TOGGLE_ATTR = 'data-video-fullscreen-toggle';
     const OPEN_ROOT_CLASS = 'hi-video-fullscreen-open';
 
     const MODE = {
-        OFF      : 'off',
         NATIVE   : 'native',
         FALLBACK : 'fallback',
     };
@@ -40,9 +42,7 @@
     const LABEL_EXIT = 'Exit full screen';
 
     const CONTAINER_SELECTOR = '[' + CONTAINER_ATTR + ']';
-    const ACTIVE_CONTAINER_SELECTOR =
-        '[' + CONTAINER_ATTR + '="' + MODE.NATIVE + '"],'
-        + '[' + CONTAINER_ATTR + '="' + MODE.FALLBACK + '"]';
+    const ACTIVE_CONTAINER_SELECTOR = '[' + STATE_ATTR + ']';
     const TOGGLE_SELECTOR = '[' + TOGGLE_ATTR + ']';
 
     class VideoFullscreenController {
@@ -228,8 +228,7 @@
             if ( this.activeContainer === container ) {
                 return true;
             }
-            const state = container.getAttribute( CONTAINER_ATTR );
-            return ( state === MODE.NATIVE || state === MODE.FALLBACK );
+            return container.hasAttribute( STATE_ATTR );
         }
 
         _isManagedContainer( element ) {
@@ -252,7 +251,7 @@
             }
             this.activeContainer = container;
             this.activeMode = mode;
-            container.setAttribute( CONTAINER_ATTR, mode );
+            container.setAttribute( STATE_ATTR, mode );
             this._updateToggleButton( container, true );
             if ( this.rootElement ) {
                 this.rootElement.classList.toggle( OPEN_ROOT_CLASS, mode === MODE.FALLBACK );
@@ -300,7 +299,7 @@
         }
 
         _resetContainer( container ) {
-            container.setAttribute( CONTAINER_ATTR, MODE.OFF );
+            container.removeAttribute( STATE_ATTR );
             this._updateToggleButton( container, false );
         }
 

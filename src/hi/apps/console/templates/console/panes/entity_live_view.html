@@ -5,7 +5,7 @@
   {% entity_video_snapshot entity video_quality as video_snapshot %}
   {% if video_snapshot and video_snapshot.source_url %}
   {% cache_bust_url video_snapshot.source_url as snapshot_url %}
-  <div class="video-container hi-snapshot-stream"{% if allow_fullscreen %} data-video-fullscreen="off"{% endif %}>
+  <div class="video-container hi-snapshot-stream"{% if allow_fullscreen %} data-video-fullscreen{% endif %}>
     <img class="img-fluid" data-video-snapshot
          data-stream-fps="{{ entity.video_snapshot_stream_fps }}"
          src="{{ snapshot_url }}" alt="{{ entity.name }} Live View">
@@ -21,7 +21,7 @@
   {% entity_video_snapshot entity video_quality as video_snapshot %}
   {% if video_snapshot and video_snapshot.source_url %}
   {% cache_bust_url video_snapshot.source_url as snapshot_url %}
-  <div class="video-container"{% if allow_fullscreen %} data-video-fullscreen="off"{% endif %}>
+  <div class="video-container"{% if allow_fullscreen %} data-video-fullscreen{% endif %}>
     <img class="img-fluid"
          src="{{ snapshot_url }}" alt="{{ entity.name }} Snapshot">
     {% if allow_fullscreen %}

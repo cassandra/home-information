@@ -4,7 +4,7 @@
 {% if video_stream.stream_type.is_go2rtc %}
 {% include "console/panes/video_live_player.html" with entity=entity video_stream=video_stream video_quality=video_quality allow_fullscreen=allow_fullscreen %}
 {% else %}
-<div class="video-container"{% if allow_fullscreen %} data-video-fullscreen="off"{% endif %}>
+<div class="video-container"{% if allow_fullscreen %} data-video-fullscreen{% endif %}>
   {# ``data-video-stream`` opts this <img> into the connection         #}
   {# manager's force-close-on-unload lifecycle. ``.video-container``   #}
   {# on the parent is purely styling (also used by historical video   #}
