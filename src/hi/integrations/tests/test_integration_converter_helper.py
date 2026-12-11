@@ -48,19 +48,35 @@ class TestToEntityStateValue(TestCase):
             integration_key = key,
         )
 
-        self.assertAlmostEqual( result, 21.111, places = 2 )
+        self.assertEqual( result, 21.11 )
+
+    def test_converted_value_has_no_float_artifacts(self):
+        # Unrounded, 114.8 °F converts to 46.00000000000006 °C, which
+        # would be stored in history and seen as a change.
+        key = self._key( 'sensor.cart_cpu_temperature' )
+        _seed_cache_entry( key, units = '°C' )
+
+        result = IntegrationConverterHelper.to_entity_state_value(
+            external_value = 114.8,
+            external_unit = '°F',
+            integration_key = key,
+        )
+
+        self.assertEqual( str( result ), '46.0' )
 
     def test_passthrough_when_units_match(self):
+        # Unconverted values keep their precision: only conversion
+        # arithmetic is rounded.
         key = self._key( 'climate.zoo~current_temperature' )
         _seed_cache_entry( key, units = '°C' )
 
         result = IntegrationConverterHelper.to_entity_state_value(
-            external_value = 22.0,
+            external_value = 22.125,
             external_unit = '°C',
             integration_key = key,
         )
 
-        self.assertEqual( result, 22.0 )
+        self.assertEqual( result, 22.125 )
 
     def test_passthrough_when_no_target_unit(self):
         # Cache says no units (e.g., ON/OFF state) — converter must
@@ -131,8 +147,8 @@ class TestFromEntityStateValue(TestCase):
 
     def test_round_trip_to_then_from_preserves_value(self):
         # to_entity_state_value followed by from_entity_state_value
-        # with the same external_unit must round-trip with at most
-        # one Pint hop's worth of float imprecision.
+        # with the same external_unit must round-trip within the
+        # inbound rounding (0.01 °C is under 0.02 °F).
         key = self._key( 'climate.zoo~target_temperature' )
         _seed_cache_entry( key, units = '°C' )
 
@@ -145,7 +161,7 @@ class TestFromEntityStateValue(TestCase):
             integration_key = key,
         )
 
-        self.assertAlmostEqual( external, 75.0, places = 6 )
+        self.assertAlmostEqual( external, 75.0, delta = 0.02 )
 
 
 class TestAsyncConverterHelpers(AsyncTaskFastTestCase):
