@@ -4,6 +4,8 @@ import logging
 import re
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
 
+from hi.apps.entity.enums import VideoQuality
+
 from .constants import FrigateApi, FrigateCameraDictKeys
 from .enums import FrigateObjectMotion, FrigateSeverity
 from .frigate_converter import FrigateConverter
@@ -194,18 +196,40 @@ class FrigateMovingObject:
 
 @dataclass( frozen = True )
 class FrigateCamera:
+    """A Frigate camera and the go2rtc streams HI can play for it.
+    ``restreamed_stream_names`` are the camera's live stream names, in
+    config order, that go2rtc restreams; only those can play."""
 
-    name             : str
-    stream_names     : Tuple[ str, ... ]
-    friendly_name    : Optional[ str ] = None
-    is_recording     : bool = True
-    has_live_stream  : bool = False
+    name                     : str
+    restreamed_stream_names  : Tuple[ str, ... ] = ()
+    friendly_name            : Optional[ str ] = None
+    is_recording             : bool = True
 
     @property
     def display_name(self) -> str:
         """The operator's label for the camera, else its technical
         (snake_case) name."""
         return self.friendly_name or self.name
+
+    @property
+    def has_live_stream(self) -> bool:
+        return bool( self.restreamed_stream_names )
+
+    def live_stream_name( self, video_quality : VideoQuality ) -> Optional[ str ]:
+        """The go2rtc stream to play: the first restreamed one for
+        ``FULL``, the second (else the first) for ``REDUCED``. None when
+        nothing is restreamed.
+
+        Config order is the only signal of which stream is which. Frigate
+        lists the main stream first by convention ("Main"/"Sub" labels
+        are free text), its UI relies on the same order, and its API
+        reports no stream resolution. Inferring roles from
+        ``ffmpeg.inputs`` RTSP paths would be fragile, so HI does not."""
+        if not self.restreamed_stream_names:
+            return None
+        if ( video_quality == VideoQuality.REDUCED ) and ( len( self.restreamed_stream_names ) > 1 ):
+            return self.restreamed_stream_names[ 1 ]
+        return self.restreamed_stream_names[ 0 ]
 
     @classmethod
     def default_stream_names( cls, camera_name : str ) -> Tuple[ str, ... ]:
@@ -226,25 +250,27 @@ class FrigateCamera:
         friendly_name = config.get( FrigateApi.FRIENDLY_NAME_FIELD )
         record = config.get( FrigateApi.RECORD_FIELD )
         is_recording = record.get( FrigateApi.ENABLED_FIELD, True ) if isinstance( record, dict ) else True
-        stream_names = cls._parse_stream_names( camera_name = name, config = config )
-        # Live video needs the main stream restreamed by go2rtc.
         go2rtc_stream_names = api_dict.get( FrigateCameraDictKeys.GO2RTC_STREAM_NAMES )
-        has_live_stream = bool( isinstance( go2rtc_stream_names, list )
-                                and stream_names[ 0 ] in go2rtc_stream_names )
+        if not isinstance( go2rtc_stream_names, list ):
+            go2rtc_stream_names = []
+        restreamed_stream_names = tuple(
+            stream_name
+            for stream_name in cls._parse_configured_stream_names( camera_name = name, config = config )
+            if stream_name in go2rtc_stream_names
+        )
         return cls(
             name = name,
-            stream_names = stream_names,
+            restreamed_stream_names = restreamed_stream_names,
             friendly_name = friendly_name if isinstance( friendly_name, str ) and friendly_name else None,
             is_recording = bool( is_recording ),
-            has_live_stream = has_live_stream,
         )
 
     @classmethod
-    def _parse_stream_names( cls,
-                             camera_name  : str,
-                             config       : Dict[ str, Any ] ) -> Tuple[ str, ... ]:
-        """go2rtc stream names, main first: from ``live.streams`` (label
-        -> stream name, in config order) on Frigate 0.16+, or the single
+    def _parse_configured_stream_names( cls,
+                                        camera_name  : str,
+                                        config       : Dict[ str, Any ] ) -> Tuple[ str, ... ]:
+        """go2rtc stream names, in config order: from ``live.streams``
+        (label -> stream name) on Frigate 0.16+, or the single
         ``live.stream_name`` on 0.15."""
         live = config.get( FrigateApi.LIVE_FIELD )
         if not isinstance( live, dict ):

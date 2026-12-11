@@ -7,7 +7,7 @@ from django.db import transaction
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.entity.constants import VideoStreamMetadataKeys
-from hi.apps.entity.enums import EntityType, VideoStreamMode, VideoStreamType
+from hi.apps.entity.enums import EntityType, VideoQuality, VideoStreamMode, VideoStreamType
 from hi.apps.entity.models import Entity
 from hi.apps.entity.transient_models import VideoSnapshot, VideoStream
 from hi.apps.model_helper import HiModelHelper
@@ -38,7 +38,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     no dedicated cameras endpoint), reconciles it against existing
     HI entities by integration_key, creates / updates / removes as
     needed. Camera entities get ``has_video_stream`` when go2rtc
-    restreams their main stream (live video from Frigate's bundled
+    restreams any of their streams (live video from Frigate's bundled
     go2rtc), and always ``has_video_snapshot`` with a non-zero
     ``video_snapshot_stream_fps``: the snapshot is the live player's
     poster, its fallback where the stream can't play, and the whole
@@ -58,9 +58,12 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     def get_health_status_provider(self) -> HealthStatusProvider:
         return FrigateManager()
 
-    def get_entity_video_stream(self, entity : Entity) -> Optional[ VideoStream ]:
-        """Live go2rtc stream for the Frigate camera backing this entity,
-        using the camera's main stream. Returns ``None`` when the entity
+    def get_entity_video_stream( self,
+                                 entity         : Entity,
+                                 video_quality  : VideoQuality = VideoQuality.FULL ) -> Optional[ VideoStream ]:
+        """Live go2rtc stream for the Frigate camera backing this entity:
+        the main stream for ``FULL``, the sub stream (if restreamed) for
+        ``REDUCED``. Returns ``None`` when the entity
         isn't a Frigate camera with a video stream, or when the
         integration client isn't ready."""
         if not entity.has_video_stream:
@@ -76,8 +79,11 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             return None
 
         frigate_manager = FrigateManager()
-        stream_names = frigate_manager.get_camera_stream_names( camera_name = camera_name )
-        source_url = frigate_manager.get_live_stream_url( stream_name = stream_names[ 0 ] )
+        stream_name = frigate_manager.get_live_stream_name(
+            camera_name = camera_name,
+            video_quality = video_quality,
+        )
+        source_url = frigate_manager.get_live_stream_url( stream_name = stream_name )
         if source_url is None:
             return None
         return VideoStream(
@@ -85,13 +91,15 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             source_url = source_url,
             metadata = {
                 VideoStreamMetadataKeys.STREAM_MODE: str( VideoStreamMode.LIVE ),
-                VideoStreamMetadataKeys.AVAILABLE_STREAMS: list( stream_names ),
             },
         )
 
-    def get_entity_video_snapshot(self, entity : Entity) -> Optional[ VideoSnapshot ]:
+    def get_entity_video_snapshot( self,
+                                   entity         : Entity,
+                                   video_quality  : VideoQuality = VideoQuality.FULL ) -> Optional[ VideoSnapshot ]:
         """Live still-frame for the Frigate camera backing this entity
-        (``/api/<camera>/latest.jpg``). Returns ``None`` when the
+        (``/api/<camera>/latest.jpg``), scaled down for ``REDUCED``.
+        Returns ``None`` when the
         entity isn't a Frigate camera, when ``has_video_snapshot`` is
         off (operator opt-out), or when the integration client isn't
         ready."""
@@ -109,6 +117,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
 
         source_url = FrigateManager().get_camera_snapshot_url(
             camera_name = camera_name,
+            video_quality = video_quality,
         )
         if source_url is None:
             return None

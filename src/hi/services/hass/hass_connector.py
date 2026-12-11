@@ -4,6 +4,7 @@ from typing import Dict, List, Optional, Set
 from asgiref.sync import sync_to_async
 from django.db import transaction
 
+from hi.apps.entity.enums import VideoQuality
 from hi.apps.entity.models import Entity
 from hi.apps.entity.transient_models import VideoSnapshot
 
@@ -41,7 +42,10 @@ class HassConnector( IntegrationConnector, HassMixin ):
     def get_health_status_provider(self) -> HealthStatusProvider:
         return HassManager()
 
-    def get_entity_video_snapshot(self, entity: Entity) -> Optional[VideoSnapshot]:
+    def get_entity_video_snapshot(
+            self,
+            entity: Entity,
+            video_quality: VideoQuality = VideoQuality.FULL) -> Optional[VideoSnapshot]:
         if not entity.has_video_snapshot:
             return None
         if entity.integration_id != HassMetaData.integration_id:

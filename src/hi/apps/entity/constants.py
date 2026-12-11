@@ -9,7 +9,6 @@ class VideoStreamMetadataKeys:
     # Core metadata fields
     STREAM_MODE = 'stream_mode'              # VideoStreamMode enum value (LIVE or RECORDED)
     DURATION_SECS = 'duration_secs'          # Duration in seconds for recorded content
-    AVAILABLE_STREAMS = 'available_streams'  # Source's stream names, the one in use first
 
     # Future extensibility
     # RESOLUTION = 'resolution'      # e.g., "1920x1080"
