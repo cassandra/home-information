@@ -70,8 +70,14 @@ No contribution is too small! Even fixing typos or clarifying confusing document
 - Fork the repository
 - Create feature branches for your changes
 - Follow the testing and code quality guidelines  
-- Submit pull requests with clear descriptions
+- Submit pull requests with clear descriptions, targeting the `staging` branch
+- Leave "Allow edits by maintainers" enabled on your pull request (why? see below)
 - Participate in code review discussions
+
+**How pull requests are reviewed:**
+- If the approach is sound and only small changes are needed (naming, comments, tidying, small fixes), the maintainer may make them directly and push them to your PR branch, rather than describe them and wait for you to make them. This is more efficient as it saves us a round trip for obvious/trivial things.
+- When the changes needed are more substantial, a regular review will be posted (possibly with code annotations).
+- Sometimes there may be a combination of the maintainer making small changes, but also requesting larger changes through the review comments.
 
 ### Design & User Experience
 *Make home technology actually usable and beautiful*
