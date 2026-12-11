@@ -9,7 +9,7 @@
     <img class="img-fluid" data-video-snapshot
          data-stream-fps="{{ entity.video_snapshot_stream_fps }}"
          src="{{ snapshot_url }}" alt="{{ entity.name }} Live View">
-    {% include "console/panes/video_badge.html" with is_static_snapshot=True snapshot_fps=entity.video_snapshot_stream_fps %}
+    {% include "console/panes/video_snapshot_badge.html" with snapshot_fps=entity.video_snapshot_stream_fps only %}
   </div>
   {% else %}
   {% include "console/panes/video_unavailable_placeholder.html" with heading="Live View Unavailable" subtitle="The integration may be offline or unable to provide a snapshot" %}

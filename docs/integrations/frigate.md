@@ -111,7 +111,7 @@ at once, e.g., in a collection of every camera.
   on the integration's manage page.
 - Each update warns about a camera with none of its streams restreamed, or
   whose first stream in `live.streams` isn't restreamed (full-size views
-  then play the next one). The warning repeats on every update until it
+  then play the first restreamed one). The warning repeats on every update until it
   is fixed in Frigate.
 - A camera's video stops while it is scrolled out of view or the browser
   tab is hidden, and starts again when it comes back.

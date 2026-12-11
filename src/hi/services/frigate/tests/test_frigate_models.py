@@ -5,7 +5,7 @@ from django.test import SimpleTestCase
 
 from hi.apps.entity.enums import VideoQuality
 
-from hi.services.frigate.enums import FrigateObjectMotion, FrigateSeverity
+from hi.services.frigate.enums import FrigateLiveStreamStatus, FrigateObjectMotion, FrigateSeverity
 from hi.services.frigate.frigate_models import (
     FrigateCamera,
     FrigateEvent,
@@ -255,15 +255,15 @@ class TestFrigateCamera( SimpleTestCase ):
                 self.assertEqual( camera.has_live_stream, expected_full is not None )
             continue
 
-    def test_live_stream_warning_by_restreamed_streams(self):
+    def test_live_stream_status_by_restreamed_streams(self):
         two_streams = { 'live': { 'streams': { 'Main': 'drive', 'Sub': 'drive_sub' } } }
-        for config, go2rtc_stream_names, expected_fragment in [
-                ( two_streams, [ 'drive', 'drive_sub' ], None ),
-                ( two_streams, [ 'drive' ], None ),
-                ( {}, [ 'drive' ], None ),
-                ( two_streams, [ 'drive_sub' ], "'drive', listed first" ),
-                ( two_streams, [], "none of its live streams ('drive', 'drive_sub')" ),
-                ( {}, [], "none of its live streams ('drive')" ),
+        for config, go2rtc_stream_names, expected in [
+                ( two_streams, [ 'drive', 'drive_sub' ], FrigateLiveStreamStatus.OK ),
+                ( two_streams, [ 'drive' ], FrigateLiveStreamStatus.OK ),
+                ( {}, [ 'drive' ], FrigateLiveStreamStatus.OK ),
+                ( two_streams, [ 'drive_sub' ], FrigateLiveStreamStatus.FIRST_NOT_RESTREAMED ),
+                ( two_streams, [], FrigateLiveStreamStatus.NONE_RESTREAMED ),
+                ( {}, [], FrigateLiveStreamStatus.NONE_RESTREAMED ),
         ]:
             with self.subTest( config = config, go2rtc_stream_names = go2rtc_stream_names ):
                 camera = FrigateCamera.from_api_dict( {
@@ -271,11 +271,7 @@ class TestFrigateCamera( SimpleTestCase ):
                     'config': config,
                     'go2rtc_stream_names': go2rtc_stream_names,
                 } )
-                warning = camera.live_stream_warning()
-                if expected_fragment is None:
-                    self.assertIsNone( warning )
-                else:
-                    self.assertIn( expected_fragment, warning )
+                self.assertEqual( camera.live_stream_status, expected )
             continue
 
     def test_qualified_name_adds_technical_name_when_different(self):

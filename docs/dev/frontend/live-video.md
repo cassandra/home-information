@@ -38,7 +38,7 @@ An MJPEG stream holds one of the browser's six HTTP/1.1 connections per host for
 
 ## The Live Player
 
-Markup comes from `console/panes/video_live_player.html` and behavior from `src/hi/static/js/video-live-player.js`. The script only sets `data-state` (and `data-fallback-reason` in the snapshot state) on the player element. All text is in the template, and CSS in `stream-browser.css` shows the parts that match those attributes. The corner badge is its own partial, `console/panes/video_badge.html`, shared with the snapshot-polling view above (`is_static_snapshot`).
+Markup comes from `console/panes/video_live_player.html` and behavior from `src/hi/static/js/video-live-player.js`. The script only sets `data-state` (and `data-fallback-reason` in the snapshot state) on the player element. All text is in the template, and CSS in `stream-browser.css` shows the parts that match those attributes. The corner badge is its own partial, `console/panes/video_live_player_badge.html`; the snapshot-polling view above uses `video_snapshot_badge.html`, which shares its CSS classes.
 
 The script has three parts:
 

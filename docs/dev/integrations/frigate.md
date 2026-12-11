@@ -178,8 +178,10 @@ when go2rtc restreams any of the camera's streams: sync checks for their
 names among the top-level `go2rtc.streams` of `/api/config`
 (`FrigateCamera.has_live_stream`). Other cameras are snapshot-only.
 Sync adds a camera to `updated_list` when any of these flags change, and
-adds `FrigateCamera.live_stream_warning()` to `warning_list` on every
-sync: when nothing is restreamed, or when the first-listed stream isn't.
+adds a warning to `warning_list` on every sync unless
+`FrigateCamera.live_stream_status` is `OK`: when nothing is restreamed,
+or when the first-listed stream isn't. The model decides the status; the
+connector words the warning.
 Warnings name streams by position in `live.streams`, not as main or sub.
 `get_entity_video_stream()` returns a `VideoStreamType.GO2RTC` stream: the
 WebSocket URL of go2rtc's API, which Frigate's web server proxies at

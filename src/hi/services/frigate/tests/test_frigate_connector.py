@@ -217,6 +217,19 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
         self.assertEqual( len( result.warning_list ), 1 )
         self.assertIn( 'front_yard', result.warning_list[ 0 ] )
 
+    def test_sync_warns_when_first_listed_stream_is_not_restreamed(self):
+        config = { 'live': { 'streams': { 'Main': 'front_yard', 'Sub': 'front_yard_sub' } } }
+        for go2rtc_stream_names, expected_warning_count in [
+                ( [ 'front_yard', 'front_yard_sub' ], 0 ),
+                ( [ 'front_yard_sub' ], 1 ),
+        ]:
+            with self.subTest( go2rtc_stream_names = go2rtc_stream_names ):
+                self._set_upstream_cameras( [ ( 'front_yard', config ) ],
+                                            go2rtc_stream_names = go2rtc_stream_names )
+                result = self.synchronizer._sync_impl( is_initial_connect = False )
+                self.assertEqual( len( result.warning_list ), expected_warning_count )
+            continue
+
     def test_sync_uses_friendly_name_when_present(self):
         """Real Frigate carries a ``friendly_name`` on each camera's
         config for display; HI should prefer it over the snake_case

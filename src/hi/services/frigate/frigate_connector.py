@@ -20,6 +20,7 @@ from hi.integrations.connector.sync_result import IntegrationSyncResult
 from hi.integrations.transient_models import IntegrationKey
 
 from .constants import FrigateDetailKeys, FrigateTimeouts
+from .enums import FrigateLiveStreamStatus
 from .frigate_controller import FrigateController
 from .frigate_manager import FrigateManager
 from .frigate_metadata import FrigateMetaData
@@ -304,7 +305,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             # Every sync, not only on change: the condition persists
             # until fixed in Frigate, and the sync result is where the
             # operator looks.
-            live_stream_warning = camera.live_stream_warning()
+            live_stream_warning = self._live_stream_warning( camera = camera )
             if live_stream_warning:
                 result.warning_list.append( live_stream_warning )
             continue
@@ -434,6 +435,26 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         if is_fresh_create:
             result.created_list.append( entity.name )
         return entity
+
+    @staticmethod
+    def _live_stream_warning( camera : FrigateCamera ) -> Optional[ str ]:
+        """Sync-result text for a camera whose live video does not play
+        from its first-listed stream; None when it does. Names streams
+        by position, never as main or sub (``FrigateLiveStreamStatus``)."""
+        live_stream_status = camera.live_stream_status
+        if live_stream_status == FrigateLiveStreamStatus.NONE_RESTREAMED:
+            stream_names = ', '.join( f"'{stream_name}'" for stream_name in camera.configured_stream_names )
+            return (
+                f'{camera.qualified_name}: none of its live streams ({stream_names})'
+                ' is restreamed by go2rtc. Live view will use snapshots.'
+            )
+        if live_stream_status == FrigateLiveStreamStatus.FIRST_NOT_RESTREAMED:
+            return (
+                f"{camera.qualified_name}: '{camera.configured_stream_names[ 0 ]}',"
+                ' listed first in live.streams, is not restreamed by go2rtc.'
+                f" Full-size views will play '{camera.restreamed_stream_names[ 0 ]}' instead."
+            )
+        return None
 
     def _update_entity( self,
                         entity  : Entity,

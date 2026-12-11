@@ -7,7 +7,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 from hi.apps.entity.enums import VideoQuality
 
 from .constants import FrigateApi, FrigateCameraDictKeys
-from .enums import FrigateObjectMotion, FrigateSeverity
+from .enums import FrigateLiveStreamStatus, FrigateObjectMotion, FrigateSeverity
 from .frigate_converter import FrigateConverter
 
 logger = logging.getLogger(__name__)
@@ -225,26 +225,15 @@ class FrigateCamera:
     def has_live_stream(self) -> bool:
         return bool( self.restreamed_stream_names )
 
-    def live_stream_warning(self) -> Optional[ str ]:
-        """Why the camera has no live video, or why full-size views will
-        not play the stream listed first, for the sync result. None when
-        the first-listed stream is restreamed. Streams are named by their
-        position in ``live.streams``, never as main or sub: config order
-        is all HI knows (see ``live_stream_name``)."""
+    @property
+    def live_stream_status(self) -> FrigateLiveStreamStatus:
+        """Whether the camera's live video plays from the stream listed
+        first, from another one, or not at all."""
         if not self.restreamed_stream_names:
-            stream_names = ', '.join( f"'{stream_name}'" for stream_name in self.configured_stream_names )
-            return (
-                f'{self.qualified_name}: none of its live streams ({stream_names})'
-                ' is restreamed by go2rtc. Live view will use snapshots.'
-            )
-        first_stream_name = self.configured_stream_names[ 0 ]
-        if first_stream_name not in self.restreamed_stream_names:
-            return (
-                f"{self.qualified_name}: '{first_stream_name}', listed first in live.streams,"
-                ' is not restreamed by go2rtc. Full-size views will play'
-                f" '{self.restreamed_stream_names[ 0 ]}' instead."
-            )
-        return None
+            return FrigateLiveStreamStatus.NONE_RESTREAMED
+        if self.configured_stream_names and ( self.configured_stream_names[ 0 ] not in self.restreamed_stream_names ):
+            return FrigateLiveStreamStatus.FIRST_NOT_RESTREAMED
+        return FrigateLiveStreamStatus.OK
 
     def live_stream_name( self, video_quality : VideoQuality ) -> Optional[ str ]:
         """The go2rtc stream to play: the first restreamed one for

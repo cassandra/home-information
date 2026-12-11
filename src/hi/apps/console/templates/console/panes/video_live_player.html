@@ -22,7 +22,7 @@ Parameters:
   <img class="hi-live-player-snapshot" src="{{ snapshot_url }}"
        data-stream-fps="{{ entity.video_snapshot_stream_fps }}" alt="{{ entity.name }} Snapshot">
   {% endif %}
-  {% include "console/panes/video_badge.html" %}
+  {% include "console/panes/video_live_player_badge.html" only %}
   <div class="hi-live-player-reason" data-for-reason="codec">This camera's video format isn't playable in this browser.</div>
   <div class="hi-live-player-reason" data-for-reason="unreachable">Live stream unreachable. Retrying.</div>
   <div class="hi-live-player-overlay">
