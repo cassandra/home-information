@@ -355,6 +355,22 @@
             assert.strictEqual( registry.inViewObservers.size, 0, 'idle observer released' );
         });
 
+        QUnit.test( 'player is in view if either its scroll root or the viewport sees it', function( assert ) {
+            const element = createPlayerElement({ streamType: 'test-fake' });
+            registry.mount( element );
+            const player = registry.players.get( element );
+
+            registry._updateInView( element, { inScrollRoot: true, inViewport: true });
+            assert.true( player.isInView, 'visible in both' );
+
+            // E.g. full screen: out of the scroll root, still on screen.
+            registry._updateInView( element, { inScrollRoot: false });
+            assert.true( player.isInView, 'viewport alone keeps it in view' );
+
+            registry._updateInView( element, { inViewport: false });
+            assert.false( player.isInView, 'out of both is out of view' );
+        });
+
         QUnit.test( 'reconcile unmounts removed elements and mounts new ones', function( assert ) {
             const oldElement = createPlayerElement({ streamType: 'test-fake' });
             registry.reconcile();

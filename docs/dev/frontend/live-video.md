@@ -44,7 +44,7 @@ The script has three parts:
 
 - **Transports** play one source URL into the `<video>` element and report `onLive`, `onUnsupported` (the browser can't decode the stream) or `onFailure`. `Go2rtcMseTransport` uses Media Source Extensions: it offers go2rtc the codecs the browser can decode, then appends the fMP4 segments go2rtc sends, keeping playback near the live edge and trimming old buffer.
 - **`LivePlayer`**, one per element, runs a transport while the player is active and decides the state shown.
-- **`LivePlayerRegistry`** owns lifecycle. It mounts players as content renders and destroys them before antinode removes their elements and on `pagehide`. It also tells them when the page is hidden (`visibilitychange`) or they are out of view (an `IntersectionObserver` with a 200px margin). It maps each `data-stream-type` value to a transport class in `transportsByStreamType`.
+- **`LivePlayerRegistry`** owns lifecycle. It mounts players as content renders and destroys them before antinode removes their elements and on `pagehide`. It also tells them when the page is hidden (`visibilitychange`) or they are out of view. A player is in view if either of two `IntersectionObserver`s sees it: one rooted at its scroll container with a 200px margin, so scrolling near the edge doesn't reconnect it, and a margin-free viewport observer, so a player that leaves its scroll container while still on screen (full screen, fixed positioning) keeps streaming. It maps each `data-stream-type` value to a transport class in `transportsByStreamType`.
 
 ### States
 
