@@ -923,7 +923,10 @@ class TestEventManagerSecurityBoundaryDeduplication(AsyncEventManagerTestCase):
             previous_value = 'off',
         )
 
-    def test_disabled_match_does_not_suppress_alert_after_enabling_day(self):
+    def _assert_disabled_match_does_not_suppress_alert_after_enabling(
+            self,
+            enabled_security_state : SecurityState,
+            expected_alarm_level   : AlarmLevel ):
         async def async_test_logic():
             _, entity_state, _ = await self._setup_security_rule_async()
             base_time = timezone.now()
@@ -944,7 +947,7 @@ class TestEventManagerSecurityBoundaryDeduplication(AsyncEventManagerTestCase):
             later_time = base_time + timedelta( seconds = 30 )
             datetimeproxy.set( later_time )
             self.security_manager.update_security_state_immediate(
-                new_security_state = SecurityState.DAY,
+                new_security_state = enabled_security_state,
             )
             await self.manager.add_entity_state_transitions([
                 self._make_transition(
@@ -955,46 +958,23 @@ class TestEventManagerSecurityBoundaryDeduplication(AsyncEventManagerTestCase):
             ])
             alerts = self.alert_manager.unacknowledged_alert_list
             self.assertEqual( len( alerts ), 1 )
-            self.assertEqual( alerts[0].alarm_level, AlarmLevel.INFO )
+            self.assertEqual( alerts[0].alarm_level, expected_alarm_level )
 
         self.run_async( async_test_logic() )
         return
 
+    def test_disabled_match_does_not_suppress_alert_after_enabling_day(self):
+        self._assert_disabled_match_does_not_suppress_alert_after_enabling(
+            enabled_security_state = SecurityState.DAY,
+            expected_alarm_level = AlarmLevel.INFO,
+        )
+        return
+
     def test_disabled_match_does_not_suppress_alert_after_enabling_night(self):
-        async def async_test_logic():
-            _, entity_state, _ = await self._setup_security_rule_async()
-            base_time = timezone.now()
-            datetimeproxy.set( base_time )
-
-            self.security_manager.update_security_state_immediate(
-                new_security_state = SecurityState.DISABLED,
-            )
-            await self.manager.add_entity_state_transitions([
-                self._make_transition(
-                    entity_state = entity_state,
-                    value = 'on',
-                    timestamp = base_time,
-                ),
-            ])
-            self.assertEqual( len( self.alert_manager.unacknowledged_alert_list ), 0 )
-
-            later_time = base_time + timedelta( seconds = 30 )
-            datetimeproxy.set( later_time )
-            self.security_manager.update_security_state_immediate(
-                new_security_state = SecurityState.NIGHT,
-            )
-            await self.manager.add_entity_state_transitions([
-                self._make_transition(
-                    entity_state = entity_state,
-                    value = 'on',
-                    timestamp = later_time,
-                ),
-            ])
-            alerts = self.alert_manager.unacknowledged_alert_list
-            self.assertEqual( len( alerts ), 1 )
-            self.assertEqual( alerts[0].alarm_level, AlarmLevel.CRITICAL )
-
-        self.run_async( async_test_logic() )
+        self._assert_disabled_match_does_not_suppress_alert_after_enabling(
+            enabled_security_state = SecurityState.NIGHT,
+            expected_alarm_level = AlarmLevel.CRITICAL,
+        )
         return
 
     def test_unrelated_transition_after_enabling_does_not_retrigger_disabled_match(self):
