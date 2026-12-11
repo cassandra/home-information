@@ -10,6 +10,7 @@ from hi.apps.attribute.enums import (
     AttributeType,
     AttributeValueType,
 )
+from hi.apps.common.utils import get_humanized_name
 from hi.apps.entity.enums import (
     EntityStateRole,
     EntityStateType,
@@ -847,6 +848,14 @@ class HassConverter:
         if role_override is not None:
             entity_state.entity_state_role = role_override
             entity_state.save( update_fields = [ 'role_str' ] )
+
+        # Most default alarms follow from the state type (created with
+        # the sensor above); these follow from a role.
+        if add_alarm_events and entity_state.entity_state_role == EntityStateRole.HEALTH_STATUS:
+            HiModelHelper.create_health_status_event_definitions(
+                entity_state = entity_state,
+                integration_key = integration_key,
+            )
         return entity_state
 
     # Every role ``_bare_state_role_override`` can assign. A refresh
@@ -2352,6 +2361,39 @@ class HassConverter:
             integration_id = component_key.integration_id,
             integration_name = parent_entity_id,
         )
+
+    @classmethod
+    def hass_state_to_detail_attrs( cls, hass_state : HassState ) -> Dict[ str, str ]:
+        """Details kept with a health state's reading: the attributes
+        its integration adds beyond HA's standard ones (e.g., Server
+        Health's reasons for a non-ok status), labeled for display.
+        Other states get none, so ordinary readings don't fill history
+        with attribute noise."""
+        if HealthVocabulary.role_for_values( hass_state.options ) is None:
+            return {}
+        detail_attrs = dict()
+        for attr_name, attr_value in hass_state.attributes.items():
+            if attr_name in HassApi.STANDARD_ATTRS:
+                continue
+            value_str = cls._detail_attr_value_str( attr_value )
+            if value_str:
+                detail_attrs[ get_humanized_name( attr_name ) ] = value_str
+            continue
+        return detail_attrs
+
+    @staticmethod
+    def _detail_attr_value_str( attr_value ) -> str:
+        """Display text for one attribute value; empty for no value.
+        A list of plain values reads as one item per cause, so it is
+        joined; nested structures are kept as JSON."""
+        if attr_value is None:
+            return ''
+        if isinstance( attr_value, list ) and all(
+                isinstance( item, ( str, int, float ) ) for item in attr_value ):
+            return '; '.join( str( item ) for item in attr_value )
+        if isinstance( attr_value, ( list, dict ) ):
+            return json.dumps( attr_value ) if attr_value else ''
+        return str( attr_value )
 
     @classmethod
     def hass_state_to_sensor_value_map(

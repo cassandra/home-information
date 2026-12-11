@@ -97,13 +97,34 @@ class HassApi:
     MAGENTA_CARTRIDGE_ID_SUFFIX = '_magenta_cartridge'
     YELLOW_CARTRIDGE_ID_SUFFIX = '_yellow_cartridge'
     
+    ASSUMED_STATE_ATTR = 'assumed_state'
+    ATTRIBUTION_ATTR = 'attribution'
     DEVICE_CLASS_ATTR = 'device_class'
+    ENTITY_PICTURE_ATTR = 'entity_picture'
     FRIENDLY_NAME_ATTR = 'friendly_name'
     ICON_ATTR = 'icon'
     INSTEON_ADDRESS_ATTR = 'insteon_address'
     INSTEON_GROUP_ATTR = 'insteon_group'
     OPTIONS_ATTR = 'options'
+    STATE_CLASS_ATTR = 'state_class'
+    SUPPORTED_FEATURES_ATTR = 'supported_features'
     UNIT_OF_MEASUREMENT_ATTR = 'unit_of_measurement'
+
+    # Attributes HA itself defines for every entity (presentation and
+    # metadata), as opposed to the ones an integration adds to describe
+    # its state (e.g., a health sensor's reasons).
+    STANDARD_ATTRS = frozenset({
+        ASSUMED_STATE_ATTR,
+        ATTRIBUTION_ATTR,
+        DEVICE_CLASS_ATTR,
+        ENTITY_PICTURE_ATTR,
+        FRIENDLY_NAME_ATTR,
+        ICON_ATTR,
+        OPTIONS_ATTR,
+        STATE_CLASS_ATTR,
+        SUPPORTED_FEATURES_ATTR,
+        UNIT_OF_MEASUREMENT_ATTR,
+    })
     
     BATTERY_DEVICE_CLASS = 'battery'
     BLIND_DEVICE_CLASS = 'blind'  # cover domain

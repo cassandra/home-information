@@ -136,10 +136,13 @@ class HassMonitor( PeriodicMonitor, HassMixin, SensorResponseMixin ):
                                  timestamp             : datetime
                                  ) -> Dict[ IntegrationKey, SensorResponse ]:
         """One response per sensor value of each state, skipping empty
-        values."""
+        values. The state's own value (not a substate's) carries the
+        state's details, if any."""
         sensor_response_map = dict()
         for hass_state in id_to_hass_state_map.values():
             value_map = HassConverter.hass_state_to_sensor_value_map( hass_state )
+            state_integration_key = HassConverter.hass_state_to_integration_key( hass_state )
+            detail_attrs = HassConverter.hass_state_to_detail_attrs( hass_state ) or None
             if settings.DEBUG and settings.DEBUG_TRACE_STATE:
                 DevOverrideManager.trace_state(
                     'hi.ha_poll.in',
@@ -155,6 +158,9 @@ class HassMonitor( PeriodicMonitor, HassMixin, SensorResponseMixin ):
                     integration_key = integration_key,
                     value = sensor_value_str,
                     timestamp = timestamp,
+                    detail_attrs = (
+                        detail_attrs if integration_key == state_integration_key else None
+                    ),
                 )
                 continue
             continue

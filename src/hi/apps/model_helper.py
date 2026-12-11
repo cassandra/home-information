@@ -1,5 +1,5 @@
 import json
-from typing import Dict
+from typing import Dict, List
 
 from hi.apps.alert.enums import AlarmLevel
 from hi.apps.control.enums import ControllerType
@@ -8,9 +8,11 @@ from hi.apps.entity.enums import (
     EntityStateRole,
     EntityStateType,
     EntityStateValue,
+    HealthSeverity,
     HumidityUnit,
     TemperatureUnit,
 )
+from hi.apps.entity.health_vocabulary import HealthVocabulary
 from hi.apps.entity.models import Entity, EntityState
 from hi.apps.event.enums import EventClauseOperator, EventType
 from hi.apps.event.event_manager import EventManager
@@ -89,6 +91,18 @@ class HiModelHelper:
     DEFAULT_GAS_EVENT_WINDOW_SECS = 180
     DEFAULT_GAS_DEDUPE_WINDOW_SECS = 300
     DEFAULT_GAS_ALARM_LIFETIME_SECS = NAG_INTERVAL_SECS
+
+    DEFAULT_HEALTH_STATUS_EVENT_WINDOW_SECS = 180
+    DEFAULT_HEALTH_STATUS_DEDUPE_WINDOW_SECS = 300
+    DEFAULT_HEALTH_STATUS_ALARM_LIFETIME_SECS = NAG_INTERVAL_SECS
+
+    # Alarm level for each bad severity of a HEALTH_STATUS state, the
+    # same whatever the security level: a failing server needs
+    # attention whether anyone is home or not.
+    HEALTH_SEVERITY_TO_ALARM_LEVEL = {
+        HealthSeverity.WARNING : AlarmLevel.WARNING,
+        HealthSeverity.ERROR   : AlarmLevel.CRITICAL,
+    }
     
     @classmethod
     def create_blob_sensor( cls,
@@ -935,3 +949,34 @@ class HiModelHelper:
             alarm_lifetime_secs = cls.DEFAULT_BATTERY_LEVEL_ALARM_LIFETIME_SECS,
             integration_key = integration_key,
         )
+
+    @classmethod
+    def create_health_status_event_definitions(
+            cls,
+            entity_state         : EntityState,
+            integration_key      : IntegrationKey  = None ) -> List[ EventDefinition ]:
+        """One alarm per bad severity of a HEALTH_STATUS state (an
+        overall verdict such as a server's roll-up status): a warning
+        raises a WARNING alarm, an error a CRITICAL one."""
+        event_definition_list = list()
+        for severity, alarm_level in cls.HEALTH_SEVERITY_TO_ALARM_LEVEL.items():
+            event_definition = EventManager().create_simple_alarm_event_definition(
+                name = f'{entity_state.name} {severity.label} Alarm',
+                event_type = EventType.MAINTENANCE,
+                entity_state = entity_state,
+                value = EventClause.serialize_in_members(
+                    HealthVocabulary.severity_scale_values( severity ),
+                ),
+                value_operator = EventClauseOperator.IN,
+                security_to_alarm_level = {
+                    SecurityLevel.HIGH: alarm_level,
+                    SecurityLevel.LOW: alarm_level,
+                },
+                event_window_secs = cls.DEFAULT_HEALTH_STATUS_EVENT_WINDOW_SECS,
+                dedupe_window_secs = cls.DEFAULT_HEALTH_STATUS_DEDUPE_WINDOW_SECS,
+                alarm_lifetime_secs = cls.DEFAULT_HEALTH_STATUS_ALARM_LIFETIME_SECS,
+                integration_key = integration_key,
+            )
+            event_definition_list.append( event_definition )
+            continue
+        return event_definition_list

@@ -20,7 +20,7 @@ two is not mistaken for health. Values are matched exactly (no case
 folding); add new words to the table below as integrations need them.
 """
 
-from typing import Iterable, Optional
+from typing import Iterable, List, Optional
 
 from .enums import EntityStateRole, HealthSeverity
 
@@ -71,3 +71,11 @@ class HealthVocabulary:
     @classmethod
     def severity_of( cls, value : Optional[ str ] ) -> Optional[ HealthSeverity ]:
         return cls.VALUE_TO_SEVERITY.get( value )
+
+    @classmethod
+    def severity_scale_values( cls, severity : HealthSeverity ) -> List[ str ]:
+        """The values of a HEALTH_STATUS state that mean ``severity``."""
+        return [
+            value for value, value_severity in cls.SEVERITY_SCALE_TO_SEVERITY.items()
+            if value_severity == severity
+        ]

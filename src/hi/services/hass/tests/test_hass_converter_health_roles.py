@@ -2,8 +2,11 @@ import logging
 
 from django.test import TestCase
 
+from hi.apps.alert.enums import AlarmLevel
 from hi.apps.entity.enums import EntityStateRole
 from hi.apps.entity.models import EntityState
+from hi.apps.event.enums import EventClauseOperator
+from hi.apps.event.models import EventDefinition
 from hi.services.hass.hass_converter import HassConverter
 from hi.services.hass.hass_models import HassApi, HassDevice
 
@@ -99,3 +102,44 @@ class TestHealthRoles( TestCase ):
             _roles_by_state_name( entity )[ 'cart_status' ],
             EntityStateRole.DISCRETE,
         )
+
+
+class TestHealthStatusAlarms( TestCase ):
+    """A HEALTH_STATUS state gets two default alarms: its warning
+    values raise a WARNING alarm, its error values a CRITICAL one, at
+    every security level. Component health states are colored only."""
+
+    def _import( self, add_alarm_events ):
+        return HassConverter.create_models_for_hass_device(
+            hass_device = _device(
+                _enum_state( 'sensor.cart_status', STATUS_OPTIONS ),
+                _enum_state( 'sensor.cart_raid', RAID_OPTIONS ),
+            ),
+            add_alarm_events = add_alarm_events,
+        )
+
+    def _alarm_summary( self ):
+        summary = dict()
+        for event_definition in EventDefinition.objects.all():
+            clause = event_definition.event_clauses.get()
+            alarm_levels = { x.alarm_level for x in event_definition.alarm_actions.all() }
+            summary.setdefault( clause.entity_state.name, set() ).add(
+                ( clause.value_operator, clause.value, frozenset( alarm_levels ) ),
+            )
+            continue
+        return summary
+
+    def test_import_creates_warning_and_critical_alarms_for_health_status_only( self ):
+        self._import( add_alarm_events = True )
+
+        self.assertEqual( self._alarm_summary(), {
+            'cart_status': {
+                ( EventClauseOperator.IN, 'warning', frozenset({ AlarmLevel.WARNING }) ),
+                ( EventClauseOperator.IN, 'critical,error', frozenset({ AlarmLevel.CRITICAL }) ),
+            },
+        })
+
+    def test_import_without_alarm_events_creates_no_alarms( self ):
+        self._import( add_alarm_events = False )
+
+        self.assertFalse( EventDefinition.objects.exists() )
