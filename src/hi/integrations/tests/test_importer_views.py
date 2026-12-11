@@ -115,7 +115,7 @@ def _populate_manager(integration_ids_and_gateways):
 class DataImportPageViewTests(TestCase):
 
     def setUp(self):
-        IntegrationManager()._instances = {}
+        IntegrationManager._instance = None
         IntegrationManager._initialized_instance = None
 
     def test_lists_only_import_capable_integrations(self):
@@ -170,7 +170,7 @@ class ImporterConfigureViewTests(TestCase):
     INTEGRATION_ID = 'hb'
 
     def setUp(self):
-        IntegrationManager()._instances = {}
+        IntegrationManager._instance = None
         IntegrationManager._initialized_instance = None
 
     def _url(self):

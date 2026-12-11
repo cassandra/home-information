@@ -22,7 +22,7 @@ class AsyncSensorHistoryManagerTestCase(AsyncTaskFastTestCase):
     def setUp(self):
         super().setUp()
         # Reset singleton state for each test
-        SensorHistoryManager._instances = {}
+        SensorHistoryManager._instance = None
         self.manager = SensorHistoryManager()
         
         # Create test entities and sensors
@@ -60,7 +60,7 @@ class AsyncSensorHistoryManagerTestCase(AsyncTaskFastTestCase):
     def test_initialization_sets_state_properly(self):
         """Test manager initialization sets internal state correctly."""
         # Reset to test initialization
-        SensorHistoryManager._instances = {}
+        SensorHistoryManager._instance = None
         manager = SensorHistoryManager()
         
         # Reset initialization to test fresh state
@@ -168,7 +168,7 @@ class AsyncSensorHistoryManagerCrossConnectionTestCase(AsyncTaskTestCase):
 
     def setUp(self):
         super().setUp()
-        SensorHistoryManager._instances = {}
+        SensorHistoryManager._instance = None
         self.manager = SensorHistoryManager()
 
         self.entity = Entity.objects.create(

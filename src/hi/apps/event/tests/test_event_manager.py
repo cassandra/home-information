@@ -43,7 +43,7 @@ class AsyncEventManagerTestCase(AsyncTaskTestCase):
     def setUp(self):
         super().setUp()
         # Reset EventManager singleton for each test
-        EventManager._instances = {}
+        EventManager._instance = None
         self.manager = EventManager()
         self.manager._was_initialized = False
         self.manager._event_definition_reload_needed = True

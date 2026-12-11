@@ -24,7 +24,7 @@ class TestEntityTypeTransitions(TransactionTestCase):
         super().setUp()
         
         # Reset singleton state for test isolation
-        EntityManager._instances = {}
+        EntityManager._instance = None
         self.placer = EntityPlacer()
         
         # Create test data

@@ -204,7 +204,7 @@ class TestExternalReferencePickerView(ViewTestBase):
 
     def setUp(self):
         super().setUp()
-        IntegrationManager()._instances = {}
+        IntegrationManager._instance = None
         IntegrationManager._initialized_instance = None
         self.client.force_login(self.user)
         self.setSessionViewMode(ViewMode.EDIT)
@@ -306,7 +306,7 @@ class TestExternalReferenceSearchView(ViewTestBase):
 
     def setUp(self):
         super().setUp()
-        IntegrationManager()._instances = {}
+        IntegrationManager._instance = None
         IntegrationManager._initialized_instance = None
         self.client.force_login(self.user)
         self.setSessionViewMode(ViewMode.EDIT)
@@ -440,7 +440,7 @@ class TestExternalReferenceAttachView(ViewTestBase):
 
     def setUp(self):
         super().setUp()
-        IntegrationManager()._instances = {}
+        IntegrationManager._instance = None
         IntegrationManager._initialized_instance = None
         self.client.force_login(self.user)
         self.setSessionViewMode(ViewMode.EDIT)

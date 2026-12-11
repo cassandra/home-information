@@ -74,7 +74,7 @@ class IntegrationManagerTestCase(TestCase):
     def setUp(self):
         """Set up test data."""
         # Clear any existing singleton instance for clean tests
-        IntegrationManager._instances = {}
+        IntegrationManager._instance = None
         IntegrationManager._initialized_instance = None
         
     def test_singleton_pattern_behavior(self):

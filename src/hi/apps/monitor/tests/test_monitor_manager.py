@@ -45,7 +45,7 @@ class TestAppMonitorManager(AsyncTaskFastTestCase):
     def setUp(self):
         super().setUp()
         # Reset singleton state for each test
-        AppMonitorManager._instances = {}
+        AppMonitorManager._instance = None
         self.manager = AppMonitorManager()
         # Reset initialization state
         self.manager._initialized = False
@@ -69,7 +69,7 @@ class TestAppMonitorManager(AsyncTaskFastTestCase):
     def test_singleton_thread_safety(self):
         """Test singleton is thread-safe."""
         # Reset singleton
-        AppMonitorManager._instances = {}
+        AppMonitorManager._instance = None
         
         managers = []
         errors = []

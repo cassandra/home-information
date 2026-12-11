@@ -20,7 +20,7 @@ class AsyncSensorResponseManagerTestCase(AsyncTaskFastTestCase):
     def setUp(self):
         super().setUp()
         # Reset singleton state for each test
-        SensorResponseManager._instances = {}
+        SensorResponseManager._instance = None
         self.manager = SensorResponseManager()
         
         # Create test entities and sensors
@@ -338,7 +338,7 @@ class AsyncSensorResponseManagerDirtyFlagTestCase(AsyncTaskFastTestCase):
 
     def setUp(self):
         super().setUp()
-        SensorResponseManager._instances = {}
+        SensorResponseManager._instance = None
         self.manager = SensorResponseManager()
 
         self.entity = Entity.objects.create(
@@ -435,7 +435,7 @@ class TestUpdateWithLatestSensorResponseLists(AsyncTaskFastTestCase):
 
     def setUp(self):
         super().setUp()
-        SensorResponseManager._instances = {}
+        SensorResponseManager._instance = None
         self.manager = SensorResponseManager()
 
         self.key_a = IntegrationKey(
