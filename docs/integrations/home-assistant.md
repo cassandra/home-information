@@ -92,6 +92,45 @@ regroups devices that were split, removing the old items (kept and
 detached if you added attributes to them) and adding one item per
 device for you to place.
 
+## How HA states are typed, colored and alarmed
+
+HI works from what HA's state list reports for each entity (`device_class`,
+`state_class`, `options`, unit, icon and name); no administrator token is
+needed for any of this.
+
+- **Device type.** Besides domains and device classes, HI reads the icon an
+  integration (or you) gave an entity. Server-like icons (`mdi:server` and its
+  variants, `mdi:nas`) import the device as a **Server**.
+- **Health states.** An `enum` sensor whose options are all health words, with
+  `ok` among them, is a health state, colored green / orange / red by severity:
+  - Options that are only a severity scale (`ok`, `warning`, `error`,
+    `critical`) are an overall **health status**. With **Add Alarm Events** on,
+    importing it adds two alarms: `warning` raises a Warning alarm, `error` or
+    `critical` a Critical one, whatever the security level. The alarm details
+    show the entity's extra attributes (e.g., the reasons a server is not ok).
+  - Wider health words (`degraded`, `rebuilding`, `failing`, `standby`, ...)
+    describe one **component** (a RAID array, disks): colored only.
+- **Equipment temperatures.** A temperature whose entity id or name mentions a
+  CPU (`cpu`, `processor`, `soc`) or a disk (`disk`, `drive`, `hdd`, `ssd`,
+  `nvme`) is colored by hardware limits instead of room comfort:
+
+  | Temperature | Warning at | Error at |
+  |---|---|---|
+  | CPU | 81 °C | 90 °C |
+  | Disk | 54 °C | 60 °C |
+
+- **Numbers without a device class.** A sensor with no device class but a
+  numeric `state_class` (`measurement`, `total`, `total_increasing`) imports as
+  a number with HA's unit; one without is imported as text. A CPU load reported
+  per CPU thread (name mentions `load`, unit `×`) is colored: warning at 1.8,
+  error at 2.0.
+
+Colors and limits are display only; HA and the device's own checks are
+unaffected. **UPDATE** brings existing items' health, equipment-temperature and
+CPU-load coloring up to date. Device type, default alarms and a state's type
+(e.g., text to number) are set only at import: to get them for items imported
+earlier, delete those items and run **UPDATE** to import them again.
+
 ## Troubleshooting
 
 ### Connection refused / cannot reach server
