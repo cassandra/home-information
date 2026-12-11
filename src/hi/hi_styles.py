@@ -403,7 +403,7 @@ class EntityStyle:
         EntityType.PUMP: SvgViewBox( x = 0, y = 0, width = 64, height = 45 ),
         EntityType.FREEZER: SvgViewBox( x = 0, y = 0, width = 48, height = 64 ),
         EntityType.REFRIGERATOR: SvgViewBox( x = 0, y = 0, width = 48, height = 64 ),
-        EntityType.SERVER: SvgViewBox( x = 0, y = 0, width = 45, height = 64 ),
+        EntityType.SERVER: SvgViewBox( x = 0, y = 0, width = 64, height = 26 ),
         EntityType.SINK: SvgViewBox( x = 0, y = 0, width = 64, height = 50 ),
         EntityType.SPRINKLER_HEAD: SvgViewBox( x = 0, y = 0, width = 64, height = 44 ),
         EntityType.SKYLIGHT: SvgViewBox( x = 0, y = 0, width = 57, height = 64 ),
