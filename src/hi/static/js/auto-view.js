@@ -12,6 +12,7 @@
         originalContent: null,
         originalUrl: null,
         transientUrls: [],
+        suppressors: [],
 
         init: function() {
             this.attachInteractionListeners();
@@ -93,6 +94,17 @@
         },
 
         // ===== AUTO-VIEW DECISION LOGIC =====
+
+        // Lets other modules veto auto-switching while the user is
+        // engaged in ways that do not register as interactions.
+        addSuppressor: function(isSuppressed) {
+            this.suppressors.push(isSuppressed);
+        },
+
+        isSuppressed: function() {
+            return this.suppressors.some(isSuppressed => isSuppressed());
+        },
+
         handleTransientViewSuggestion: function(suggestion) {
             if (!this.shouldAutoSwitch(suggestion)) {
                 return;
@@ -117,7 +129,14 @@
                 }
                 return false;
             }
-            
+
+            if (this.isSuppressed()) {
+                if (Hi.DEBUG) {
+                    console.log('Auto-switch suppressed by a registered suppressor');
+                }
+                return false;
+            }
+
             return true;
         },
 

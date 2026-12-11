@@ -176,6 +176,20 @@
             assert.false(result, 'Should not auto-switch when user active within 60 seconds');
         });
         
+        QUnit.test('returns false when idle but a suppressor is active', function(assert) {
+            const savedSuppressors = Hi.autoView.suppressors;
+            Hi.autoView.suppressors = [];
+            Hi.autoView.lastInteractionTime = mockTime - 300000;
+
+            Hi.autoView.addSuppressor(() => false);
+            assert.true(Hi.autoView.shouldAutoSwitch({}), 'Inactive suppressor does not block');
+
+            Hi.autoView.addSuppressor(() => true);
+            assert.false(Hi.autoView.shouldAutoSwitch({}), 'Active suppressor blocks auto-switch');
+
+            Hi.autoView.suppressors = savedSuppressors;
+        });
+
         QUnit.test('returns true at exact threshold (60s)', function(assert) {
             // Set interaction exactly 60 seconds ago
             Hi.autoView.lastInteractionTime = mockTime - 60000;

@@ -65,6 +65,10 @@
             );
         }
 
+        isActive() {
+            return this.activeContainer !== null;
+        }
+
         toggle( container ) {
             if ( ! container || ! container.isConnected ) {
                 return Promise.resolve();
@@ -333,6 +337,21 @@
                   ( $subtree ) => defaultController.closeWithin( $subtree ));
     registerHook( 'addAfterAsyncRenderFunction', () => defaultController.reconcile() );
     registerHook( 'addAfterModalRenderFunction', () => defaultController.reconcile() );
+
+    // Full screen is a brief-look feature, so it counts as user activity
+    // and auto-view must not replace the content underneath it.
+    // auto-view.js loads in a later bundle, hence the deferred lookup.
+    function registerAutoViewSuppressor() {
+        if ( window.Hi.autoView
+             && typeof window.Hi.autoView.addSuppressor === 'function' ) {
+            window.Hi.autoView.addSuppressor( () => defaultController.isActive() );
+        }
+    }
+    if ( document.readyState === 'loading' ) {
+        document.addEventListener( 'DOMContentLoaded', registerAutoViewSuppressor );
+    } else {
+        registerAutoViewSuppressor();
+    }
 
     window.Hi.videoFullscreen = {
         MODE: MODE,
