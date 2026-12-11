@@ -114,7 +114,7 @@
                 <!-- Video display area -->
                 {% sensor_response_video_stream sensor_history_data.current_sensor_response as video_stream %}
                 {% sensor_response_event_snapshot_url sensor_history_data.current_sensor_response as event_snapshot_url %}
-                <div class="video-container mb-3"{% if video_stream and video_stream.source_url %} data-video-fullscreen="off"{% elif event_snapshot_url %} data-video-fullscreen="off"{% endif %} role="img" aria-label="Event video playback">
+                <div class="video-container mb-3"{% if video_stream.source_url or event_snapshot_url %} data-video-fullscreen="off"{% endif %} role="img" aria-label="Event video playback">
                     {% if video_stream and video_stream.source_url %}
                     {% if video_stream.stream_type.is_mp4 %}
                     <div class="hi-video-clip hi-video-clip--mp4">
