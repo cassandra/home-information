@@ -48,6 +48,8 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
     FRIGATE_CAMERA_INTEGRATION_NAME_PREFIX = 'camera'
     OBJECT_PRESENCE_SENSOR_PREFIX = 'camera.object'
     OBJECT_PRESENCE_EVENT_PREFIX = 'camera.object.event'
+    FULL_SIZE_STREAM_ATTRIBUTE_PREFIX = 'camera.full_size_stream'
+    PREVIEW_STREAM_ATTRIBUTE_PREFIX = 'camera.preview_stream'
 
     def __init_singleton__(self):
         super().__init_singleton__()
@@ -183,8 +185,8 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
     def _to_integration_key( cls, prefix : str, camera_name : str ) -> IntegrationKey:
         """Build a per-camera ``IntegrationKey`` with a stable scheme:
         ``<prefix>.<camera_name>`` for the integration_name slot. The
-        prefixes (``camera`` / ``camera.object``)
-        live as constants on this manager."""
+        prefixes (``camera``, ``camera.object``, ...) live as constants
+        on this manager."""
         return IntegrationKey(
             integration_id = FrigateMetaData.integration_id,
             integration_name = f'{prefix}.{camera_name}',

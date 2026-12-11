@@ -1,5 +1,5 @@
 import json
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from hi.apps.attribute.enums import AttributeType, AttributeValueType
 from hi.apps.entity.models import Entity, EntityAttribute
@@ -17,18 +17,23 @@ class FrigateStreamRoleAttributes:
     camera entity. Each holds the go2rtc stream HI plays in that role and
     offers the camera's configured streams as choices.
 
-    The sync fills in a role when the attribute is new or its stream has
-    left the camera's config, and otherwise keeps the value, whether the
-    sync chose it or the user did. Renders read the attributes; they never
-    re-run the choice."""
+    The sync keeps a role's value while its stream is configured, whether
+    the sync chose it or the user did, unless there was nothing to choose
+    when it was set (one stream). It chooses a role when the attribute is
+    new, its stream has left the config, or the camera had one stream.
+    Renders read the attributes; they never re-run the choice."""
 
     ATTRIBUTE_NAME_BY_ROLE = {
         FrigateStreamRole.FULL_SIZE: 'Full-size stream',
         FrigateStreamRole.PREVIEW: 'Preview stream',
     }
     INTEGRATION_NAME_PREFIX_BY_ROLE = {
-        FrigateStreamRole.FULL_SIZE: 'camera.full_size_stream',
-        FrigateStreamRole.PREVIEW: 'camera.preview_stream',
+        FrigateStreamRole.FULL_SIZE: FrigateManager.FULL_SIZE_STREAM_ATTRIBUTE_PREFIX,
+        FrigateStreamRole.PREVIEW: FrigateManager.PREVIEW_STREAM_ATTRIBUTE_PREFIX,
+    }
+    VIEWS_PHRASE_BY_ROLE = {
+        FrigateStreamRole.FULL_SIZE: 'full-size views',
+        FrigateStreamRole.PREVIEW: 'previews',
     }
 
     @classmethod
@@ -45,7 +50,7 @@ class FrigateStreamRoleAttributes:
         }
         if len( stream_name_by_role ) < len( FrigateStreamRole ):
             return None
-        return cls._to_stream_roles( stream_name_by_role = stream_name_by_role )
+        return FrigateStreamRoles.from_stream_name_by_role( stream_name_by_role = stream_name_by_role )
 
     @classmethod
     def sync( cls,
@@ -56,51 +61,70 @@ class FrigateStreamRoleAttributes:
         they now hold."""
         configured_stream_names = camera.configured_stream_names
         value_range_str = json.dumps( list( configured_stream_names ))
-        recognized_stream_roles = camera.recognized_stream_roles
         attribute_by_role = cls._attribute_by_role( entity = entity, camera_name = camera.name )
+        kept_stream_name_by_role = {
+            stream_role: attribute.value
+            for stream_role, attribute in attribute_by_role.items()
+            if cls._is_kept( attribute = attribute, configured_stream_names = configured_stream_names )
+        }
+        stream_roles = FrigateStreamRoles.from_configured_streams(
+            configured_streams = camera.configured_streams,
+            kept_stream_name_by_role = kept_stream_name_by_role,
+        )
 
-        stream_name_by_role = {}
-        was_role_chosen = False
-        for stream_role in FrigateStreamRole:
-            chosen_stream_name = recognized_stream_roles.stream_name_for_role( stream_role )
+        written_roles = set()
+        for stream_role, stream_name in stream_roles.stream_name_by_role.items():
             attribute = attribute_by_role.get( stream_role )
             if attribute is None:
-                attribute = cls._create_attribute(
+                cls._create_attribute(
                     entity = entity,
                     camera_name = camera.name,
                     stream_role = stream_role,
-                    stream_name = chosen_stream_name,
+                    stream_name = stream_name,
                     value_range_str = value_range_str,
                 )
-                was_role_chosen = True
-            elif attribute.value not in configured_stream_names:
-                if attribute.value:
+                written_roles.add( stream_role )
+            elif stream_role not in kept_stream_name_by_role:
+                if attribute.value and ( attribute.value not in configured_stream_names ):
                     result.warning_list.append(
                         f"{camera.qualified_name}: '{attribute.value}' is no longer one of its live streams."
-                        f" {attribute.name} is now '{chosen_stream_name}'."
+                        f" {attribute.name} is now '{stream_name}'."
                     )
-                attribute.value = chosen_stream_name
-                attribute.value_range_str = value_range_str
-                attribute.save()
-                was_role_chosen = True
+                is_value_changed = bool( attribute.value != stream_name )
+                if is_value_changed or ( attribute.value_range_str != value_range_str ):
+                    attribute.value = stream_name
+                    attribute.value_range_str = value_range_str
+                    attribute.save( track_history = is_value_changed )
+                written_roles.add( stream_role )
             elif attribute.value_range_str != value_range_str:
                 attribute.value_range_str = value_range_str
                 attribute.save( track_history = False )
-            stream_name_by_role[ stream_role ] = attribute.value
             continue
 
-        stream_roles = cls._to_stream_roles( stream_name_by_role = stream_name_by_role )
         # Only a guess warns, and only when written. Recognized roles never
         # do, whatever their order: Frigate's first-listed stream is the one
         # its own UI plays by default, so users may list the sub stream first.
-        if was_role_chosen and camera.are_stream_roles_guessed:
+        written_guessed_roles = [ stream_role for stream_role in FrigateStreamRole
+                                  if stream_role in written_roles and stream_role in stream_roles.guessed_roles ]
+        if written_guessed_roles:
+            plays = ' and '.join(
+                f"{cls.VIEWS_PHRASE_BY_ROLE[ stream_role ]} will play '{stream_roles.stream_name_for_role( stream_role )}'"
+                for stream_role in written_guessed_roles
+            )
             result.warning_list.append(
-                f'{camera.qualified_name}: could not tell which live stream is full size,'
-                f" so full-size views will play '{stream_roles.full_size_stream_name}'"
-                f" and previews '{stream_roles.preview_stream_name}', in config order."
-                ' Change this in the camera\'s attributes if it is wrong.'
+                f'{camera.qualified_name}: could not tell its live streams apart by label or name,'
+                f' so {plays}, by their order in live.streams.'
+                " Change this in the camera's attributes if it is wrong."
             )
         return stream_roles
+
+    @staticmethod
+    def _is_kept( attribute                : EntityAttribute,
+                  configured_stream_names  : Tuple[ str, ... ] ) -> bool:
+        """A value set when there was only one stream to choose from was
+        no choice, so a camera that gains streams chooses again."""
+        return bool( attribute.value in configured_stream_names
+                     and len( attribute.choices() ) > 1 )
 
     @classmethod
     def _attribute_by_role( cls,
@@ -144,11 +168,4 @@ class FrigateStreamRoleAttributes:
         return FrigateManager._to_integration_key(
             prefix = cls.INTEGRATION_NAME_PREFIX_BY_ROLE[ stream_role ],
             camera_name = camera_name,
-        )
-
-    @staticmethod
-    def _to_stream_roles( stream_name_by_role : Dict[ FrigateStreamRole, str ] ) -> FrigateStreamRoles:
-        return FrigateStreamRoles(
-            full_size_stream_name = stream_name_by_role[ FrigateStreamRole.FULL_SIZE ],
-            preview_stream_name = stream_name_by_role[ FrigateStreamRole.PREVIEW ],
         )

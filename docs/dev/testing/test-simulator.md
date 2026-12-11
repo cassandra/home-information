@@ -103,11 +103,12 @@ when it can't. Without the list, Frigate (and HI) use the one go2rtc
 stream named after the camera. Each synced camera's **Full-size stream**
 and **Preview stream** attributes show HI's choice and can override it.
 Switching to or from the unrecognized setup changes the stream names, so
-the next sync chooses again and warns.
+the next sync chooses again and warns. Going from a one-stream setup to a
+two-stream one chooses again without a warning.
 
 | Stream setup | Exercises |
 |---|---|
-| Two streams (default) | Full-size views play the first stream, previews the second; no warning |
+| Two streams (default) | Full-size views play `<camera_name>`, previews `<camera_name>_sub`; no warning |
 | Two streams, sub listed first | Roles recognized despite the order: full-size views play `<camera_name>`; no warning |
 | Two streams, unrecognized labels and names | `<camera_name>_a` and `<camera_name>_b`: listed order decides; the first sync warns that it guessed |
 | Two streams, only the first restreamed | Previews fall back to the first stream; no warning |

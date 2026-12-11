@@ -203,7 +203,7 @@ class FrigateCamera:
     only ones that can play."""
 
     name                     : str
-    configured_streams       : Tuple[ FrigateConfiguredStream, ... ] = ()
+    configured_streams       : Tuple[ FrigateConfiguredStream, ... ]   # Never empty
     restreamed_stream_names  : Tuple[ str, ... ] = ()
     friendly_name            : Optional[ str ] = None
     is_recording             : bool = True
@@ -234,13 +234,6 @@ class FrigateCamera:
     def recognized_stream_roles(self) -> FrigateStreamRoles:
         """Roles from the stream labels and names, else config order."""
         return FrigateStreamRoles.from_configured_streams( configured_streams = self.configured_streams )
-
-    @property
-    def are_stream_roles_guessed(self) -> bool:
-        """True when HI recognized none of the streams and fell back to
-        config order, which in Frigate says which stream its own UI plays
-        by default, not which is full size."""
-        return FrigateStreamRoles.is_guessed( configured_streams = self.configured_streams )
 
     def live_stream_status( self, stream_roles : FrigateStreamRoles ) -> FrigateLiveStreamStatus:
         """Whether live video plays from the full-size stream, from
@@ -307,17 +300,19 @@ class FrigateCamera:
         """Live streams in config order: ``live.streams`` (label -> go2rtc
         stream name) on Frigate 0.16+, or the single ``live.stream_name``
         on 0.15. Never empty: without either, Frigate plays the stream
-        named after the camera."""
+        named after the camera. A stream listed under two labels is kept
+        once, under the first."""
         configured_streams = ()
         live = config.get( FrigateApi.LIVE_FIELD )
         if isinstance( live, dict ):
             streams = live.get( FrigateApi.STREAMS_FIELD )
             if isinstance( streams, dict ):
-                configured_streams = tuple(
-                    FrigateConfiguredStream( name = stream_name, label = str( label ) )
-                    for label, stream_name in streams.items()
-                    if isinstance( stream_name, str ) and stream_name
-                )
+                stream_by_name = {}
+                for label, stream_name in streams.items():
+                    if isinstance( stream_name, str ) and stream_name and ( stream_name not in stream_by_name ):
+                        stream_by_name[ stream_name ] = FrigateConfiguredStream( name = stream_name, label = str( label ) )
+                    continue
+                configured_streams = tuple( stream_by_name.values() )
             else:
                 stream_name = live.get( FrigateApi.LIVE_STREAM_NAME_FIELD )
                 if isinstance( stream_name, str ) and stream_name:

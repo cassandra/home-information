@@ -276,6 +276,8 @@ class TestFrigateGatewayEntityLiveStream( _FrigateCameraMapTestBase ):
         )
 
     def test_returns_go2rtc_stream_for_video_quality(self):
+        """Before any sync the entity has no role attributes, so the roles
+        are recognized from the config."""
         entity = self._make_camera_entity()
         for video_quality, expected_url in [
                 ( VideoQuality.FULL, 'ws://frigate.example/live/mse/api/ws?src=front_main' ),

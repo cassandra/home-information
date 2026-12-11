@@ -1,5 +1,5 @@
-from dataclasses import dataclass
-from typing import ClassVar, Dict, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import ClassVar, Dict, FrozenSet, List, Optional, Tuple
 
 from hi.apps.entity.enums import VideoQuality
 
@@ -22,10 +22,11 @@ class FrigateStreamRoles:
     """Which go2rtc stream a camera plays in full-size views and which in
     previews. A one-stream camera plays the same stream in both.
 
-    Frigate lists the main stream first by convention, but nothing
-    enforces it and its API reports no stream resolution, so
-    ``from_configured_streams`` first looks for a recognized label or
-    stream name and only then falls back to config order."""
+    Frigate's API reports no stream resolution, and the order of
+    ``live.streams`` only says which stream Frigate's own UI plays by
+    default, so ``from_configured_streams`` looks for a recognized label
+    or stream name first and falls back to config order. Roles it had to
+    take by position among several streams are ``guessed_roles``."""
 
     # Exact matches only: labels are free text and stream names are the
     # operator's own, so anything not listed here is left to config order.
@@ -59,56 +60,89 @@ class FrigateStreamRoles:
         '_lq': FrigateStreamRole.PREVIEW,
     }
 
+    ROLE_BY_VIDEO_QUALITY : ClassVar[ Dict[ VideoQuality, FrigateStreamRole ] ] = {
+        VideoQuality.FULL: FrigateStreamRole.FULL_SIZE,
+        VideoQuality.REDUCED: FrigateStreamRole.PREVIEW,
+    }
+
     full_size_stream_name  : str
     preview_stream_name    : str
+    guessed_roles          : FrozenSet[ FrigateStreamRole ] = field( default = frozenset(), compare = False )
 
-    def stream_name( self, video_quality : VideoQuality ) -> str:
-        if video_quality == VideoQuality.REDUCED:
-            return self.preview_stream_name
-        return self.full_size_stream_name
+    @property
+    def stream_name_by_role(self) -> Dict[ FrigateStreamRole, str ]:
+        return {
+            FrigateStreamRole.FULL_SIZE: self.full_size_stream_name,
+            FrigateStreamRole.PREVIEW: self.preview_stream_name,
+        }
 
     def stream_name_for_role( self, stream_role : FrigateStreamRole ) -> str:
-        if stream_role == FrigateStreamRole.PREVIEW:
-            return self.preview_stream_name
-        return self.full_size_stream_name
+        return self.stream_name_by_role[ stream_role ]
 
     def preferred_stream_names( self, video_quality : VideoQuality ) -> Tuple[ str, ... ]:
         """This quality's stream, then the other role's: the order to try
         them in when one is not restreamed."""
-        if video_quality == VideoQuality.REDUCED:
-            return ( self.preview_stream_name, self.full_size_stream_name )
-        return ( self.full_size_stream_name, self.preview_stream_name )
+        stream_role = self.ROLE_BY_VIDEO_QUALITY[ video_quality ]
+        return (
+            self.stream_name_for_role( stream_role ),
+            *[ stream_name for other_role, stream_name in self.stream_name_by_role.items()
+               if other_role != stream_role ],
+        )
 
     @classmethod
-    def from_config_order( cls, configured_streams : Tuple[ FrigateConfiguredStream, ... ] ) -> 'FrigateStreamRoles':
-        """First-listed for full size, second (else first) for previews."""
-        first_name = configured_streams[ 0 ].name
-        second_name = configured_streams[ 1 ].name if len( configured_streams ) > 1 else first_name
-        return cls( full_size_stream_name = first_name, preview_stream_name = second_name )
+    def from_stream_name_by_role( cls,
+                                  stream_name_by_role  : Dict[ FrigateStreamRole, str ],
+                                  guessed_roles        : FrozenSet[ FrigateStreamRole ] = frozenset()
+                                  ) -> 'FrigateStreamRoles':
+        return cls(
+            full_size_stream_name = stream_name_by_role[ FrigateStreamRole.FULL_SIZE ],
+            preview_stream_name = stream_name_by_role[ FrigateStreamRole.PREVIEW ],
+            guessed_roles = guessed_roles,
+        )
 
     @classmethod
     def from_configured_streams( cls,
-                                 configured_streams : Tuple[ FrigateConfiguredStream, ... ] ) -> 'FrigateStreamRoles':
-        """Roles from recognized labels and stream names; a role nothing
-        identifies takes the first remaining stream, and config order
-        decides when nothing is recognized."""
-        full_size_name = cls._first_name_with_role( configured_streams, FrigateStreamRole.FULL_SIZE )
-        preview_name = cls._first_name_with_role( configured_streams, FrigateStreamRole.PREVIEW )
-        if ( full_size_name is None ) and ( preview_name is None ):
-            return cls.from_config_order( configured_streams = configured_streams )
-        if full_size_name is None:
-            full_size_name = cls._first_name_other_than( configured_streams, preview_name )
-        if preview_name is None:
-            preview_name = cls._first_name_other_than( configured_streams, full_size_name )
-        return cls( full_size_stream_name = full_size_name, preview_stream_name = preview_name )
+                                 configured_streams        : Tuple[ FrigateConfiguredStream, ... ],
+                                 kept_stream_name_by_role  : Optional[ Dict[ FrigateStreamRole, str ]] = None
+                                 ) -> 'FrigateStreamRoles':
+        """Roles for a camera's streams. ``kept_stream_name_by_role`` fixes
+        roles already decided (e.g., a user's choice); the others take an
+        untaken stream with a recognized label or name, then untaken
+        streams in config order (a guess when there were several to take
+        from), then, with none left, the stream already playing."""
+        stream_name_by_role = dict( kept_stream_name_by_role or {} )
+        taken_names = set( stream_name_by_role.values() )
 
-    @classmethod
-    def is_guessed( cls, configured_streams : Tuple[ FrigateConfiguredStream, ... ] ) -> bool:
-        """True when there is a choice to make and nothing is recognized,
-        so the roles come from config order alone."""
-        if len( configured_streams ) < 2:
-            return False
-        return all( cls.recognized_role( configured_stream ) is None for configured_stream in configured_streams )
+        for stream_role in FrigateStreamRole:
+            if stream_role in stream_name_by_role:
+                continue
+            for configured_stream in configured_streams:
+                if ( configured_stream.name not in taken_names
+                     and cls.recognized_role( configured_stream ) == stream_role ):
+                    stream_name_by_role[ stream_role ] = configured_stream.name
+                    taken_names.add( configured_stream.name )
+                    break
+                continue
+            continue
+
+        open_roles = [ stream_role for stream_role in FrigateStreamRole
+                       if stream_role not in stream_name_by_role ]
+        untaken_names = [ configured_stream.name for configured_stream in configured_streams
+                          if configured_stream.name not in taken_names ]
+        guessed_roles = frozenset( open_roles ) if len( untaken_names ) > 1 else frozenset()
+        for stream_role in open_roles:
+            if untaken_names:
+                stream_name_by_role[ stream_role ] = untaken_names.pop( 0 )
+            else:
+                stream_name_by_role[ stream_role ] = cls._any_stream_name(
+                    configured_streams = configured_streams,
+                    stream_name_by_role = stream_name_by_role,
+                )
+            continue
+        return cls.from_stream_name_by_role(
+            stream_name_by_role = stream_name_by_role,
+            guessed_roles = guessed_roles,
+        )
 
     @classmethod
     def recognized_role( cls, configured_stream : FrigateConfiguredStream ) -> Optional[ FrigateStreamRole ]:
@@ -122,22 +156,12 @@ class FrigateStreamRoles:
             continue
         return None
 
-    @classmethod
-    def _first_name_with_role( cls,
-                               configured_streams  : Tuple[ FrigateConfiguredStream, ... ],
-                               role                : FrigateStreamRole ) -> Optional[ str ]:
-        for configured_stream in configured_streams:
-            if cls.recognized_role( configured_stream ) == role:
-                return configured_stream.name
-            continue
-        return None
-
     @staticmethod
-    def _first_name_other_than( configured_streams  : Tuple[ FrigateConfiguredStream, ... ],
-                                stream_name         : str ) -> str:
-        """A one-stream camera has no other, so it plays its only stream."""
-        for configured_stream in configured_streams:
-            if configured_stream.name != stream_name:
-                return configured_stream.name
-            continue
-        return stream_name
+    def _any_stream_name( configured_streams   : Tuple[ FrigateConfiguredStream, ... ],
+                          stream_name_by_role  : Dict[ FrigateStreamRole, str ] ) -> str:
+        """No stream is left for this role, e.g., on a one-stream camera,
+        so it shares one: another role's, else the first configured."""
+        assigned_names : List[ str ] = list( stream_name_by_role.values() )
+        if assigned_names:
+            return assigned_names[ 0 ]
+        return configured_streams[ 0 ].name

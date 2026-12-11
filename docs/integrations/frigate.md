@@ -108,9 +108,11 @@ at once, e.g., in a collection of every camera.
   are listed. When the names don't say, it takes them in listed order and
   the update warns you to check.
 - Each camera's attributes show the choice as **Full-size stream** and
-  **Preview stream**. To change it, pick another stream there; updates
-  keep your choice. If a chosen stream is removed from Frigate, the next
-  update picks again and says so.
+  **Preview stream**. To change it, pick another stream there. Updates
+  keep whatever the attributes hold, including HI's own guess, so after a
+  warning change the attribute; renaming streams in Frigate won't redo
+  it. If a chosen stream is removed from Frigate, the next update picks
+  again and says so.
 - A camera with none of its streams restreamed by go2rtc (Frigate's
   `go2rtc` configuration) shows a still image refreshed every second
   instead. After changing Frigate's go2rtc configuration, click **UPDATE**

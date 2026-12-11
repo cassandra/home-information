@@ -201,11 +201,12 @@ Frigate-specific: see [Live Video](../frontend/live-video.md).
   and config order only says which stream Frigate's own UI plays by
   default, so `from_configured_streams()` first looks up each stream's
   label in `ROLE_BY_LABEL`, then its name's suffix in
-  `ROLE_BY_NAME_SUFFIX` (exact entries, no case folding). A role nothing
-  identifies takes the first remaining stream; with nothing recognized,
-  config order decides and the roles are a guess
-  (`FrigateCamera.are_stream_roles_guessed`). HI does not parse
-  `ffmpeg.inputs` or probe streams.
+  `ROLE_BY_NAME_SUFFIX` (exact entries, no case folding). Roles nothing
+  identifies take the untaken streams in config order; when there were
+  several to take from, they are `guessed_roles`. Roles passed in as kept
+  stay fixed, and the others avoid their streams; with no stream left, a
+  role shares one. HI does not parse `ffmpeg.inputs` or probe streams.
+  A stream listed under two labels counts once.
 - **Role attributes.** `FrigateStreamRoleAttributes` keeps each camera's
   roles in two `PREDEFINED`, editable ENUM entity attributes, **Full-size
   stream** and **Preview stream**, found by integration key
@@ -214,15 +215,18 @@ Frigate-specific: see [Live Video](../frontend/live-video.md).
   (`sync()`, after the camera entity is created, updated or reconnected):
   - creates a missing attribute with the recognized role;
   - keeps a value whose stream is still configured, whether the sync or
-    the user chose it, refreshing only the choices;
+    the user chose it, refreshing only the choices, unless it was set
+    with a single choice (nothing was chosen, so a camera that gains a
+    stream chooses again);
   - chooses again, with a warning, when the value's stream has left the
-    config.
+    config, keeping the other role's value fixed.
 
-  A guess warns only when the sync writes it; recognized roles never warn,
-  whatever their order. Detaching a camera drops the attributes with the
+  A guess warns only for the roles the sync writes; recognized roles never
+  warn, whatever their order. A kept guess stays until the user changes
+  it: relabelling streams in Frigate does not redo it. Detaching a camera drops the attributes with the
   other integration-owned ones, so a reconnect chooses again.
 - **Stream name.** `get_entity_video_stream()` reads the roles from the
-  attributes (one query, only for views that render a live stream), or
+  attributes (one query per camera with a live stream, per render), or
   recognizes them from the config before the first sync.
   `FrigateCamera.live_stream_name()` plays the role's stream if it is
   restreamed, else the other role's, else any restreamed stream. An
@@ -235,7 +239,7 @@ Frigate-specific: see [Live Video](../frontend/live-video.md).
   scales it; the player's fixed 16:9 box letterboxes poster and video
   alike.
 - **No API call per render.** `get_entity_video_stream()` runs for every
-  camera on every render, so it reads the cached camera map, kept current
+  camera with a live stream on every render, so it reads the cached camera map, kept current
   by syncs, sync checks and the monitor's polls (see [Polling](#polling)).
   A render never refreshes a stale map. With none since the client was
   built (e.g., right after startup), the first render fetches it once; if
