@@ -96,7 +96,7 @@ class ConsoleSetting( SettingEnum ):
         label = 'Auto View Duration (seconds)',
         description = 'How long to show auto-switched view before reverting',
         value_type = AttributeValueType.INTEGER,
-        value_range = None,
+        value_range = [ 5, 600 ],
         is_editable = True,
         is_required = True,
         initial_value = '30',

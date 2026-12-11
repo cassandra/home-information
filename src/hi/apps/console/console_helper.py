@@ -3,6 +3,7 @@ import re
 from typing import Dict, Iterable, Optional
 
 from hi.apps.common.singleton import Singleton
+from hi.apps.common.utils import is_blank, str_to_bool
 from hi.apps.common.geo_utils import parse_long_lat_from_text, GeoPointParseError
 from hi.apps.config.settings_mixins import SettingsMixin
 from hi.apps.entity.models import Entity
@@ -66,20 +67,26 @@ class ConsoleSettingsHelper( Singleton, SettingsMixin ):
         return DisplayUnits.from_name_safe( display_units_str )
     
     def get_auto_view_enabled( self ) -> bool:
-        return self.settings_manager().get_setting_value( ConsoleSetting.AUTO_VIEW_ENABLED ) == 'true'
+        value = self.settings_manager().get_setting_value( ConsoleSetting.AUTO_VIEW_ENABLED )
+        if is_blank( value ):
+            value = ConsoleSetting.AUTO_VIEW_ENABLED.definition.initial_value
+        return str_to_bool( value )
 
     def get_auto_view_duration( self ) -> int:
-        return int( self.settings_manager().get_setting_value( ConsoleSetting.AUTO_VIEW_DURATION ) )
+        return self._get_int_setting( ConsoleSetting.AUTO_VIEW_DURATION )
 
     def get_status_polling_interval_ms( self ) -> int:
         # Stored in seconds (user-friendly); the client contract is in ms.
-        # Robust to an uninitialized/blank setting so the per-request
-        # context processor can call this unconditionally.
-        raw_value = self.settings_manager().get_setting_value( ConsoleSetting.STATUS_POLLING_INTERVAL )
+        return self._get_int_setting( ConsoleSetting.STATUS_POLLING_INTERVAL ) * 1000
+
+    def _get_int_setting( self, setting : ConsoleSetting ) -> int:
+        # Robust to an uninitialized/blank/corrupt value so callers on
+        # per-request paths (e.g., context processors) can rely on it.
+        raw_value = self.settings_manager().get_setting_value( setting )
         try:
-            return int( raw_value ) * 1000
+            return int( raw_value )
         except ( TypeError, ValueError ):
-            return int( ConsoleSetting.STATUS_POLLING_INTERVAL.definition.initial_value ) * 1000
+            return int( setting.definition.initial_value )
 
     @staticmethod
     def compute_camera_short_names( entity_list : Iterable[ Entity ] ) -> Dict[ int, str ]:
