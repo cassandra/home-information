@@ -1,8 +1,8 @@
 {% load video_tags %}
-{% entity_video_stream entity as video_stream %}
+{% entity_video_stream entity video_quality as video_stream %}
 {% if video_stream and video_stream.source_url %}
 {% if video_stream.stream_type.is_go2rtc %}
-{% include "console/panes/video_live_player.html" with entity=entity video_stream=video_stream %}
+{% include "console/panes/video_live_player.html" with entity=entity video_stream=video_stream video_quality=video_quality %}
 {% else %}
 <div class="video-container">
   {# ``data-video-stream`` opts this <img> into the connection         #}

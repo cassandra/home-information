@@ -1,8 +1,8 @@
 {% load video_tags %}
 {% if entity.has_native_video_stream %}
-  {% include "console/panes/entity_video_stream.html" with entity=entity %}
+  {% include "console/panes/entity_video_stream.html" with entity=entity video_quality=video_quality %}
 {% elif entity.has_streamable_snapshot %}
-  {% entity_video_snapshot entity as video_snapshot %}
+  {% entity_video_snapshot entity video_quality as video_snapshot %}
   {% if video_snapshot and video_snapshot.source_url %}
   {% cache_bust_url video_snapshot.source_url as snapshot_url %}
   <div class="video-container">
@@ -14,7 +14,7 @@
   {% include "console/panes/video_unavailable_placeholder.html" with heading="Live View Unavailable" subtitle="The integration may be offline or unable to provide a snapshot" %}
   {% endif %}
 {% elif entity.has_video_snapshot %}
-  {% entity_video_snapshot entity as video_snapshot %}
+  {% entity_video_snapshot entity video_quality as video_snapshot %}
   {% if video_snapshot and video_snapshot.source_url %}
   {% cache_bust_url video_snapshot.source_url as snapshot_url %}
   <div class="video-container">

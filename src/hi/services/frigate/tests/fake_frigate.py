@@ -116,7 +116,6 @@ class FakeFrigate:
         return {
             name: FrigateCamera(
                 name = name,
-                stream_names = FrigateCamera.default_stream_names( camera_name = name ),
                 is_recording = self.is_recording,
             )
             for name in self.camera_names

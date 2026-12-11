@@ -14,6 +14,11 @@ class FrigateApi:
     TIMELINE_PATH = '/api/timeline'
 
     CAMERA_SNAPSHOT_PATH_TEMPLATE = '/api/{camera_name}/latest.jpg'
+    SNAPSHOT_HEIGHT_PARAM = 'h'      # latest.jpg scales the image to this height
+    # Height for a REDUCED snapshot: about that of a 640-wide sub stream,
+    # so a preview's poster matches its live video.
+    REDUCED_SNAPSHOT_HEIGHT = 360
+    CACHE_BUST_PARAM = '_t'
     EVENT_SNAPSHOT_PATH_TEMPLATE = '/api/events/{event_id}/snapshot.jpg'
     RECORDING_CLIP_PATH_TEMPLATE = (
         '/api/{camera_name}/start/{start_epoch}/end/{end_epoch}/clip.mp4'

@@ -5,7 +5,7 @@ from typing import Dict, Optional
 from asgiref.sync import sync_to_async
 from django.db import transaction
 
-from hi.apps.entity.enums import EntityType, VideoStreamType, VideoStreamMode
+from hi.apps.entity.enums import EntityType, VideoQuality, VideoStreamType, VideoStreamMode
 from hi.apps.entity.constants import VideoStreamMetadataKeys
 from hi.apps.entity.models import Entity
 from hi.apps.entity.transient_models import VideoSnapshot, VideoStream
@@ -44,7 +44,10 @@ class ZmConnector( IntegrationConnector, ZoneMinderMixin ):
     def get_health_status_provider(self) -> HealthStatusProvider:
         return ZoneMinderManager()
 
-    def get_entity_video_snapshot(self, entity: Entity) -> Optional[VideoSnapshot]:
+    def get_entity_video_snapshot(
+            self,
+            entity: Entity,
+            video_quality: VideoQuality = VideoQuality.FULL) -> Optional[VideoSnapshot]:
         """Return a fresh still frame for the ZoneMinder monitor backing
         this entity (``nph-zms?mode=single``). Returns None when the
         entity isn't a ZM monitor or the integration_name can't be
@@ -72,7 +75,10 @@ class ZmConnector( IntegrationConnector, ZoneMinderMixin ):
             metadata = { 'monitor_id': monitor_id },
         )
 
-    def get_entity_video_stream(self, entity: Entity) -> Optional[VideoStream]:
+    def get_entity_video_stream(
+            self,
+            entity: Entity,
+            video_quality: VideoQuality = VideoQuality.FULL) -> Optional[VideoStream]:
         """Get entity's primary video stream (typically live)"""
         if not entity.has_video_stream:
             return None

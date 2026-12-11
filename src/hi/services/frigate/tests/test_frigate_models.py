@@ -3,6 +3,8 @@ import logging
 
 from django.test import SimpleTestCase
 
+from hi.apps.entity.enums import VideoQuality
+
 from hi.services.frigate.enums import FrigateObjectMotion, FrigateSeverity
 from hi.services.frigate.frigate_models import (
     FrigateCamera,
@@ -192,10 +194,15 @@ class TestFrigateCamera( SimpleTestCase ):
                 self.assertEqual( camera.is_recording, expected )
             continue
 
-    def test_stream_names_from_live_streams_main_first(self):
+    def test_configured_stream_names_in_config_order(self):
+        """Every configured name is restreamed here, so the result is
+        exactly what the config parses to."""
+        all_names = [ 'drive', 'drive_main', 'drive_sub' ]
         for config, expected in [
                 ( { 'live': { 'streams': { 'Main': 'drive_main', 'Sub': 'drive_sub' } } },
                   ( 'drive_main', 'drive_sub' ) ),
+                ( { 'live': { 'streams': { 'Sub': 'drive_sub', 'Main': 'drive_main' } } },
+                  ( 'drive_sub', 'drive_main' ) ),
                 ( { 'live': { 'streams': { 'Main': '', 'Sub': 'drive_sub', 'Bad': 7 } } },
                   ( 'drive_sub', ) ),
                 ( { 'live': { 'streams': {} } }, ( 'drive', ) ),
@@ -207,8 +214,12 @@ class TestFrigateCamera( SimpleTestCase ):
                 ( None, ( 'drive', ) ),
         ]:
             with self.subTest( config = config ):
-                camera = FrigateCamera.from_api_dict( { 'name': 'drive', 'config': config } )
-                self.assertEqual( camera.stream_names, expected )
+                camera = FrigateCamera.from_api_dict( {
+                    'name': 'drive',
+                    'config': config,
+                    'go2rtc_stream_names': all_names,
+                } )
+                self.assertEqual( camera.restreamed_stream_names, expected )
             continue
 
     def test_display_name_prefers_friendly_name(self):
@@ -222,14 +233,16 @@ class TestFrigateCamera( SimpleTestCase ):
                 self.assertEqual( camera.display_name, expected )
             continue
 
-    def test_live_stream_needs_main_stream_restreamed(self):
+    def test_live_stream_name_by_restreamed_streams(self):
         live_config = { 'live': { 'streams': { 'Main': 'drive_main', 'Sub': 'drive_sub' } } }
-        for config, go2rtc_stream_names, expected in [
-                ( live_config, [ 'drive_main', 'drive_sub' ], True ),
-                ( live_config, [ 'drive_sub' ], False ),
-                ( {}, [ 'drive' ], True ),
-                ( {}, [], False ),
-                ( {}, None, False ),
+        for config, go2rtc_stream_names, expected_full, expected_reduced in [
+                ( live_config, [ 'drive_main', 'drive_sub' ], 'drive_main', 'drive_sub' ),
+                ( live_config, [ 'drive_main' ], 'drive_main', 'drive_main' ),
+                ( live_config, [ 'drive_sub' ], 'drive_sub', 'drive_sub' ),
+                ( live_config, [ 'other' ], None, None ),
+                ( {}, [ 'drive' ], 'drive', 'drive' ),
+                ( {}, [], None, None ),
+                ( {}, None, None, None ),
         ]:
             with self.subTest( config = config, go2rtc_stream_names = go2rtc_stream_names ):
                 camera = FrigateCamera.from_api_dict( {
@@ -237,7 +250,9 @@ class TestFrigateCamera( SimpleTestCase ):
                     'config': config,
                     'go2rtc_stream_names': go2rtc_stream_names,
                 } )
-                self.assertEqual( camera.has_live_stream, expected )
+                self.assertEqual( camera.live_stream_name( VideoQuality.FULL ), expected_full )
+                self.assertEqual( camera.live_stream_name( VideoQuality.REDUCED ), expected_reduced )
+                self.assertEqual( camera.has_live_stream, expected_full is not None )
             continue
 
     def test_name_is_required(self):

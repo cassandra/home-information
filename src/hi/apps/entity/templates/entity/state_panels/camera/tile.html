@@ -5,7 +5,7 @@
 
   <div class="stream">
     {% if entity.has_live_view %}
-      {% include "console/panes/entity_live_view_w_link.html" with entity=entity %}
+      {% include "console/panes/entity_live_view_w_link.html" with entity=entity video_quality=video_quality %}
     {% else %}
       <div class="stream-unavailable">Offline</div>
     {% endif %}

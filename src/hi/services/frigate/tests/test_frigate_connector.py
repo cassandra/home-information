@@ -180,7 +180,7 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
         self.assertEqual( result.error_list, [] )
 
     def test_sync_follows_go2rtc_restreaming(self):
-        """Live video only for a camera whose main stream go2rtc
+        """Live video only for a camera with a stream go2rtc
         restreams; a later sync applies changes either way."""
         self._set_upstream_cameras( [ 'front_yard' ], go2rtc_stream_names = [] )
         self.synchronizer._sync_impl( is_initial_connect = True )

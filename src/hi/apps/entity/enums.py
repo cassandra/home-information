@@ -606,6 +606,22 @@ class VideoStreamType(LabeledEnum):
         return self == VideoStreamType.GO2RTC
 
 
+class VideoQuality(LabeledEnum):
+    """What a view needs from a camera's live stream or snapshot:
+    ``FULL`` for a view that shows the camera large, ``REDUCED`` for a
+    small preview, where a lower-resolution variant saves decoding and
+    bandwidth. A preference, not a guarantee: an integration with no
+    reduced variant ignores it. Unrelated to Frigate's numeric
+    ``quality`` settings (``live.quality``, ``latest.jpg?quality=``)."""
+
+    FULL = ('Full', 'Full-resolution stream or snapshot')
+    REDUCED = ('Reduced', 'Lower-resolution variant, where the integration has one')
+
+    @classmethod
+    def default(cls):
+        return cls.FULL
+
+
 class EntityGroupType(LabeledEnum):
     """Rollup of leaf ``EntityType`` values into broader buckets that
     match how a homeowner organizes their LocationView floor plans

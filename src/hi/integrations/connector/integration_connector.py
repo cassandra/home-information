@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, Optional, Set
 from django.db import transaction
 
 from hi.apps.common.database_lock import ExclusionLockContext
+from hi.apps.entity.enums import VideoQuality
 from hi.apps.entity.models import Entity
 from hi.apps.entity.transient_models import VideoSnapshot, VideoStream
 from hi.apps.monitor.periodic_monitor import PeriodicMonitor
@@ -114,15 +115,23 @@ class IntegrationConnector( CapabilityGateway ):
         their own fragment."""
         return 'integrations/connector/panes/connect_attribute_actions.html'
 
-    def get_entity_video_stream(self, entity: Entity) -> Optional[VideoStream]:
+    def get_entity_video_stream(
+            self,
+            entity: Entity,
+            video_quality: VideoQuality = VideoQuality.FULL) -> Optional[VideoStream]:
         """Return the live video stream for ``entity``, or ``None`` when
-        the integration cannot produce one. Opt-in capability."""
+        the integration cannot produce one. Opt-in capability.
+        ``video_quality`` is a preference the integration may ignore."""
         return None
 
-    def get_entity_video_snapshot(self, entity: Entity) -> Optional[VideoSnapshot]:
+    def get_entity_video_snapshot(
+            self,
+            entity: Entity,
+            video_quality: VideoQuality = VideoQuality.FULL) -> Optional[VideoSnapshot]:
         """Return a fresh still-image snapshot for ``entity``, or
         ``None`` when the integration cannot produce one. Opt-in
-        capability."""
+        capability. ``video_quality`` is a preference the integration
+        may ignore."""
         return None
 
     def get_sensor_response_video_stream(

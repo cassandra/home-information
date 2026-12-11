@@ -167,6 +167,7 @@ When a panel template runs, the parent context plus the entity's display project
 | `entity_for_video` | The `Entity` whose video stream this panel should embed, or `None`. |
 | `display_only_svg_icon_item` | The framework `SvgIconItem` for the entity's type icon, or `None`. |
 | `display_category` | `EntityDisplayCategory` enum value for layout hints (`HAS_VIDEO` / `HAS_STATE` / `PLAIN`). |
+| `video_quality` | `VideoQuality` for this display context; pass it to the video templates and tags. See [Live Video](live-video.md#video-quality). |
 
 Source of truth: `EntityDisplayData.to_template_context()` in [`display_data.py`](../../../src/hi/apps/monitor/display_data.py).
 

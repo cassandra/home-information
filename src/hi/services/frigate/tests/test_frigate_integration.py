@@ -14,19 +14,20 @@ These cover:
 from datetime import datetime, timedelta, timezone
 import logging
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.test import TestCase
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.entity.constants import VideoStreamMetadataKeys
-from hi.apps.entity.enums import EntityType
+from hi.apps.entity.enums import EntityType, VideoQuality
 from hi.apps.entity.models import Entity
 from hi.apps.system.enums import ApiHealthStatusType, HealthStatusType
 from hi.integrations.models import Integration
 
 from hi.apps.entity.enums import VideoStreamType
 from hi.apps.sense.transient_models import SensorResponse
-from hi.services.frigate.constants import FrigateDetailKeys, FrigateTimeouts
+from hi.services.frigate.constants import FrigateApi, FrigateDetailKeys, FrigateTimeouts
 from hi.services.frigate.enums import FrigateAttributeType
 from hi.services.frigate.frigate_manager import FrigateManager
 from hi.services.frigate.frigate_metadata import FrigateMetaData
@@ -58,6 +59,23 @@ class TestFrigateManagerSnapshotUrls( TestCase ):
         # Cache-bust param keeps re-rendered <img> tags from showing
         # the prior frame.
         self.assertIn( '_t=', url )
+
+    def test_camera_snapshot_url_scales_only_reduced_quality(self):
+        for video_quality, expected_height_param in [
+                ( VideoQuality.FULL, None ),
+                ( VideoQuality.REDUCED, [ str( FrigateApi.REDUCED_SNAPSHOT_HEIGHT ) ] ),
+        ]:
+            with self.subTest( video_quality = video_quality ):
+                with patch.object(
+                    type( self.manager ), 'frigate_client',
+                    new_callable = lambda: property( lambda _ : self.mock_client ),
+                ):
+                    url = self.manager.get_camera_snapshot_url( camera_name = 'front_yard',
+                                                                video_quality = video_quality )
+                query = parse_qs( urlsplit( url ).query )
+                self.assertIn( '_t', query )
+                self.assertEqual( query.get( 'h' ), expected_height_param )
+            continue
 
     def test_event_snapshot_url_uses_events_snapshot_jpg_path(self):
         with patch.object(
@@ -116,6 +134,10 @@ class _FrigateCameraMapTestBase( TestCase ):
             new_callable = lambda: property( lambda _ : client ),
         )
 
+    def _live_stream_name( self, camera_name : str ) -> str:
+        return self.manager.get_live_stream_name( camera_name = camera_name,
+                                                  video_quality = VideoQuality.FULL )
+
     def _client_with_cameras( self, base_url = 'http://frigate.example' ):
         client = Mock( base_url = base_url )
         client.get_cameras.return_value = self.API_CAMERAS
@@ -152,9 +174,9 @@ class TestFrigateManagerLiveStream( _FrigateCameraMapTestBase ):
         client = self._client_with_cameras()
         with self._patch_client( client ):
             camera_map = self.manager.refresh_camera_map()
-            stream_names = self.manager.get_camera_stream_names( camera_name = 'front_yard' )
+            stream_name = self._live_stream_name( 'front_yard' )
         self.assertEqual( list( camera_map ), [ 'front_yard' ] )
-        self.assertEqual( stream_names, ( 'front_main', 'front_sub' ))
+        self.assertEqual( stream_name, 'front_main' )
         self.assertEqual( client.get_cameras.call_count, 1, 'served from the cache' )
 
     def test_camera_map_is_reused_until_max_age(self):
@@ -185,16 +207,24 @@ class TestFrigateManagerLiveStream( _FrigateCameraMapTestBase ):
             with self.assertRaises( ConnectionError ):
                 self.manager.get_camera_map()
 
-    def test_stream_names_never_refresh_a_stale_map(self):
+    def test_stream_name_never_refreshes_a_stale_map(self):
         client = self._client_with_cameras()
         with self._patch_client( client ):
             self.manager.refresh_camera_map()
             datetimeproxy.increment( seconds = 10 * FrigateTimeouts.CAMERA_MAP_MAX_AGE_SECS )
-            self.assertEqual(
-                self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
-                ( 'front_main', 'front_sub' ),
-            )
+            self.assertEqual( self._live_stream_name( 'front_yard' ), 'front_main' )
         self.assertEqual( client.get_cameras.call_count, 1 )
+
+    def test_stream_name_defaults_when_nothing_restreamed(self):
+        client = Mock( base_url = 'http://frigate.example' )
+        client.get_cameras.return_value = [ {
+            'name': 'front_yard',
+            'config': { 'live': { 'streams': { 'Main': 'front_main' } } },
+            'go2rtc_stream_names': [],
+        } ]
+        with self._patch_client( client ):
+            self.manager.refresh_camera_map()
+            self.assertEqual( self._live_stream_name( 'front_yard' ), 'front_yard' )
 
     def test_failed_render_fetch_leaves_the_poll_to_refresh(self):
         """The render path's one failed attempt must not count as a
@@ -202,29 +232,23 @@ class TestFrigateManagerLiveStream( _FrigateCameraMapTestBase ):
         client = self._client_with_cameras()
         client.get_cameras.side_effect = [ ConnectionError( 'down' ), self.API_CAMERAS ]
         with self._patch_client( client ):
-            self.manager.get_camera_stream_names( camera_name = 'front_yard' )
+            self._live_stream_name( 'front_yard' )
             camera_map = self.manager.get_camera_map()
         self.assertEqual( list( camera_map ), [ 'front_yard' ] )
 
-    def test_stream_names_before_any_refresh_fetch_once(self):
+    def test_stream_name_before_any_refresh_fetches_once(self):
         client = self._client_with_cameras()
         with self._patch_client( client ):
-            self.assertEqual(
-                self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
-                ( 'front_main', 'front_sub' ),
-            )
-            self.manager.get_camera_stream_names( camera_name = 'unknown' )
+            self.assertEqual( self._live_stream_name( 'front_yard' ), 'front_main' )
+            self._live_stream_name( 'unknown' )
         self.assertEqual( client.get_cameras.call_count, 1 )
 
-    def test_stream_names_default_when_fetch_fails_without_retrying(self):
+    def test_stream_name_defaults_when_fetch_fails_without_retrying(self):
         client = Mock( base_url = 'http://frigate.example' )
         client.get_cameras.side_effect = ConnectionError( 'down' )
         with self._patch_client( client ):
             for _ in range( 2 ):
-                self.assertEqual(
-                    self.manager.get_camera_stream_names( camera_name = 'front_yard' ),
-                    ( 'front_yard', ),
-                )
+                self.assertEqual( self._live_stream_name( 'front_yard' ), 'front_yard' )
                 continue
         self.assertEqual( client.get_cameras.call_count, 1 )
 
@@ -248,17 +272,19 @@ class TestFrigateGatewayEntityLiveStream( _FrigateCameraMapTestBase ):
             has_video_stream = has_video_stream,
         )
 
-    def test_returns_go2rtc_stream_for_main_stream(self):
+    def test_returns_go2rtc_stream_for_video_quality(self):
         entity = self._make_camera_entity()
-        with self._patch_client( self._client_with_cameras() ):
-            video_stream = self.gateway.get_entity_video_stream( entity = entity )
-        self.assertEqual( video_stream.stream_type, VideoStreamType.GO2RTC )
-        self.assertEqual( video_stream.source_url,
-                          'ws://frigate.example/live/mse/api/ws?src=front_main' )
-        self.assertEqual(
-            video_stream.metadata[ VideoStreamMetadataKeys.AVAILABLE_STREAMS ],
-            [ 'front_main', 'front_sub' ],
-        )
+        for video_quality, expected_url in [
+                ( VideoQuality.FULL, 'ws://frigate.example/live/mse/api/ws?src=front_main' ),
+                ( VideoQuality.REDUCED, 'ws://frigate.example/live/mse/api/ws?src=front_sub' ),
+        ]:
+            with self.subTest( video_quality = video_quality ):
+                with self._patch_client( self._client_with_cameras() ):
+                    video_stream = self.gateway.get_entity_video_stream( entity = entity,
+                                                                         video_quality = video_quality )
+                self.assertEqual( video_stream.stream_type, VideoStreamType.GO2RTC )
+                self.assertEqual( video_stream.source_url, expected_url )
+            continue
 
     def test_returns_none_when_unavailable(self):
         client = self._client_with_cameras()

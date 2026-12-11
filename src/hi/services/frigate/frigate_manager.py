@@ -1,13 +1,14 @@
 from datetime import datetime, timedelta
 import logging
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.common.utils import str_to_bool
 
 from hi.apps.common.singleton_manager import SingletonManager
+from hi.apps.entity.enums import VideoQuality
 from hi.apps.system.aggregate_health_provider import AggregateHealthProvider
 from hi.apps.system.api_health_status_provider import ApiHealthStatusProvider
 from hi.apps.system.enums import HealthStatusType
@@ -202,7 +203,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
 
     def refresh_camera_map( self ) -> Dict[ str, FrigateCamera ]:
         """Cameras by name, parsed from ``get_cameras()``, skipping
-        malformed ones. Also kept for ``get_camera_stream_names()``, so
+        malformed ones. Also kept for ``get_live_stream_name()``, so
         page renders read the latest sync or monitor poll instead of
         calling Frigate."""
         camera_map = {}
@@ -233,12 +234,16 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
     async def get_camera_map_async( self ) -> Dict[ str, FrigateCamera ]:
         return await self.run_network_io( self.get_camera_map )
 
-    def get_camera_stream_names( self, camera_name : str ) -> Tuple[ str, ... ]:
-        """A camera's go2rtc stream names, main stream first, as of the
-        latest refresh. Never refreshes a stale map, so a render does not
-        wait on Frigate; with no refresh since the client was built (e.g.,
-        a render before the monitor's first poll), tries once. Frigate's
-        default names when that fails or the camera is unknown."""
+    def get_live_stream_name( self,
+                              camera_name    : str,
+                              video_quality  : VideoQuality ) -> str:
+        """The go2rtc stream to play for a camera at this quality, as of
+        the latest refresh (see ``FrigateCamera.live_stream_name``).
+        Never refreshes a stale map, so a render does not wait on
+        Frigate; with no refresh since the client was built (e.g., a
+        render before the monitor's first poll), tries once. Frigate's
+        default name when that fails, the camera is unknown, or none of
+        its streams is restreamed."""
         if ( self._camera_map_refreshed_at is None ) and ( not self._was_render_fetch_attempted ):
             # One attempt, not one per render; the monitor's polls retry.
             self._was_render_fetch_attempted = True
@@ -247,9 +252,10 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             except Exception as e:
                 logger.warning( f'Could not fetch Frigate cameras: {e}' )
         camera = self._camera_map.get( camera_name )
-        if camera is None:
-            return FrigateCamera.default_stream_names( camera_name = camera_name )
-        return camera.stream_names
+        stream_name = camera.live_stream_name( video_quality = video_quality ) if camera else None
+        if stream_name is None:
+            return FrigateCamera.default_stream_name( camera_name = camera_name )
+        return stream_name
 
     def get_events( self,
                     after        : Optional[ float ] = None,
@@ -302,16 +308,21 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
 
     # ---- Media URL helpers ------------------------------------------
 
-    def get_camera_snapshot_url( self, camera_name : str ) -> Optional[ str ]:
-        """Live-frame JPEG URL for a camera. Returns ``None`` when the
-        client isn't available."""
+    def get_camera_snapshot_url( self,
+                                 camera_name    : str,
+                                 video_quality  : VideoQuality = VideoQuality.FULL ) -> Optional[ str ]:
+        """Live-frame JPEG URL for a camera, scaled down for ``REDUCED``.
+        Returns ``None`` when the client isn't available."""
         client = self.frigate_client
         if client is None:
             return None
         path = FrigateApi.CAMERA_SNAPSHOT_PATH_TEMPLATE.format(
             camera_name = camera_name,
         )
-        return f'{client.base_url}{path}?_t={int(time.time())}'
+        params = {}
+        if video_quality == VideoQuality.REDUCED:
+            params[ FrigateApi.SNAPSHOT_HEIGHT_PARAM ] = FrigateApi.REDUCED_SNAPSHOT_HEIGHT
+        return self._media_url( client = client, path = path, params = params )
 
     def get_live_stream_url( self, stream_name : str ) -> Optional[ str ]:
         """go2rtc WebSocket URL for a stream, on the same host and path
@@ -342,7 +353,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         path = FrigateApi.EVENT_SNAPSHOT_PATH_TEMPLATE.format(
             event_id = event_id,
         )
-        return f'{client.base_url}{path}?_t={int(time.time())}'
+        return self._media_url( client = client, path = path )
 
     def get_recording_clip_url( self,
                                 camera_name     : str,
@@ -358,7 +369,18 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             start_epoch = f'{start_datetime.timestamp():.1f}',
             end_epoch = f'{end_datetime.timestamp():.1f}',
         )
-        return f'{client.base_url}{path}?_t={int(time.time())}'
+        return self._media_url( client = client, path = path )
+
+    @classmethod
+    def _media_url( cls,
+                    client  : FrigateClient,
+                    path    : str,
+                    params  : Optional[ Dict[ str, object ] ] = None ) -> str:
+        """URL of a Frigate image or clip, with a timestamp so the
+        browser fetches it fresh."""
+        query = { FrigateApi.CACHE_BUST_PARAM: int( time.time() ) }
+        query.update( params or {} )
+        return f'{client.base_url}{path}?{urlencode( query )}'
 
     @classmethod
     def _frigate_integration_key( cls ) -> IntegrationKey:
