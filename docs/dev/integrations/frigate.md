@@ -177,8 +177,8 @@ Camera entities always have `has_video_snapshot`, and `has_video_stream`
 when go2rtc restreams any of the camera's streams: sync checks for their
 names among the top-level `go2rtc.streams` of `/api/config`
 (`FrigateCamera.has_live_stream`). Other cameras are snapshot-only.
-Sync adds a camera to `updated_list` when any of these flags change, and
-adds a warning to `warning_list` on every sync unless
+Sync adds a camera to `updated_list` when any of these flags or its role
+attributes (below) change, and adds a warning to `warning_list` on every sync unless
 `FrigateCamera.live_stream_status()` is `OK`: when nothing is restreamed,
 or when the camera's full-size stream isn't. The model decides the status;
 the connector words the warning.

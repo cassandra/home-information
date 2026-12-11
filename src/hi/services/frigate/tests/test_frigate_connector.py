@@ -448,7 +448,8 @@ class TestFrigateStreamRoleAttributeSync( _FrigateSyncTestBase ):
 
 class TestFrigateCheckNeedsSync( _FrigateSyncTestBase ):
     """An existing camera counts as changed exactly when a sync would
-    update it, and a sync leaves nothing changed."""
+    update it; the sync then lists it as updated and leaves nothing
+    changed."""
 
     MAIN_SUB = { 'Main': 'front', 'Sub': 'front_sub' }
 
@@ -459,33 +460,42 @@ class TestFrigateCheckNeedsSync( _FrigateSyncTestBase ):
         self._set_attribute( 'Full-size stream', 'front_sub' )
         self._set_attribute( 'Preview stream', 'front' )
 
+    def _clear_preview_value( self ):
+        self._set_attribute( 'Preview stream', '' )
+
     def _delete_preview_attribute( self ):
         self._entity().attributes.get( name = 'Preview stream' ).delete()
 
     def test_camera_changed_when_a_sync_would_update_it(self):
+        # The last two cases also change the choices, so they do not
+        # isolate a branch of the check; they show the check and the
+        # sync agree after a role is chosen again.
         for label, synced_streams, edit_hi, streams, go2rtc_stream_names, expected_changed in [
                 ( 'in sync', self.MAIN_SUB, None, self.MAIN_SUB, None, False ),
-                ( 'user choice kept', self.MAIN_SUB, '_swap_roles', self.MAIN_SUB, None, False ),
+                ( 'user choice kept', self.MAIN_SUB, self._swap_roles, self.MAIN_SUB, None, False ),
                 ( 'restreaming change, live video still on',
                   self.MAIN_SUB, None, self.MAIN_SUB, [ 'front_sub' ], False ),
                 ( 'live video turned off', self.MAIN_SUB, None, self.MAIN_SUB, [], True ),
-                ( 'attribute missing', self.MAIN_SUB, '_delete_preview_attribute', self.MAIN_SUB, None, True ),
-                ( 'chosen stream gone', self.MAIN_SUB, None, { 'Main': 'front', 'Sub': 'front_low' }, None, True ),
-                ( 'one stream became two', { 'Main': 'front' }, None, self.MAIN_SUB, None, True ),
+                ( 'attribute missing', self.MAIN_SUB, self._delete_preview_attribute, self.MAIN_SUB, None, True ),
+                ( 'value only: blank', self.MAIN_SUB, self._clear_preview_value, self.MAIN_SUB, None, True ),
                 ( 'choices only', self.MAIN_SUB, None, dict( self.MAIN_SUB, Wide = 'front_wide' ), None, True ),
+                ( 'agreement: chosen stream gone',
+                  self.MAIN_SUB, None, { 'Main': 'front', 'Sub': 'front_low' }, None, True ),
+                ( 'agreement: one stream became two', { 'Main': 'front' }, None, self.MAIN_SUB, None, True ),
         ]:
             with self.subTest( label ):
                 Entity.objects.all().delete()
                 self._sync_camera( synced_streams )
                 if edit_hi:
-                    getattr( self, edit_hi )()
+                    edit_hi()
                 self._set_upstream_camera( streams, go2rtc_stream_names = go2rtc_stream_names )
 
                 delta = self._check()
                 self.assertEqual( delta.needs_sync, expected_changed )
                 self.assertEqual( len( delta.changed ), 1 if expected_changed else 0 )
 
-                self.synchronizer._sync_impl( is_initial_connect = False )
+                result = self.synchronizer._sync_impl( is_initial_connect = False )
+                self.assertEqual( result.updated_list, [ 'front' ] if expected_changed else [] )
                 self.assertFalse( self._check().needs_sync, 'nothing left after a sync' )
             continue
 

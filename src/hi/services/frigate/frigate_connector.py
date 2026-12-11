@@ -256,8 +256,10 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                                ) -> SyncDelta:
         entity_queryset = Entity.objects.filter(
             integration_id = FrigateMetaData.integration_id,
-            integration_name__startswith = prefix,
-        ).prefetch_related( 'attributes' )
+            integration_name__startswith = f'{prefix}.',
+        ).prefetch_related( FrigateStreamRoleAttributes.prefetch(
+            camera_names = [ camera.name for camera in integration_key_to_camera.values() ],
+        ))
         current_keys = set()
         changed_keys = set()
         for entity in entity_queryset:
@@ -300,6 +302,8 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             f'Found {len(integration_key_to_entity)} existing Frigate items.'
         )
 
+        primary_matched_keys = set( integration_key_to_entity )
+
         # Issue #281 reconnect pre-pass — any disconnected entity whose
         # previous identity matches an unmatched upstream camera is
         # reconnected in place and the main loop below treats it as
@@ -313,23 +317,33 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         created_entities = []
         for integration_key, camera in integration_key_to_camera.items():
             entity = integration_key_to_entity.get( integration_key )
+            is_entity_updated = False
             if entity:
-                self._update_entity( entity = entity,
-                                     camera = camera,
-                                     result = result )
+                is_entity_updated = self._update_entity( entity = entity,
+                                                         camera = camera,
+                                                         result = result )
             else:
                 entity = self._create_camera_entity( camera = camera,
                                                      result = result )
                 created_entities.append( entity )
-            stream_roles = FrigateStreamRoleAttributes.sync(
+            attribute_plan = FrigateStreamRoleAttributes.sync(
                 entity = entity,
                 camera = camera,
                 result = result,
             )
+            # Listed once, whichever part changed. A reconnected camera
+            # is listed as reconnected instead: its attributes are
+            # rebuilt along with it.
+            if ( integration_key in primary_matched_keys
+                 and ( is_entity_updated or attribute_plan.needs_update )):
+                result.updated_list.append( entity.name )
             # Every sync, not only on change: the condition persists
             # until fixed in Frigate, and the sync result is where the
             # operator looks.
-            live_stream_warning = self._live_stream_warning( camera = camera, stream_roles = stream_roles )
+            live_stream_warning = self._live_stream_warning(
+                camera = camera,
+                stream_roles = attribute_plan.stream_roles,
+            )
             if live_stream_warning:
                 result.warning_list.append( live_stream_warning )
             continue
@@ -487,11 +501,11 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     def _update_entity( self,
                         entity  : Entity,
                         camera  : FrigateCamera,
-                        result  : IntegrationSyncResult ):
+                        result  : IntegrationSyncResult ) -> bool:
         """Refresh integration-owned capability flags on an existing
-        camera entity. Like the ZM integration, ``entity.name`` is
-        treated as user-owned after creation: this method does not
-        touch it on update."""
+        camera entity, returning whether any changed. Like the ZM
+        integration, ``entity.name`` is treated as user-owned after
+        creation: this method does not touch it on update."""
         update_fields = []
         if self._is_live_video_changed( entity = entity, camera = camera ):
             entity.has_video_stream = camera.has_live_stream
@@ -507,8 +521,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             update_fields.append( 'video_snapshot_stream_fps' )
         if update_fields:
             entity.save( update_fields = update_fields )
-            result.updated_list.append( entity.name )
-        return
+        return bool( update_fields )
 
     @staticmethod
     def _is_live_video_changed( entity : Entity, camera : FrigateCamera ) -> bool:

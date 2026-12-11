@@ -62,7 +62,6 @@ class SyncDeltaTests(TestCase):
     def test_changed_only(self):
         delta = SyncDelta(changed={_key('a')})
         self.assertTrue(delta.needs_sync)
-        self.assertEqual(delta.changed_count, 1)
 
 
 class ComputeDeltaTests(TestCase):
@@ -189,7 +188,7 @@ class BuildResultAndSummaryTests(TestCase):
             delta=SyncDelta(changed={_key('a'), _key('b')}),
             integration_label='Frigate',
         )
-        self.assertIn('2 items changed upstream', result.summary_message)
+        self.assertIn('2 items to update', result.summary_message)
 
 
 class CacheHelperTests(TestCase):

@@ -256,7 +256,8 @@ class IntegrationSyncCheck:
             f'sync-check state recorded for {integration_id}: '
             f'needs_sync={result.needs_sync} '
             f'added={result.delta.added_count} '
-            f'removed={result.delta.removed_count}'
+            f'removed={result.delta.removed_count} '
+            f'changed={result.delta.changed_count}'
         )
         if cls._should_alarm( prior = prior, current = result ):
             # Alarm delivery failures must not break the cache write
@@ -455,5 +456,5 @@ class IntegrationSyncCheck:
             pieces.append( f'{delta.removed_count} {noun} removed upstream' )
         if delta.changed_count:
             noun = 'item' if delta.changed_count == 1 else 'items'
-            pieces.append( f'{delta.changed_count} {noun} changed upstream' )
+            pieces.append( f'{delta.changed_count} {noun} to update' )
         return f'{integration_label}: {", ".join(pieces)}.'

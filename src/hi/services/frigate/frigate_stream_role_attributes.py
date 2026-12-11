@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 import json
-from typing import Dict, Optional, Tuple
+from typing import Dict, FrozenSet, Iterable, Optional, Tuple
+
+from django.db.models import Prefetch
 
 from hi.apps.attribute.enums import AttributeType, AttributeValueType
 from hi.apps.entity.models import Entity, EntityAttribute
@@ -16,34 +18,20 @@ from .frigate_stream_roles import FrigateStreamRoles
 @dataclass(frozen=True)
 class FrigateStreamRoleAttributePlan:
     """What a sync would write to a camera's stream-role attributes,
-    worked out without writing anything. The sync applies it and the
-    sync check asks whether it would write at all, so the two cannot
-    disagree."""
-    stream_roles              : FrigateStreamRoles
-    value_range_str           : str
-    attribute_by_role         : Dict[ FrigateStreamRole, EntityAttribute ]
-    kept_stream_name_by_role  : Dict[ FrigateStreamRole, str ]
-
-    def is_kept( self, stream_role : FrigateStreamRole ) -> bool:
-        return bool( stream_role in self.kept_stream_name_by_role )
-
-    def is_value_changed( self, stream_role : FrigateStreamRole ) -> bool:
-        """Only a role that is not kept can change value."""
-        attribute = self.attribute_by_role.get( stream_role )
-        return bool( attribute is not None
-                     and attribute.value != self.stream_roles.stream_name_for_role( stream_role ))
-
-    def is_choices_changed( self, stream_role : FrigateStreamRole ) -> bool:
-        attribute = self.attribute_by_role.get( stream_role )
-        return bool( attribute is not None
-                     and attribute.value_range_str != self.value_range_str )
+    worked out before anything is written. The sync writes exactly
+    ``roles_to_write`` and the sync check asks whether there are any, so
+    the two cannot disagree. The role sets are fixed when the plan is
+    made, so they still describe the writes after the sync has changed
+    the attributes."""
+    stream_roles           : FrigateStreamRoles
+    value_range_str        : str
+    attribute_by_role      : Dict[ FrigateStreamRole, EntityAttribute ]
+    roles_to_write         : FrozenSet[ FrigateStreamRole ]
+    value_changed_roles    : FrozenSet[ FrigateStreamRole ]
 
     @property
     def needs_update(self) -> bool:
-        return any( stream_role not in self.attribute_by_role
-                    or self.is_value_changed( stream_role )
-                    or self.is_choices_changed( stream_role )
-                    for stream_role in FrigateStreamRole )
+        return bool( self.roles_to_write )
 
 
 class FrigateStreamRoleAttributes:
@@ -69,6 +57,7 @@ class FrigateStreamRoleAttributes:
         FrigateStreamRole.FULL_SIZE: 'full-size views',
         FrigateStreamRole.PREVIEW: 'previews',
     }
+    PREFETCH_TO_ATTR = 'frigate_stream_role_attributes'
 
     @classmethod
     def read_stream_roles( cls,
@@ -90,14 +79,17 @@ class FrigateStreamRoleAttributes:
     def sync( cls,
               entity  : Entity,
               camera  : FrigateCamera,
-              result  : IntegrationSyncResult ) -> FrigateStreamRoles:
-        """Create or refresh the camera's attributes and return the roles
-        they now hold."""
+              result  : IntegrationSyncResult ) -> FrigateStreamRoleAttributePlan:
+        """Create or refresh the camera's attributes. Returns the plan it
+        applied: ``stream_roles`` are the roles the attributes now hold,
+        and ``needs_update`` says whether anything was written."""
         plan = cls.plan( entity = entity, camera = camera )
         stream_roles = plan.stream_roles
 
-        written_roles = set()
-        for stream_role, stream_name in stream_roles.stream_name_by_role.items():
+        for stream_role in FrigateStreamRole:
+            if stream_role not in plan.roles_to_write:
+                continue
+            stream_name = stream_roles.stream_name_for_role( stream_role )
             attribute = plan.attribute_by_role.get( stream_role )
             if attribute is None:
                 cls._create_attribute(
@@ -107,29 +99,23 @@ class FrigateStreamRoleAttributes:
                     stream_name = stream_name,
                     value_range_str = plan.value_range_str,
                 )
-                written_roles.add( stream_role )
-            elif not plan.is_kept( stream_role ):
-                if attribute.value and ( attribute.value not in camera.configured_stream_names ):
-                    result.warning_list.append(
-                        f"{camera.qualified_name}: '{attribute.value}' is no longer one of its live streams."
-                        f" {attribute.name} is now '{stream_name}'."
-                    )
-                is_value_changed = plan.is_value_changed( stream_role )
-                if is_value_changed or plan.is_choices_changed( stream_role ):
-                    attribute.value = stream_name
-                    attribute.value_range_str = plan.value_range_str
-                    attribute.save( track_history = is_value_changed )
-                written_roles.add( stream_role )
-            elif plan.is_choices_changed( stream_role ):
-                attribute.value_range_str = plan.value_range_str
-                attribute.save( track_history = False )
+                continue
+            if attribute.value and ( attribute.value not in camera.configured_stream_names ):
+                result.warning_list.append(
+                    f"{camera.qualified_name}: '{attribute.value}' is no longer one of its live streams."
+                    f" {attribute.name} is now '{stream_name}'."
+                )
+            attribute.value = stream_name
+            attribute.value_range_str = plan.value_range_str
+            attribute.save( track_history = bool( stream_role in plan.value_changed_roles ))
             continue
 
         # Only a guess warns, and only when written. Recognized roles never
         # do, whatever their order: Frigate's first-listed stream is the one
         # its own UI plays by default, so users may list the sub stream first.
         written_guessed_roles = [ stream_role for stream_role in FrigateStreamRole
-                                  if stream_role in written_roles and stream_role in stream_roles.guessed_roles ]
+                                  if stream_role in plan.roles_to_write
+                                  and stream_role in stream_roles.guessed_roles ]
         if written_guessed_roles:
             plays = ' and '.join(
                 f"{cls.VIEWS_PHRASE_BY_ROLE[ stream_role ]} will play '{stream_roles.stream_name_for_role( stream_role )}'"
@@ -140,14 +126,14 @@ class FrigateStreamRoleAttributes:
                 f' so {plays}, by their order in live.streams.'
                 " Change this in the camera's attributes if it is wrong."
             )
-        return stream_roles
+        return plan
 
     @classmethod
     def plan( cls,
               entity  : Entity,
               camera  : FrigateCamera ) -> FrigateStreamRoleAttributePlan:
         """What ``sync`` would write for this camera. Reads the entity's
-        attributes from a prefetch when there is one."""
+        attributes from ``prefetch()`` when it was used."""
         configured_stream_names = camera.configured_stream_names
         attribute_by_role = cls._attribute_by_role( entity = entity, camera_name = camera.name )
         kept_stream_name_by_role = {
@@ -155,14 +141,44 @@ class FrigateStreamRoleAttributes:
             for stream_role, attribute in attribute_by_role.items()
             if cls._is_kept( attribute = attribute, configured_stream_names = configured_stream_names )
         }
-        return FrigateStreamRoleAttributePlan(
-            stream_roles = FrigateStreamRoles.from_configured_streams(
-                configured_streams = camera.configured_streams,
-                kept_stream_name_by_role = kept_stream_name_by_role,
-            ),
-            value_range_str = json.dumps( list( configured_stream_names )),
-            attribute_by_role = attribute_by_role,
+        stream_roles = FrigateStreamRoles.from_configured_streams(
+            configured_streams = camera.configured_streams,
             kept_stream_name_by_role = kept_stream_name_by_role,
+        )
+        value_range_str = json.dumps( list( configured_stream_names ))
+        # A kept role's value is fixed, so only its choices can change.
+        value_changed_roles = frozenset(
+            stream_role for stream_role, attribute in attribute_by_role.items()
+            if attribute.value != stream_roles.stream_name_for_role( stream_role )
+        )
+        choices_changed_roles = frozenset(
+            stream_role for stream_role, attribute in attribute_by_role.items()
+            if attribute.value_range_str != value_range_str
+        )
+        missing_roles = frozenset( FrigateStreamRole ) - frozenset( attribute_by_role )
+        return FrigateStreamRoleAttributePlan(
+            stream_roles = stream_roles,
+            value_range_str = value_range_str,
+            attribute_by_role = attribute_by_role,
+            roles_to_write = missing_roles | value_changed_roles | choices_changed_roles,
+            value_changed_roles = value_changed_roles,
+        )
+
+    @classmethod
+    def prefetch( cls, camera_names : Iterable[ str ] ) -> Prefetch:
+        """Loads only these cameras' stream-role attributes with their
+        entities, for ``plan()`` to read without a query per camera. For
+        read-only use: the sync queries instead, so its own writes are
+        never hidden by a stale prefetch."""
+        integration_key_strs = [
+            str( cls._integration_key( camera_name = camera_name, stream_role = stream_role ))
+            for camera_name in camera_names
+            for stream_role in FrigateStreamRole
+        ]
+        return Prefetch(
+            'attributes',
+            queryset = EntityAttribute.objects.filter( integration_key_str__in = integration_key_strs ),
+            to_attr = cls.PREFETCH_TO_ATTR,
         )
 
     @staticmethod
@@ -181,11 +197,14 @@ class FrigateStreamRoleAttributes:
             str( cls._integration_key( camera_name = camera_name, stream_role = stream_role )): stream_role
             for stream_role in FrigateStreamRole
         }
-        # all() rather than a filter, so a prefetch of the entity's
-        # attributes is used; a camera has only a few attributes.
+        attributes = getattr( entity, cls.PREFETCH_TO_ATTR, None )
+        if attributes is None:
+            attributes = entity.attributes.filter(
+                integration_key_str__in = list( role_by_integration_key_str ),
+            )
         return {
             role_by_integration_key_str[ attribute.integration_key_str ]: attribute
-            for attribute in entity.attributes.all()
+            for attribute in attributes
             if attribute.integration_key_str in role_by_integration_key_str
         }
 
