@@ -98,15 +98,13 @@ the same way Frigate's own live view does. Video is sent over a
 WebSocket rather than a long-lived web request, so all cameras can play
 at once, e.g., in a collection of every camera.
 
-- **HI** plays the streams listed in the camera's `live.streams` in
-  Frigate's configuration that go2rtc restreams, taking them in config
-  order: the first is the main stream, the second the sub stream.
-  (Frigate 0.15 has a single `live.stream_name`. With neither, **HI**
-  plays the go2rtc stream named after the camera.) List the main stream
-  first, as Frigate's own UI expects.
-- Small previews use the sub stream, when there is one, and a smaller still
-  image: collection tiles, the camera's pop-up, and row thumbnails. The
-  single-camera view and alerts use the main stream and full-size image.
+- Small previews (collection tiles, the camera's pop-up, row thumbnails)
+  play the camera's sub stream and show a smaller still image. The
+  single-camera view and alerts play the main stream. A camera with only
+  one stream uses it everywhere.
+- **HI** takes the first stream in the camera's `live.streams` as the main
+  stream and the second as the sub stream, as Frigate's own UI does, so
+  list the main stream first.
 - A camera with none of its streams restreamed by go2rtc (Frigate's
   `go2rtc` configuration) shows a still image refreshed every second
   instead. After changing Frigate's go2rtc configuration, click **UPDATE**
@@ -249,8 +247,7 @@ about).
 - Objects that become an alert only by staying in a zone (`loitering_time`)
   are not reported if they are no longer moving by then.
 - After **HI** restarts, movement from before the restart is not reported.
-- Live video has no sound, and **HI** chooses main or sub stream by view;
-  you cannot pick one yourself. It is not available over WebRTC.
+- Live video has no sound. It is not available over WebRTC.
 - No PTZ control.
 - No continuous-recording playback. Only event clips are played.
 - **HI** does not run any image analysis itself — all detection
