@@ -45,6 +45,8 @@ AVAILABLE_ICONS = {
     'eye',
     'eye-off',
     'forecast',
+    'fullscreen',
+    'fullscreen-exit',
     'history',
     'home',
     'info-circle',

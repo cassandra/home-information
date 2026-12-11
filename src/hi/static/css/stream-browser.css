@@ -135,6 +135,7 @@
 
 /* Video Container */
 .video-container {
+    position: relative;
     border: 2px solid var(--line-color);
     border-radius: 8px;
     overflow: hidden;
@@ -888,3 +889,162 @@
         animation: none !important;
     }
 }
+
+/* ==========================================
+   Full-Screen Video Toggle & Viewport Fill
+   ========================================== */
+
+html.hi-video-fullscreen-open,
+html.hi-video-fullscreen-open body {
+    overflow: hidden;
+}
+
+.hi-video-fullscreen-toggle {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 32px;
+    height: 32px;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.85;
+    transition: opacity 0.15s ease, background-color 0.15s ease,
+                transform 0.05s ease;
+    line-height: 1;
+    z-index: 2;
+
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+
+.hi-video-fullscreen-toggle::before {
+    content: '';
+    position: absolute;
+    top: -8px;
+    left: -8px;
+    right: -8px;
+    bottom: -8px;
+}
+
+.hi-video-fullscreen-toggle:hover,
+.hi-video-fullscreen-toggle:focus {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.75);
+    outline: none;
+}
+
+.hi-video-fullscreen-toggle:active {
+    background: rgba(0, 0, 0, 0.9);
+    transform: scale(0.92);
+}
+
+.hi-video-fullscreen-icon-enter,
+.hi-video-fullscreen-icon-exit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.hi-video-fullscreen-icon-exit {
+    display: none;
+}
+
+/* Hide enter control when live player shows the offline placeholder,
+   but keep exit visible if it went offline mid-fullscreen. */
+.hi-live-player:not([data-video-fullscreen-state])[data-state="offline"] .hi-video-fullscreen-toggle {
+    display: none;
+}
+
+/* Keep live-player fallback reason text clear of the top-right toggle. */
+.hi-live-player[data-video-fullscreen] .hi-live-player-reason {
+    right: 48px;
+}
+
+/* Shift event-history clip replay left so it stays clear of the
+   top-right full-screen toggle with full non-overlapping touch targets. */
+[data-video-fullscreen] .hi-video-clip-replay {
+    right: 56px;
+    z-index: 2;
+}
+
+.video-container[data-video-fullscreen-state] .hi-video-fullscreen-icon-enter {
+    display: none;
+}
+
+.video-container[data-video-fullscreen-state] .hi-video-fullscreen-icon-exit {
+    display: inline-flex;
+}
+
+.video-container[data-video-fullscreen-state] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    min-height: 0;
+    margin: 0 !important;
+    border: 0;
+    border-radius: 0;
+    background-color: var(--hi-video-letterbox-bg);
+}
+
+.video-container[data-video-fullscreen-state="fallback"] {
+    position: fixed;
+    inset: 0;
+    z-index: 1035;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+}
+
+.video-container[data-video-fullscreen-state] .hi-video-clip {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.video-container[data-video-fullscreen-state] img,
+.video-container[data-video-fullscreen-state] video {
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: auto;
+    object-fit: contain;
+}
+
+.video-container[data-video-fullscreen-state] .hi-video-fullscreen-toggle {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+}
+
+.video-container[data-video-fullscreen-state] .hi-video-clip-replay {
+    top: max(8px, env(safe-area-inset-top));
+    right: calc(56px + env(safe-area-inset-right));
+}
+
+.video-container[data-video-fullscreen-state] .hi-live-player-badge {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+}
+
+.hi-live-player[data-video-fullscreen-state] .hi-live-player-reason {
+    top: max(34px, calc(26px + env(safe-area-inset-top)));
+    left: max(8px, env(safe-area-inset-left));
+    right: calc(48px + env(safe-area-inset-right));
+}
+

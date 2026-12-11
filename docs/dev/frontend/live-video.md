@@ -44,7 +44,7 @@ The script has three parts:
 
 - **Transports** play one source URL into the `<video>` element and report `onLive`, `onUnsupported` (the browser can't decode the stream) or `onFailure`. `Go2rtcMseTransport` uses Media Source Extensions: it offers go2rtc the codecs the browser can decode, then appends the fMP4 segments go2rtc sends, keeping playback near the live edge and trimming old buffer.
 - **`LivePlayer`**, one per element, runs a transport while the player is active and decides the state shown.
-- **`LivePlayerRegistry`** owns lifecycle. It mounts players as content renders and destroys them before antinode removes their elements and on `pagehide`. It also tells them when the page is hidden (`visibilitychange`) or they are out of view (an `IntersectionObserver` with a 200px margin). It maps each `data-stream-type` value to a transport class in `transportsByStreamType`.
+- **`LivePlayerRegistry`** owns lifecycle. It mounts players as content renders and destroys them before antinode removes their elements and on `pagehide`. It also tells them when the page is hidden (`visibilitychange`) or they are out of view. A player is in view if either of two `IntersectionObserver`s sees it: one rooted at its scroll container with a 200px margin, so scrolling near the edge doesn't reconnect it, and a margin-free viewport observer, so a player that leaves its scroll container while still on screen (full screen, fixed positioning) keeps streaming. It maps each `data-stream-type` value to a transport class in `transportsByStreamType`.
 
 ### States
 
@@ -81,3 +81,13 @@ curl -s http://<frigate-host>:5000/api/go2rtc/streams
 ```
 
 Consumers with a `format_name` of `mse/fmp4` are browser players; `rtsp` ones are Frigate's own.
+
+## Full-Screen Toggle
+
+Single-camera live views (`console/panes/entity_video_pane.html`) and event history views (`console/panes/entity_video_sensor_history.html`) opt into an overlaid full-screen toggle (`console/panes/video_fullscreen_button.html`, `src/hi/static/js/video-fullscreen.js`) by marking `.video-container` with `data-video-fullscreen`. While full screen is active, the JS sets `data-video-fullscreen-state` to `native` or `fallback` on the container; CSS keys off that attribute. Other callers of `entity_live_view.html` (alerts, camera tiles, entity modals) and unavailable placeholders do not opt in.
+
+- **Container target**: Full screen targets the `.video-container` wrapper rather than the inner `<video>` or `<img>` so in-player overlays (badge, spinner, fallback reasons) and the clip replay button remain visible.
+- **Native vs fallback**: Uses `requestFullscreen()` / `exitFullscreen()` when `document.fullscreenEnabled` is true, and falls back to a fixed CSS viewport fill when element full screen is unavailable (notably iPhone Safari) or rejected. Both modes keep button state synced across `fullscreenchange`, `Escape`, and async antinode content swaps.
+- **Auto-view suppression**: Full screen is a brief-look feature, not a long-term monitoring view. While it is active, it counts as user activity: `video-fullscreen.js` registers a suppressor through `Hi.autoView.addSuppressor()`, so auto-view never swaps content out from under a full-screen container.
+- **Accepted native full-screen trade-off**: While the native Fullscreen API is active, the browser renders only the full-screen `.video-container` subtree in its top layer, hiding alert banners, alert modals, and the console lock overlay (alert audio still plays). The CSS fallback stacks below alert banners and modals.
+- **QUnit tests**: `src/hi/static/tests/test-video-fullscreen.js` covers native vs fallback selection, external `fullscreenchange` synchronization, rejection fallback, `Escape` handling, and antinode swap / detachment cleanup.

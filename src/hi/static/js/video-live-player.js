@@ -498,6 +498,8 @@
         players: new Map(),          // element -> LivePlayer
         scrollRoots: new Map(),      // element -> its scroll root at mount (null: the viewport)
         inViewObservers: new Map(),  // scroll root -> { observer, elementCount }
+        inViewStates: new Map(),     // element -> { inScrollRoot, inViewport }
+        viewportObserver: null,
 
         // Keyed by the string form of VideoStreamType.
         transportsByStreamType: {
@@ -558,16 +560,20 @@
         // One observer per scroll root, disconnected once it observes
         // nothing (e.g., its modal closed). The root is recorded at mount,
         // since an element being unmounted may already be detached.
+        //
+        // An element that leaves its scroll root's containing block chain
+        // while still on screen (native full screen in the top layer, or
+        // position: fixed) never intersects that root. A margin-free
+        // viewport observer covers that case; it still honors the scroll
+        // root's clipping, so a player scrolled out of view stays out.
         _observeInView: function( element ) {
             const root = element.closest( SCROLL_ROOT_SELECTOR );
             let rootObserver = this.inViewObservers.get( root );
             if ( ! rootObserver ) {
                 rootObserver = {
                     observer: new IntersectionObserver( ( entries ) => {
-                        entries.forEach( ( entry ) => {
-                            const player = this.players.get( entry.target );
-                            if ( player ) player.setInView( entry.isIntersecting );
-                        });
+                        entries.forEach( ( entry ) => this._updateInView(
+                            entry.target, { inScrollRoot: entry.isIntersecting }));
                     }, { root: root, rootMargin: IN_VIEW_ROOT_MARGIN }),
                     elementCount: 0,
                 };
@@ -576,11 +582,37 @@
             rootObserver.observer.observe( element );
             rootObserver.elementCount += 1;
             this.scrollRoots.set( element, root );
+            this.inViewStates.set( element, { inScrollRoot: false, inViewport: false });
+            if ( root !== null ) {
+                this._getViewportObserver().observe( element );
+            }
+        },
+
+        _getViewportObserver: function() {
+            if ( ! this.viewportObserver ) {
+                this.viewportObserver = new IntersectionObserver( ( entries ) => {
+                    entries.forEach( ( entry ) => this._updateInView(
+                        entry.target, { inViewport: entry.isIntersecting }));
+                });
+            }
+            return this.viewportObserver;
+        },
+
+        _updateInView: function( element, change ) {
+            const state = this.inViewStates.get( element );
+            const player = this.players.get( element );
+            if ( ! state || ! player ) return;
+            Object.assign( state, change );
+            player.setInView( state.inScrollRoot || state.inViewport );
         },
 
         _unobserveInView: function( element ) {
             const root = this.scrollRoots.get( element );
             this.scrollRoots.delete( element );
+            this.inViewStates.delete( element );
+            if ( this.viewportObserver ) {
+                this.viewportObserver.unobserve( element );
+            }
             const rootObserver = this.inViewObservers.get( root );
             if ( ! rootObserver ) return;
             rootObserver.observer.unobserve( element );

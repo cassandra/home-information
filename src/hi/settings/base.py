@@ -315,6 +315,7 @@ PIPELINE = {
                 'js/audio.js',
                 'js/video-timeline.js',
                 'js/video-live-player.js',
+                'js/video-fullscreen.js',
                 'js/attr.js',
                 'js/attr-dirty-tracking.js',
                 'js/attr-unsaved-guard.js',

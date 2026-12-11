@@ -2,15 +2,18 @@
 {% entity_video_stream entity video_quality as video_stream %}
 {% if video_stream and video_stream.source_url %}
 {% if video_stream.stream_type.is_go2rtc %}
-{% include "console/panes/video_live_player.html" with entity=entity video_stream=video_stream video_quality=video_quality %}
+{% include "console/panes/video_live_player.html" with entity=entity video_stream=video_stream video_quality=video_quality allow_fullscreen=allow_fullscreen %}
 {% else %}
-<div class="video-container">
+<div class="video-container"{% if allow_fullscreen %} data-video-fullscreen{% endif %}>
   {# ``data-video-stream`` opts this <img> into the connection         #}
   {# manager's force-close-on-unload lifecycle. ``.video-container``   #}
   {# on the parent is purely styling (also used by historical video   #}
   {# playback containers); the data attribute is the behavior marker. #}
   <img class="img-fluid" data-video-stream
        src="{{ video_stream.source_url }}" alt="{{ entity.name }} Live Video">
+  {% if allow_fullscreen %}
+  {% include "console/panes/video_fullscreen_button.html" only %}
+  {% endif %}
 </div>
 {% endif %}
 {% else %}
