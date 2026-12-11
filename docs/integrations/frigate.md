@@ -102,17 +102,23 @@ at once, e.g., in a collection of every camera.
   these and row thumbnails show a smaller still image. The single-camera
   view and alerts play the main stream. A camera with only one stream uses
   it everywhere.
-- **HI** takes the first stream in the camera's `live.streams` as the main
-  stream and the second as the sub stream, as Frigate's own UI does, so
-  list the main stream first.
+- HI works out which of a camera's streams is the main stream and which
+  the sub stream from their names in Frigate's `live.streams` (e.g.,
+  "Main" and "Sub", or a name ending in `_sub`), in whatever order they
+  are listed. When the names don't say, it takes them in listed order and
+  the update warns you to check.
+- Each camera's attributes show the choice as **Full-size stream** and
+  **Preview stream**. To change it, pick another stream there; updates
+  keep your choice. If a chosen stream is removed from Frigate, the next
+  update picks again and says so.
 - A camera with none of its streams restreamed by go2rtc (Frigate's
   `go2rtc` configuration) shows a still image refreshed every second
   instead. After changing Frigate's go2rtc configuration, click **UPDATE**
   on the integration's manage page.
 - Each update warns about a camera with none of its streams restreamed, or
-  whose first stream in `live.streams` isn't restreamed (full-size views
-  then play the first restreamed one). The warning repeats on every update until it
-  is fixed in Frigate.
+  whose full-size stream isn't restreamed (full-size views then play
+  another one). The warning repeats on every update until it is fixed in
+  Frigate.
 - A camera's video stops while it is scrolled out of view or the browser
   tab is hidden, and starts again when it comes back.
 - A badge in the corner shows what you are seeing:

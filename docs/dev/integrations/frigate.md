@@ -179,32 +179,61 @@ names among the top-level `go2rtc.streams` of `/api/config`
 (`FrigateCamera.has_live_stream`). Other cameras are snapshot-only.
 Sync adds a camera to `updated_list` when any of these flags change, and
 adds a warning to `warning_list` on every sync unless
-`FrigateCamera.live_stream_status` is `OK`: when nothing is restreamed,
-or when the first-listed stream isn't. The model decides the status; the
-connector words the warning.
-Warnings name streams by position in `live.streams`, not as main or sub.
+`FrigateCamera.live_stream_status()` is `OK`: when nothing is restreamed,
+or when the camera's full-size stream isn't. The model decides the status;
+the connector words the warning.
 `get_entity_video_stream()` returns a `VideoStreamType.GO2RTC` stream: the
 WebSocket URL of go2rtc's API, which Frigate's web server proxies at
 `/live/mse/api/ws?src=<stream>` on the Base URL's host (`http` maps to
 `ws`, `https` to `wss`). The browser player is generic, not
 Frigate-specific: see [Live Video](../frontend/live-video.md).
 
-- **Stream name.** The camera's configured stream names come from its
-  `live.streams` (label to go2rtc stream name, in config order; Frigate
-  0.16+), its single `live.stream_name` (0.15), or the camera name when
+- **Configured streams.** A camera's streams come from its `live.streams`
+  (label to go2rtc stream name, in config order; Frigate 0.16+), its
+  single `live.stream_name` (0.15, no label), or the camera name when
   there is neither, which is Frigate's default
-  (`FrigateCamera.configured_stream_names`).
+  (`FrigateCamera.configured_streams`, never empty).
   `FrigateCamera.restreamed_stream_names` keeps those go2rtc restreams.
-  `FrigateCamera.live_stream_name()` plays the first for `FULL` and the
-  second, if any, for `REDUCED` (see
-  [Video Quality](../frontend/live-video.md#video-quality)). Config order
-  is the only signal of which stream is the main one: labels are free
-  text, the API reports no resolution, and HI does not parse
-  `ffmpeg.inputs`. The camera name is played when the map is unavailable
-  or nothing is restreamed.
+- **Stream roles.** `FrigateStreamRoles` names the full-size stream,
+  played for `FULL`, and the preview stream, played for `REDUCED` (see
+  [Video Quality](../frontend/live-video.md#video-quality)); a one-stream
+  camera plays its stream in both. Frigate's API reports no resolution,
+  and config order only says which stream Frigate's own UI plays by
+  default, so `from_configured_streams()` first looks up each stream's
+  label in `ROLE_BY_LABEL`, then its name's suffix in
+  `ROLE_BY_NAME_SUFFIX` (exact entries, no case folding). A role nothing
+  identifies takes the first remaining stream; with nothing recognized,
+  config order decides and the roles are a guess
+  (`FrigateCamera.are_stream_roles_guessed`). HI does not parse
+  `ffmpeg.inputs` or probe streams.
+- **Role attributes.** `FrigateStreamRoleAttributes` keeps each camera's
+  roles in two `PREDEFINED`, editable ENUM entity attributes, **Full-size
+  stream** and **Preview stream**, found by integration key
+  (`camera.full_size_stream.<camera>`, `camera.preview_stream.<camera>`),
+  not by name. Their choices are the configured stream names. Each sync
+  (`sync()`, after the camera entity is created, updated or reconnected):
+  - creates a missing attribute with the recognized role;
+  - keeps a value whose stream is still configured, whether the sync or
+    the user chose it, refreshing only the choices;
+  - chooses again, with a warning, when the value's stream has left the
+    config.
+
+  A guess warns only when the sync writes it; recognized roles never warn,
+  whatever their order. Detaching a camera drops the attributes with the
+  other integration-owned ones, so a reconnect chooses again.
+- **Stream name.** `get_entity_video_stream()` reads the roles from the
+  attributes (one query, only for views that render a live stream), or
+  recognizes them from the config before the first sync.
+  `FrigateCamera.live_stream_name()` plays the role's stream if it is
+  restreamed, else the other role's, else any restreamed stream. An
+  attribute can name a stream that isn't restreamed; the status warning
+  covers that, and fixing go2rtc needs no new choice. The camera name is
+  played when the map is unavailable or nothing is restreamed.
 - **Snapshot size.** For `REDUCED`, `get_camera_snapshot_url()` adds
-  `h=<FrigateApi.REDUCED_SNAPSHOT_HEIGHT>` to `latest.jpg`, about the height
-  of a 640-wide sub stream, so a preview's poster matches its video.
+  `h=<FrigateApi.REDUCED_SNAPSHOT_HEIGHT>` to `latest.jpg`. Frigate takes
+  the still from its detect stream whichever stream plays, so `h` only
+  scales it; the player's fixed 16:9 box letterboxes poster and video
+  alike.
 - **No API call per render.** `get_entity_video_stream()` runs for every
   camera on every render, so it reads the cached camera map, kept current
   by syncs, sync checks and the monitor's polls (see [Polling](#polling)).
