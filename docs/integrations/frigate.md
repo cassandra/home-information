@@ -98,10 +98,10 @@ the same way Frigate's own live view does. Video is sent over a
 WebSocket rather than a long-lived web request, so all cameras can play
 at once, e.g., in a collection of every camera.
 
-- Small previews (collection tiles, the camera's pop-up, row thumbnails)
-  play the camera's sub stream and show a smaller still image. The
-  single-camera view and alerts play the main stream. A camera with only
-  one stream uses it everywhere.
+- Collection tiles and the camera's pop-up play the camera's sub stream;
+  these and row thumbnails show a smaller still image. The single-camera
+  view and alerts play the main stream. A camera with only one stream uses
+  it everywhere.
 - **HI** takes the first stream in the camera's `live.streams` as the main
   stream and the second as the sub stream, as Frigate's own UI does, so
   list the main stream first.

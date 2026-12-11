@@ -10,7 +10,7 @@
 <div class="hi-state-panel-camera hi-state-panel-camera--row">
 
   {% if entity.has_video_snapshot %}
-    {% entity_video_snapshot entity "reduced" as snapshot %}
+    {% entity_video_snapshot entity video_quality as snapshot %}
     {% if snapshot and snapshot.source_url %}
       {% cache_bust_url snapshot.source_url as snapshot_url %}
       <div class="row-thumb">

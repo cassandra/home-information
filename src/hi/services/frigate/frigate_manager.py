@@ -254,7 +254,7 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
         camera = self._camera_map.get( camera_name )
         stream_name = camera.live_stream_name( video_quality = video_quality ) if camera else None
         if stream_name is None:
-            return FrigateCamera.default_stream_names( camera_name = camera_name )[ 0 ]
+            return FrigateCamera.default_stream_name( camera_name = camera_name )
         return stream_name
 
     def get_events( self,

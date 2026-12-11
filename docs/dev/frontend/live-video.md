@@ -15,15 +15,12 @@ An entity may have either, both or neither. The console live view (`console/pane
 
 `VideoQuality` (`FULL`, the default, or `REDUCED`) says whether a view shows the camera large or as a small preview. It is a preference: an integration with a lower-resolution variant uses it for `REDUCED` (Frigate plays the camera's sub stream and scales its snapshot down), and others ignore it. Views choose a quality, never a stream: integrations do not see view names, and templates do not see stream names.
 
-Templates pass a quality name to the `entity_video_stream` and `entity_video_snapshot` tags (`video_tags.py`), which map it through `VIDEO_QUALITY_BY_NAME`. No name means `FULL`, as does an unknown one, which is logged. The name travels down the include chain as the optional `video_quality` parameter: `entity_live_view_w_link.html` → `entity_live_view.html` → `entity_video_stream.html` → `video_live_player.html`, covering the stream and every snapshot along the way.
+The quality is decided in Python, by display context: `StatePanelDispatcher.VIDEO_QUALITY_BY_DISPLAY_CONTEXT` maps each `DisplayContext` to a `VideoQuality` and puts it in every state panel's context as `video_quality`. Panel templates pass it to the `entity_video_stream` and `entity_video_snapshot` tags (`video_tags.py`), directly or down the include chain as the optional `video_quality` parameter: `entity_live_view_w_link.html` → `entity_live_view.html` → `entity_video_stream.html` → `video_live_player.html`, covering the stream and every snapshot along the way. Outside a state panel the variable is not set, and the tags use `FULL`.
 
 | View | Quality |
 |---|---|
-| Collection tile (`entity/state_panels/camera/tile.html`) | `reduced` |
-| Camera modal (`entity/state_panels/camera/modal.html`) | `reduced` |
-| Fallback modal (`entity/state_panels/fallback/modal.html`) | `reduced` |
-| Collection row thumbnail (`entity/state_panels/camera/row.html`, snapshot only) | `reduced` |
-| Single-camera live pane, alert live view | `full` (default) |
+| State panels: collection tiles and rows, entity modals | `REDUCED` |
+| Single-camera live pane, alert live view (not state panels) | `FULL` |
 
 Recorded clips have no quality choice.
 

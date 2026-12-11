@@ -232,10 +232,10 @@ class FrigateCamera:
         return self.restreamed_stream_names[ 0 ]
 
     @classmethod
-    def default_stream_names( cls, camera_name : str ) -> Tuple[ str, ... ]:
+    def default_stream_name( cls, camera_name : str ) -> str:
         """Without a ``live.streams`` mapping, Frigate plays the go2rtc
         stream named after the camera."""
-        return ( camera_name, )
+        return camera_name
 
     @classmethod
     def from_api_dict( cls, api_dict : Dict[ str, Any ] ) -> 'FrigateCamera':
@@ -274,7 +274,7 @@ class FrigateCamera:
         ``live.stream_name`` on 0.15."""
         live = config.get( FrigateApi.LIVE_FIELD )
         if not isinstance( live, dict ):
-            return cls.default_stream_names( camera_name = camera_name )
+            return ( cls.default_stream_name( camera_name = camera_name ), )
         streams = live.get( FrigateApi.STREAMS_FIELD )
         if isinstance( streams, dict ):
             stream_names = tuple(
@@ -284,7 +284,7 @@ class FrigateCamera:
         else:
             stream_name = live.get( FrigateApi.LIVE_STREAM_NAME_FIELD )
             stream_names = ( stream_name, ) if isinstance( stream_name, str ) and stream_name else ()
-        return stream_names or cls.default_stream_names( camera_name = camera_name )
+        return stream_names or ( cls.default_stream_name( camera_name = camera_name ), )
 
 
 @dataclass( frozen = True, order = True )

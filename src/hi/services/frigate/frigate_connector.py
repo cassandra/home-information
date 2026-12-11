@@ -62,10 +62,10 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                                  entity         : Entity,
                                  video_quality  : VideoQuality = VideoQuality.FULL ) -> Optional[ VideoStream ]:
         """Live go2rtc stream for the Frigate camera backing this entity:
-        the main stream for ``FULL``, the sub stream (if restreamed) for
-        ``REDUCED``. Returns ``None`` when the entity
-        isn't a Frigate camera with a video stream, or when the
-        integration client isn't ready."""
+        the first restreamed stream for ``FULL``, the second (else the
+        first) for ``REDUCED`` (see ``FrigateCamera.live_stream_name``).
+        Returns ``None`` when the entity isn't a Frigate camera with a
+        video stream, or when the integration client isn't ready."""
         if not entity.has_video_stream:
             return None
         if entity.integration_id != FrigateMetaData.integration_id:
@@ -99,10 +99,9 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                                    video_quality  : VideoQuality = VideoQuality.FULL ) -> Optional[ VideoSnapshot ]:
         """Live still-frame for the Frigate camera backing this entity
         (``/api/<camera>/latest.jpg``), scaled down for ``REDUCED``.
-        Returns ``None`` when the
-        entity isn't a Frigate camera, when ``has_video_snapshot`` is
-        off (operator opt-out), or when the integration client isn't
-        ready."""
+        Returns ``None`` when the entity isn't a Frigate camera, when
+        ``has_video_snapshot`` is off (operator opt-out), or when the
+        integration client isn't ready."""
         if not entity.has_video_snapshot:
             return None
         if entity.integration_id != FrigateMetaData.integration_id:

@@ -2,7 +2,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Set
 
-from hi.apps.entity.enums import DisplayContext, EntityStateRole, EntityType
+from hi.apps.entity.enums import DisplayContext, EntityStateRole, EntityType, VideoQuality
 from hi.apps.entity.state_panel_base import EntityStatePanel
 from hi.apps.entity.state_panel_registry import EntityStatePanelRegistry
 from hi.apps.monitor.display_data import EntityDisplayData, EntityStateDisplayData
@@ -59,6 +59,14 @@ class EntityStatePanelData:
 
 class StatePanelDispatcher:
 
+    # Every panel shape shows video as a preview; the single-camera
+    # pane, which shows it large, is not a panel.
+    VIDEO_QUALITY_BY_DISPLAY_CONTEXT = {
+        DisplayContext.MODAL : VideoQuality.REDUCED,
+        DisplayContext.ROW   : VideoQuality.REDUCED,
+        DisplayContext.TILE  : VideoQuality.REDUCED,
+    }
+
     @classmethod
     def build_state_panel_data(
             cls,
@@ -92,6 +100,7 @@ class StatePanelDispatcher:
             'entity_for_video'           : entity_display_data.entity_for_video,
             'display_only_svg_icon_item' : entity_display_data.display_only_svg_icon_item,
             'display_category'           : entity_display_data.display_category,
+            'video_quality'              : cls.VIDEO_QUALITY_BY_DISPLAY_CONTEXT[ display_context ],
         }
         # Resolve the panel's declared role-data template aliases against
         # the (filtered) by-role map. Absent optional roles resolve to
