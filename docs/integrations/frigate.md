@@ -98,10 +98,16 @@ the same way Frigate's own live view does. Video is sent over a
 WebSocket rather than a long-lived web request, so all cameras can play
 at once, e.g., in a collection of every camera.
 
-- **HI** plays the camera's main stream: the first entry of the camera's
-  `live.streams` in Frigate's configuration (`live.stream_name` on Frigate
-  0.15), or the go2rtc stream named after the camera when there is none.
-- A camera whose main stream isn't restreamed by go2rtc (Frigate's
+- **HI** plays the streams listed in the camera's `live.streams` in
+  Frigate's configuration that go2rtc restreams, taking them in config
+  order: the first is the main stream, the second the sub stream.
+  (Frigate 0.15 has a single `live.stream_name`. With neither, **HI**
+  plays the go2rtc stream named after the camera.) List the main stream
+  first, as Frigate's own UI expects.
+- Small previews use the sub stream, when there is one, and a smaller still
+  image: collection tiles, the camera's pop-up, and row thumbnails. The
+  single-camera view and alerts use the main stream and full-size image.
+- A camera with none of its streams restreamed by go2rtc (Frigate's
   `go2rtc` configuration) shows a still image refreshed every second
   instead. After changing Frigate's go2rtc configuration, click **UPDATE**
   on the integration's manage page.
@@ -243,8 +249,8 @@ about).
 - Objects that become an alert only by staying in a zone (`loitering_time`)
   are not reported if they are no longer moving by then.
 - After **HI** restarts, movement from before the restart is not reported.
-- Live video has no sound, and always plays the main stream (no choice
-  of a lower-resolution sub stream). It is not available over WebRTC.
+- Live video has no sound, and **HI** chooses main or sub stream by view;
+  you cannot pick one yourself. It is not available over WebRTC.
 - No PTZ control.
 - No continuous-recording playback. Only event clips are played.
 - **HI** does not run any image analysis itself — all detection

@@ -6,10 +6,26 @@ How a camera's video gets from an integration to the browser, and how to add a n
 
 An integration provides video through two independent gateway methods on its connector:
 
-- `get_entity_video_stream( entity )` returns a `VideoStream` (`hi/apps/entity/transient_models.py`): a `stream_type`, a `source_url` and `metadata`. Only for entities with `has_video_stream`.
-- `get_entity_video_snapshot( entity )` returns a `VideoSnapshot`: the URL of a still image. Only for entities with `has_video_snapshot`.
+- `get_entity_video_stream( entity, video_quality )` returns a `VideoStream` (`hi/apps/entity/transient_models.py`): a `stream_type`, a `source_url` and `metadata`. Only for entities with `has_video_stream`.
+- `get_entity_video_snapshot( entity, video_quality )` returns a `VideoSnapshot`: the URL of a still image. Only for entities with `has_video_snapshot`.
 
 An entity may have either, both or neither. The console live view (`console/panes/entity_live_view.html`) chooses by the flags: an entity with `has_video_stream` shows its stream, or the "Live Stream Unavailable" placeholder when the gateway returns none; otherwise it shows the snapshot, refreshed at the entity's `video_snapshot_stream_fps` when that is set. Falling back to the snapshot at runtime is the live player's job (below).
+
+## Video Quality
+
+`VideoQuality` (`FULL`, the default, or `REDUCED`) says whether a view shows the camera large or as a small preview. It is a preference: an integration with a lower-resolution variant uses it for `REDUCED` (Frigate plays the camera's sub stream and scales its snapshot down), and others ignore it. Views choose a quality, never a stream: integrations do not see view names, and templates do not see stream names.
+
+Templates pass a quality name to the `entity_video_stream` and `entity_video_snapshot` tags (`video_tags.py`), which map it through `VIDEO_QUALITY_BY_NAME`. No name means `FULL`, as does an unknown one, which is logged. The name travels down the include chain as the optional `video_quality` parameter: `entity_live_view_w_link.html` → `entity_live_view.html` → `entity_video_stream.html` → `video_live_player.html`, covering the stream and every snapshot along the way.
+
+| View | Quality |
+|---|---|
+| Collection tile (`entity/state_panels/camera/tile.html`) | `reduced` |
+| Camera modal (`entity/state_panels/camera/modal.html`) | `reduced` |
+| Fallback modal (`entity/state_panels/fallback/modal.html`) | `reduced` |
+| Collection row thumbnail (`entity/state_panels/camera/row.html`, snapshot only) | `reduced` |
+| Single-camera live pane, alert live view | `full` (default) |
+
+Recorded clips have no quality choice.
 
 ## Stream Types
 
