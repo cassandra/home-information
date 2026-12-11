@@ -38,7 +38,21 @@ git branch --list pr-$0
 
 - Merged: go to Cleanup.
 - Maintainer commits already pushed and the contributor has since replied or pushed: go to Follow-up round.
-- Otherwise: start at Phase 1.
+- Otherwise: run the Priority check, then start at Phase 1.
+
+### Priority check (new reviews only)
+
+PRs are reviewed in the priority order of their issues on the roadmap, and the maintainer may have started this review without checking. Before Phase 1:
+
+```bash
+gh issue view <linked-issue> --json title,labels,milestone,projectItems,assignees
+gh pr list --author <pr-author> --state open --json number,title,createdAt
+```
+
+Report the linked issue's roadmap status, labels and milestone, whether the PR author is assigned to it, and the author's other open PRs. If there is no linked issue, or the author was not assigned, say so. If the PR already has the `review-queued` label, the maintainer deferred it earlier; say so. Then ask whether to proceed or defer. The maintainer decides; do not judge priority alone.
+
+- **Defer:** draft the queued comment (see Writing for the contributor) and, once the maintainer approves, add the label with `gh pr edit $0 --add-label review-queued`. Then stop. The label marks PRs the maintainer has looked at and queued; `gh pr list --label review-queued` lists them.
+- **Proceed:** if the PR has the `review-queued` label, remove it (`gh pr edit $0 --remove-label review-queued`) and continue to Phase 1.
 
 ## Phase 1: Shape review (no checkout)
 
@@ -137,6 +151,7 @@ The maintainer does the UI checks. Problems found there go back through this loo
 | Tweak and wait | Changes the contributor might have opinions on, or requirement refinements | Push; post a comment; wait for their response |
 | Hybrid | Small changes plus larger items better owned by the contributor | Push the small ones; review comments for the rest |
 | Review only | Design problems or extensive changes | "Request changes" review with detailed feedback |
+| Deferred | Lower priority than the maintainer's current work | Short queued comment and `review-queued` label; no review yet |
 
 **What the maintainer does directly:** changes that do not alter the contributor's design, that a reasonable contributor would not dispute, and that would take longer to describe than to make. Purely mechanical refactors count, even large ones, when nothing else needs to go back to the contributor. Gaps in the original issue's requirements, discovered during review, are also the maintainer's to fill.
 
@@ -173,6 +188,7 @@ Draft the text; the maintainer edits and posts it.
 - Do not describe how the review was done when everything checked out; thoroughness is implied. Include review reasoning only when it explains a problem or a change.
 - Invite disagreement or alternatives, plus the wait window when there is one. Do not state the obvious ("it's still your PR").
 - Mention follow-up issues last, as optional reading.
+- A queued comment (Deferred) is short: thanks, reviews follow the issues' roadmap priority, and this one is queued. Promise no date. If the author was not assigned to the issue, point gently to the contributing guide's ask-to-be-assigned step.
 - Tense follows the posting order: a comment posted before approval says "I will approve and merge". A fast-track message goes in the approving review body (`gh pr review $0 --approve --body-file <file>`) and can say "I'm approving and merging". Tweak and wait uses a regular comment or a "Comment" review; review only uses "Request changes".
 
 ## Follow-up round
