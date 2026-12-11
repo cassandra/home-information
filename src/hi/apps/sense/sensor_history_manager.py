@@ -115,9 +115,8 @@ class SensorHistoryManager( Singleton ):
             latest_entry     : Optional[ _LatestSensorHistory ] ) -> bool:
         if latest_entry is None:
             return False
-        truncated_value = sensor_response.value[0:255] if sensor_response.value is not None else None
         return bool(
-            ( latest_entry.value == truncated_value )
+            ( latest_entry.value == sensor_response.history_value )
             and ( latest_entry.correlation_id == sensor_response.correlation_id )
         )
 

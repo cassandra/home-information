@@ -44,6 +44,13 @@ class SensorResponse:
         return json.dumps( self.to_dict() )
 
     @property
+    def history_value(self) -> Optional[str]:
+        """ The value as SensorHistory stores it, capped to the column length.
+            Persisted values go through this too, so comparisons against stored
+            history match. """
+        return self.value[0:255] if self.value is not None else None
+
+    @property
     def entity(self):
         return self.sensor.entity_state.entity
 
@@ -118,7 +125,7 @@ class SensorResponse:
             details = None
         return SensorHistory(
             sensor = self.sensor,
-            value = self.value[0:255],
+            value = self.history_value,
             response_datetime = self.timestamp,
             details = details,
             has_event_video_clip = self.has_event_video_clip,
