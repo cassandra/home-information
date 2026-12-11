@@ -89,13 +89,32 @@ Only moving objects with Alert severity show up in HI. Motion stays as set:
 an object added while it is Stationary appears already parked, as after a
 Frigate restart.
 
-The camera's **Has go2rtc stream** field (set when adding or editing the
-camera, not a control) lists it among Frigate's go2rtc streams, so HI
-gives it a live stream after the next sync. The simulator can't serve live
-video, so HI's player shows Reconnecting, then Snapshot after 20 seconds:
-this exercises the player's reconnect, fallback and suspend behavior, but
-not live playback, which needs a real Frigate. Off (the default), the
-camera is snapshot-only.
+The camera's **Stream setup** field (set when adding or editing the
+camera, not a control) picks the `live.streams` Frigate reports for it and
+which of them go2rtc restreams. HI picks it up at the next sync (**UPDATE**).
+The streams are `<camera_name>` and `<camera_name>_sub`.
+
+`live.streams` is the part of a Frigate camera's config that lists the
+go2rtc streams its live view may use (label to stream name, e.g., `Main:
+front`, `Sub: front_sub`). HI takes them in that order: the first for
+full-size views, the second for previews. Without the list, Frigate (and
+HI) use the one go2rtc stream named after the camera.
+
+| Stream setup | Exercises |
+|---|---|
+| Two streams (default) | Full-size views play the first stream, previews the second; no warning |
+| Two streams, sub listed first | The sub stream listed first: full-size views play it, with no warning (#518) |
+| Two streams, only the first restreamed | Previews fall back to the first stream; no warning |
+| Two streams, only the second restreamed | Sync warning that the first-listed stream isn't restreamed; full-size views play the second |
+| Two streams, none restreamed | Sync warning; snapshot polling with the SNAPSHOT badge |
+| One stream, named after the camera | No `live.streams`; that stream plays everywhere |
+| No live stream (snapshots only) | Sync warning; snapshot polling with the SNAPSHOT badge |
+
+The simulator can't serve live video, so where a stream is restreamed, HI's
+player shows Reconnecting, then Snapshot after 20 seconds. That exercises
+the player's reconnect, fallback and suspend behavior and which stream HI
+asks for (go2rtc `src=` in devtools), but not live playback, which needs a
+real Frigate.
 
 ## Profile seeding (`seed_sim_profiles`)
 

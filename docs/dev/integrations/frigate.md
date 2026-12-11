@@ -242,8 +242,10 @@ tracker does no I/O and is tested directly.
 Manual end-to-end testing uses the simulator
 (`src/hi/simulator/services/frigate/`). Each camera has two object slots,
 each with an object type and whether it is moving, and one severity. A
-camera can offer a go2rtc stream the simulator can't serve, to exercise
-the live player's failure paths; live playback needs a real Frigate. For
+camera's stream setup picks its `live.streams` and which of them go2rtc
+restreams, to exercise stream choice, sync warnings and the live player's
+failure paths (the simulator can't serve the streams); live playback
+needs a real Frigate. For
 the operator workflow and profile descriptions, see
 [`docs/dev/testing/test-simulator.md`](../testing/test-simulator.md).
 
