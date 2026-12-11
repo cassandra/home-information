@@ -147,8 +147,8 @@ class IntegrationSyncPreviewResult(IntegrationSyncResult):
     """Preview-time result for a sync that has not been executed.
 
     Shape-compatible with ``IntegrationSyncResult`` so the result-modal
-    partials render either. The ``created_list`` / ``detached_list`` /
-    ``removed_list`` entries are ``IntegrationSyncItem`` instances
+    partials render either. The ``created_list`` / ``updated_list`` /
+    ``detached_list`` / ``removed_list`` entries are ``IntegrationSyncItem`` instances
     rather than names, so the preview can show each item's
     integration key alongside its HI name.
 
@@ -158,6 +158,7 @@ class IntegrationSyncPreviewResult(IntegrationSyncResult):
     preview is full-fidelity and has nothing to caveat.
     """
     created_list: List[IntegrationSyncItem] = field(default_factory=list)
+    updated_list: List[IntegrationSyncItem] = field(default_factory=list)
     detached_list: List[IntegrationSyncItem] = field(default_factory=list)
     removed_list: List[IntegrationSyncItem] = field(default_factory=list)
     approximation_message: Optional[str] = None

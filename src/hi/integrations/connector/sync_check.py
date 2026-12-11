@@ -19,7 +19,8 @@ zero-delta result with a current timestamp so the UI can show
 State is stored via ``django.core.cache`` (Redis-backed in
 production); no DB model. Frozen dataclasses pickle cleanly through
 the cache backend, so no custom serialization is needed; the cache
-TTL bounds the impact of any class rename.
+key is versioned against shape changes, and the cache TTL bounds the
+impact of any class rename.
 """
 
 import logging
@@ -58,8 +59,10 @@ class SyncDelta:
     synchronizer's ``check_needs_sync()`` returns. Integration-
     agnostic; the convention is that ``added`` contains keys upstream
     but not in HI, and ``removed`` contains keys in HI but not
-    upstream. Update detection (key-present-on-both-sides but content
-    changed) is not modeled.
+    upstream. ``changed`` contains keys on both sides whose HI item a
+    sync would update; only the integration knows what its sync
+    writes, so it supplies these keys itself (empty when it does not
+    detect updates).
 
     Both sets contain ``IntegrationKey`` instances so comparison and
     hashing automatically apply the canonical normalization
@@ -74,6 +77,7 @@ class SyncDelta:
     """
     added       : Set[ IntegrationKey ]         = field( default_factory = set )
     removed     : Set[ IntegrationKey ]         = field( default_factory = set )
+    changed     : Set[ IntegrationKey ]         = field( default_factory = set )
     added_names : Dict[ IntegrationKey, str ]   = field( default_factory = dict )
 
     @property
@@ -85,8 +89,12 @@ class SyncDelta:
         return len( self.removed )
 
     @property
+    def changed_count(self) -> int:
+        return len( self.changed )
+
+    @property
     def needs_sync(self) -> bool:
-        return bool( self.added or self.removed )
+        return bool( self.added or self.removed or self.changed )
 
 
 @dataclass(frozen=True)
@@ -128,7 +136,10 @@ class IntegrationSyncCheck:
     NAG_INTERVAL_SECS = 24 * 60 * 60
 
     _CACHE_TTL_SECS = INTERVAL_SECS * 2
-    _CACHE_KEY_PREFIX = 'integrations:sync_check:'
+    # Versioned: unpickling an entry cached before a field was added
+    # yields an object without that field, so bump the version
+    # whenever SyncDelta or SyncCheckResult changes shape.
+    _CACHE_KEY_PREFIX = 'integrations:sync_check:v2:'
 
     @classmethod
     def _cache_key( cls, integration_id : str ) -> str:
@@ -138,6 +149,7 @@ class IntegrationSyncCheck:
     def compute_delta( upstream_keys         : Set[ IntegrationKey ],
                        current_keys          : Set[ IntegrationKey ],
                        upstream_key_to_name  : Optional[ Dict[ IntegrationKey, str ] ] = None,
+                       changed_keys          : Optional[ Set[ IntegrationKey ] ] = None,
                        ) -> SyncDelta:
         """
         Pure utility for integrations whose check reduces to comparing
@@ -155,12 +167,19 @@ class IntegrationSyncCheck:
 
         ``upstream_key_to_name``, when given, names the added items
         for the sync preview (see ``SyncDelta.added_names``).
+
+        ``changed_keys``, when given, are the keys whose HI item a sync
+        would update. Only keys present on both sides are kept, so an
+        item cannot be both changed and added or removed.
         """
-        added = set( upstream_keys ) - set( current_keys )
+        upstream_keys = set( upstream_keys )
+        current_keys = set( current_keys )
+        added = upstream_keys - current_keys
         upstream_key_to_name = upstream_key_to_name or {}
         return SyncDelta(
             added       = added,
-            removed     = set( current_keys ) - set( upstream_keys ),
+            removed     = current_keys - upstream_keys,
+            changed     = set( changed_keys or () ) & upstream_keys & current_keys,
             added_names = {
                 key: upstream_key_to_name[ key ] for key in added if upstream_key_to_name.get( key )
             },
@@ -338,6 +357,7 @@ class IntegrationSyncCheck:
             detail_attrs = {
                 'Added'        : str( result.delta.added_count ),
                 'Removed'      : str( result.delta.removed_count ),
+                'Changed'      : str( result.delta.changed_count ),
                 'Last Checked' : result.last_checked_at.strftime(
                     '%Y-%m-%d %H:%M:%S',
                 ),
@@ -433,4 +453,7 @@ class IntegrationSyncCheck:
         if delta.removed_count:
             noun = 'item' if delta.removed_count == 1 else 'items'
             pieces.append( f'{delta.removed_count} {noun} removed upstream' )
+        if delta.changed_count:
+            noun = 'item' if delta.changed_count == 1 else 'items'
+            pieces.append( f'{delta.changed_count} {noun} changed upstream' )
         return f'{integration_label}: {", ".join(pieces)}.'
