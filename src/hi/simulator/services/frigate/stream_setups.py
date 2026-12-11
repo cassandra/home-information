@@ -4,7 +4,9 @@ in what order, and which of them go2rtc restreams. Each setup exercises
 one way HI chooses a stream or reports a missing one.
 
 A camera's streams are ``<camera_name>`` (labelled "Main") and
-``<camera_name>_sub`` (labelled "Sub"). The simulator cannot serve
+``<camera_name>_sub`` (labelled "Sub"), which HI recognizes, or
+``<camera_name>_a`` (labelled "A") and ``<camera_name>_b`` (labelled
+"B"), which it does not. The simulator cannot serve
 either stream (no WebSockets), so a restreamed stream makes HI show
 Reconnecting, then Snapshot.
 """
@@ -21,10 +23,14 @@ class FrigateStreamSetup:
 
     MAIN_LABEL  = 'Main'
     SUB_LABEL   = 'Sub'
+    A_LABEL     = 'A'
+    B_LABEL     = 'B'
 
     STREAM_NAME_SUFFIX_BY_LABEL = {
         MAIN_LABEL : '',
         SUB_LABEL  : '_sub',
+        A_LABEL    : '_a',
+        B_LABEL    : '_b',
     }
 
     @classmethod
@@ -51,6 +57,8 @@ class FrigateStreamSetup:
 
 MAIN = FrigateStreamSetup.MAIN_LABEL
 SUB = FrigateStreamSetup.SUB_LABEL
+A = FrigateStreamSetup.A_LABEL
+B = FrigateStreamSetup.B_LABEL
 
 DEFAULT_STREAM_SETUP_ID = 'two_streams'
 
@@ -64,6 +72,11 @@ STREAM_SETUP_BY_ID : Dict[ str, FrigateStreamSetup ] = {
         label = 'Two streams, sub listed first',
         listed_streams = ( SUB, MAIN ),
         restreamed_streams = ( MAIN, SUB ),
+    ),
+    'two_streams_unrecognized': FrigateStreamSetup(
+        label = 'Two streams, unrecognized labels and names',
+        listed_streams = ( A, B ),
+        restreamed_streams = ( A, B ),
     ),
     'first_only_restreamed': FrigateStreamSetup(
         label = 'Two streams, only the first restreamed',

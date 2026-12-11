@@ -25,6 +25,7 @@ from .frigate_controller import FrigateController
 from .frigate_manager import FrigateManager
 from .frigate_metadata import FrigateMetaData
 from .frigate_models import FrigateCamera
+from .frigate_stream_roles import FrigateStreamRoles
 from .frigate_mixins import FrigateMixin
 from .monitors import FrigateMonitor
 
@@ -63,8 +64,8 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                                  entity         : Entity,
                                  video_quality  : VideoQuality = VideoQuality.FULL ) -> Optional[ VideoStream ]:
         """Live go2rtc stream for the Frigate camera backing this entity:
-        the first restreamed stream for ``FULL``, the second (else the
-        first) for ``REDUCED`` (see ``FrigateCamera.live_stream_name``).
+        its full-size stream for ``FULL``, its preview stream for
+        ``REDUCED`` (see ``FrigateCamera.live_stream_name``).
         Returns ``None`` when the entity isn't a Frigate camera with a
         video stream, or when the integration client isn't ready."""
         if not entity.has_video_stream:
@@ -305,9 +306,14 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             # Every sync, not only on change: the condition persists
             # until fixed in Frigate, and the sync result is where the
             # operator looks.
-            live_stream_warning = self._live_stream_warning( camera = camera )
-            if live_stream_warning:
-                result.warning_list.append( live_stream_warning )
+            stream_roles = camera.recognized_stream_roles
+            for warning in [
+                    self._stream_roles_warning( camera = camera, stream_roles = stream_roles ),
+                    self._live_stream_warning( camera = camera, stream_roles = stream_roles ),
+            ]:
+                if warning:
+                    result.warning_list.append( warning )
+                continue
             continue
 
         for integration_key, entity in integration_key_to_entity.items():
@@ -437,22 +443,41 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         return entity
 
     @staticmethod
-    def _live_stream_warning( camera : FrigateCamera ) -> Optional[ str ]:
+    def _stream_roles_warning( camera        : FrigateCamera,
+                               stream_roles  : FrigateStreamRoles ) -> Optional[ str ]:
+        """Sync-result text for a camera whose stream roles are a guess
+        from config order; None when a label or name was recognized.
+        Recognized roles never warn, whatever the order: users may list
+        the sub stream first so Frigate's own UI plays it by default."""
+        if not camera.are_stream_roles_guessed:
+            return None
+        return (
+            f'{camera.qualified_name}: could not tell which live stream is full size,'
+            f" so full-size views will play '{stream_roles.full_size_stream_name}'"
+            f" and previews '{stream_roles.preview_stream_name}', in config order."
+        )
+
+    @staticmethod
+    def _live_stream_warning( camera        : FrigateCamera,
+                              stream_roles  : FrigateStreamRoles ) -> Optional[ str ]:
         """Sync-result text for a camera whose live video does not play
-        from its first-listed stream; None when it does. Names streams
-        by position, never as main or sub (``FrigateLiveStreamStatus``)."""
-        live_stream_status = camera.live_stream_status
+        from its full-size stream; None when it does."""
+        live_stream_status = camera.live_stream_status( stream_roles = stream_roles )
         if live_stream_status == FrigateLiveStreamStatus.NONE_RESTREAMED:
             stream_names = ', '.join( f"'{stream_name}'" for stream_name in camera.configured_stream_names )
             return (
                 f'{camera.qualified_name}: none of its live streams ({stream_names})'
                 ' is restreamed by go2rtc. Live view will use snapshots.'
             )
-        if live_stream_status == FrigateLiveStreamStatus.FIRST_NOT_RESTREAMED:
+        if live_stream_status == FrigateLiveStreamStatus.FULL_SIZE_NOT_RESTREAMED:
+            fallback_stream_name = camera.live_stream_name(
+                video_quality = VideoQuality.FULL,
+                stream_roles = stream_roles,
+            )
             return (
-                f"{camera.qualified_name}: '{camera.configured_stream_names[ 0 ]}',"
-                ' listed first in live.streams, is not restreamed by go2rtc.'
-                f" Full-size views will play '{camera.restreamed_stream_names[ 0 ]}' instead."
+                f"{camera.qualified_name}: '{stream_roles.full_size_stream_name}',"
+                ' chosen for full-size views, is not restreamed by go2rtc.'
+                f" Full-size views will play '{fallback_stream_name}' instead."
             )
         return None
 

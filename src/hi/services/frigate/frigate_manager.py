@@ -29,6 +29,7 @@ from .frigate_client import FrigateClient
 from .frigate_client_factory import FrigateClientFactory
 from .frigate_metadata import FrigateMetaData
 from .frigate_models import FrigateCamera, FrigateVersion
+from .frigate_stream_roles import FrigateStreamRoles
 
 logger = logging.getLogger(__name__)
 
@@ -236,9 +237,11 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
 
     def get_live_stream_name( self,
                               camera_name    : str,
-                              video_quality  : VideoQuality ) -> str:
+                              video_quality  : VideoQuality,
+                              stream_roles   : Optional[ FrigateStreamRoles ] = None ) -> str:
         """The go2rtc stream to play for a camera at this quality, as of
-        the latest refresh (see ``FrigateCamera.live_stream_name``).
+        the latest refresh (see ``FrigateCamera.live_stream_name``). The
+        roles default to those recognized from the camera's config.
         Never refreshes a stale map, so a render does not wait on
         Frigate; with no refresh since the client was built (e.g., a
         render before the monitor's first poll), tries once. Frigate's
@@ -252,7 +255,12 @@ class FrigateManager( SingletonManager, AggregateHealthProvider, ApiHealthStatus
             except Exception as e:
                 logger.warning( f'Could not fetch Frigate cameras: {e}' )
         camera = self._camera_map.get( camera_name )
-        stream_name = camera.live_stream_name( video_quality = video_quality ) if camera else None
+        stream_name = None
+        if camera:
+            stream_name = camera.live_stream_name(
+                video_quality = video_quality,
+                stream_roles = stream_roles or camera.recognized_stream_roles,
+            )
         if stream_name is None:
             return FrigateCamera.default_stream_name( camera_name = camera_name )
         return stream_name

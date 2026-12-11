@@ -217,7 +217,7 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
         self.assertEqual( len( result.warning_list ), 1 )
         self.assertIn( 'front_yard', result.warning_list[ 0 ] )
 
-    def test_sync_warns_when_first_listed_stream_is_not_restreamed(self):
+    def test_sync_warns_when_full_size_stream_is_not_restreamed(self):
         config = { 'live': { 'streams': { 'Main': 'front_yard', 'Sub': 'front_yard_sub' } } }
         for go2rtc_stream_names, expected_warning_count in [
                 ( [ 'front_yard', 'front_yard_sub' ], 0 ),
@@ -226,6 +226,20 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
             with self.subTest( go2rtc_stream_names = go2rtc_stream_names ):
                 self._set_upstream_cameras( [ ( 'front_yard', config ) ],
                                             go2rtc_stream_names = go2rtc_stream_names )
+                result = self.synchronizer._sync_impl( is_initial_connect = False )
+                self.assertEqual( len( result.warning_list ), expected_warning_count )
+            continue
+
+    def test_sync_warns_only_when_stream_roles_are_guessed(self):
+        for streams, expected_warning_count in [
+                ( { 'Main': 'front_yard', 'Sub': 'front_yard_sub' }, 0 ),
+                ( { 'Sub': 'front_yard_sub', 'Main': 'front_yard' }, 0 ),
+                ( { 'B': 'front_yard_b', 'A': 'front_yard_a' }, 1 ),
+                ( { 'A': 'front_yard' }, 0 ),
+        ]:
+            with self.subTest( streams = streams ):
+                self._set_upstream_cameras( [ ( 'front_yard', { 'live': { 'streams': streams } } ) ],
+                                            go2rtc_stream_names = list( streams.values() ) )
                 result = self.synchronizer._sync_impl( is_initial_connect = False )
                 self.assertEqual( len( result.warning_list ), expected_warning_count )
             continue
