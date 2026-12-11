@@ -111,7 +111,9 @@ HI) use the one go2rtc stream named after the camera.
 | No live stream (snapshots only) | Sync warning; snapshot polling with the SNAPSHOT badge |
 
 The simulator can't serve live video, so where a stream is restreamed, HI's
-player shows Reconnecting, then Snapshot after 20 seconds. That exercises
+player shows Reconnecting, then Snapshot after about 30 seconds (the
+first failed retry once it has been unreachable for 20 seconds; re-rendering
+or scrolling the camera out of view starts the wait over). That exercises
 the player's reconnect, fallback and suspend behavior and which stream HI
 asks for (go2rtc `src=` in devtools), but not live playback, which needs a
 real Frigate.
