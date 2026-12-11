@@ -120,13 +120,19 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
     def _reset_dedupe_if_security_level_changed(
             self,
             current_security_level : SecurityLevel ) -> None:
+        """
+        Dedupe state recorded under one security level does not apply
+        under another, since each level selects a different set of
+        AlarmActions. On a change to an active level, recent events are
+        cleared so a match suppressed earlier can alarm now, and recent
+        transitions are cleared so matches from before the change cannot
+        fire on the next unrelated sensor update. A change to OFF keeps
+        both, since nothing alarms under OFF and normal dedupe of
+        EventHistory and ControlActions should continue.
+        """
         if ( ( self._last_security_level is not None )
              and ( current_security_level != SecurityLevel.OFF )
              and ( current_security_level != self._last_security_level ) ):
-            # Rules matched while DISABLED (or under another security level)
-            # may not have fired an AlarmAction yet. Clearing _recent_transitions
-            # alongside _recent_events prevents stale pre-transition matches
-            # from re-firing on unrelated sensor updates within event_window_secs.
             self._recent_events.clear()
             self._recent_transitions.clear()
         self._last_security_level = current_security_level
