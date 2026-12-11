@@ -214,7 +214,7 @@
 
         SELECTOR: 'img[data-video-stream], img[data-video-clip], img[data-video-snapshot]',
         PLACEHOLDER_CLASS: 'video-load-error-placeholder',
-        REGISTERED_FLAG: 'videoErrorHandlerRegistered',
+        registeredElements: new WeakSet(),
 
         // First-frame watchdog. Some upstream failures (ZM camera
         // unreachable, HA endpoint hung) leave the TCP connection open
@@ -253,8 +253,8 @@
 
         register: function( element ) {
             if ( ! element ) return;
-            if ( element.dataset[ this.REGISTERED_FLAG ] ) return;
-            element.dataset[ this.REGISTERED_FLAG ] = '1';
+            if ( this.registeredElements.has( element )) return;
+            this.registeredElements.add( element );
             const handler = this;
             element.addEventListener( 'error', function() {
                 handler._clearFirstLoadWatchdog( element );

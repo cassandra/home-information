@@ -12,19 +12,11 @@
     
     <!-- Dependencies -->
     <script src="../js/jquery-3.7.0.min.js"></script>
+    <script src="../js/cookie.js"></script>
+    <script src="../js/antinode.js"></script>
     
     <!-- Mock external dependencies that modules might use -->
     <script>
-        // Mock antinode functionality for auto-view.js
-        window.AN = {
-            loadAsyncContent: function(options) {
-                // Mock antinode functionality
-                if (options.error) {
-                    setTimeout(() => options.error({ status: 404 }, {}, 'Not Found'), 10);
-                }
-            }
-        };
-        
         // Mock HiClientConfig that main.js expects
         window.HiClientConfig = {
             DEBUG: false,

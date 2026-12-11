@@ -479,5 +479,162 @@
             }, 110);
         });
     });
+
+    // ===== ANTINODE LIFECYCLE ON REVERT TESTS =====
+    QUnit.module('AutoView Revert Lifecycle', function(hooks) {
+        let originalMainSelector;
+
+        hooks.beforeEach(function() {
+            originalMainSelector = Hi.MAIN_AREA_SELECTOR;
+            Hi.autoView.resetTransientState();
+        });
+
+        hooks.afterEach(function() {
+            Hi.MAIN_AREA_SELECTOR = originalMainSelector;
+            Hi.autoView.resetTransientState();
+            if ( Hi.liveVideo && Hi.liveVideo.LivePlayerRegistry ) {
+                Hi.liveVideo.LivePlayerRegistry.cleanup();
+            }
+        });
+
+        QUnit.test('AN.replaceContent runs beforeContentRemoval before swap and afterAsyncRender after swap', function(assert) {
+            const fixture = document.getElementById( 'qunit-fixture' );
+            const container = document.createElement( 'div' );
+            container.id = 'test-an-replace-target';
+            container.innerHTML = '<div class="outgoing-node">Outgoing</div>';
+            fixture.appendChild( container );
+
+            const events = [];
+            let sawOutgoingInDom = false;
+            let sawRestoredInDom = false;
+
+            AN.addBeforeContentRemovalFunction( function( $subtree ) {
+                if ( $subtree && $subtree[0] === container ) {
+                    events.push( 'before' );
+                    sawOutgoingInDom = Boolean( $subtree[0].querySelector( '.outgoing-node' ) );
+                }
+            });
+            AN.addAfterAsyncRenderFunction( function() {
+                if ( container.querySelector( '.restored-node' ) && events.includes( 'before' ) ) {
+                    events.push( 'after' );
+                    sawRestoredInDom = true;
+                }
+            });
+
+            AN.replaceContent( container, '<div class="restored-node">Restored</div>' );
+
+            assert.deepEqual( events, [ 'before', 'after' ], 'hooks run in removal-then-render order' );
+            assert.true( sawOutgoingInDom, 'beforeContentRemoval sees outgoing nodes still in DOM' );
+            assert.true( sawRestoredInDom, 'afterAsyncRender sees newly inserted nodes in DOM' );
+            assert.strictEqual( container.querySelector( '.outgoing-node' ), null, 'outgoing markup replaced' );
+        });
+
+        QUnit.test('revertToOriginalView runs antinode removal and render hooks and reconciles live players', function(assert) {
+            const fixture = document.getElementById( 'qunit-fixture' );
+            const mainArea = document.createElement( 'div' );
+            mainArea.id = 'test-auto-view-main';
+            fixture.appendChild( mainArea );
+            Hi.MAIN_AREA_SELECTOR = '#test-auto-view-main';
+
+            let removedOutgoing = false;
+            let renderedRestored = false;
+            AN.addBeforeContentRemovalFunction( function( $subtree ) {
+                if ( $subtree && $subtree.find( '.transient-marker' ).length > 0 ) {
+                    removedOutgoing = true;
+                }
+            });
+            AN.addAfterAsyncRenderFunction( function() {
+                if ( mainArea.querySelector( '.original-marker' ) ) {
+                    renderedRestored = true;
+                }
+            });
+
+            // Simulate active transient view containing a mounted LivePlayer and
+            // saved originalContent containing a serialized LivePlayer with stale attributes.
+            if ( Hi.liveVideo && Hi.liveVideo.LivePlayerRegistry ) {
+                const registry = Hi.liveVideo.LivePlayerRegistry;
+                const origTransport = registry.transportsByStreamType[ 'go2rtc' ];
+                class FakeTransport {
+                    open() {}
+                    close() {}
+                }
+                registry.transportsByStreamType[ 'go2rtc' ] = FakeTransport;
+                try {
+                    mainArea.innerHTML =
+                        '<div class="transient-marker" data-video-live data-stream-type="go2rtc" ' +
+                        'data-source-url="ws://example/transient" data-state="live"><video></video></div>';
+                    const transientPlayerEl = mainArea.querySelector( '[data-video-live]' );
+                    registry.reconcile();
+                    assert.true( registry.players.has( transientPlayerEl ), 'transient player mounted before revert' );
+
+                    Hi.autoView.isTransientView = true;
+                    Hi.autoView.originalUrl = null;
+                    Hi.autoView.transientUrls = [];
+                    Hi.autoView.originalContent =
+                        '<div class="original-marker" data-video-live data-stream-type="go2rtc" ' +
+                        'data-source-url="ws://example/original" data-state="live" ' +
+                        'data-fallback-reason="codec"><video></video></div>';
+
+                    Hi.autoView.revertToOriginalView();
+
+                    const restoredPlayerEl = mainArea.querySelector( '.original-marker' );
+                    assert.true( removedOutgoing, 'beforeContentRemoval ran for transient subtree' );
+                    assert.true( renderedRestored, 'afterAsyncRender ran for restored subtree' );
+                    assert.false( registry.players.has( transientPlayerEl ), 'transient player unmounted on revert' );
+                    assert.true( registry.players.has( restoredPlayerEl ), 'restored player mounted on revert' );
+                    assert.strictEqual( restoredPlayerEl.dataset.state, 'suspended', 'stale serialized data-state reset on mount' );
+                    assert.strictEqual( restoredPlayerEl.dataset.fallbackReason, undefined, 'stale serialized fallbackReason cleared on mount' );
+                    assert.false( Hi.autoView.isTransientView, 'transient state reset after revert' );
+                } finally {
+                    registry.cleanup();
+                    registry.transportsByStreamType[ 'go2rtc' ] = origTransport;
+                }
+            } else {
+                mainArea.innerHTML = '<div class="transient-marker">Transient</div>';
+                Hi.autoView.isTransientView = true;
+                Hi.autoView.originalUrl = null;
+                Hi.autoView.transientUrls = [];
+                Hi.autoView.originalContent = '<div class="original-marker">Original</div>';
+
+                Hi.autoView.revertToOriginalView();
+
+                assert.true( removedOutgoing, 'beforeContentRemoval ran for transient subtree' );
+                assert.true( renderedRestored, 'afterAsyncRender ran for restored subtree' );
+                assert.false( Hi.autoView.isTransientView, 'transient state reset after revert' );
+            }
+        });
+
+        QUnit.test('revertToOriginalView closes transient MJPEG streams and re-registers restored error handling', function(assert) {
+            if ( ! window.VideoConnectionManager || ! window.VideoErrorHandler ) {
+                assert.expect( 0 );
+                return;
+            }
+            const fixture = document.getElementById( 'qunit-fixture' );
+            const mainArea = document.createElement( 'div' );
+            mainArea.id = 'test-auto-view-mjpeg-main';
+            fixture.appendChild( mainArea );
+            Hi.MAIN_AREA_SELECTOR = '#test-auto-view-mjpeg-main';
+
+            mainArea.innerHTML = '<img class="transient-stream" data-video-stream src="http://example.com/transient.mjpg">';
+            const transientImg = mainArea.querySelector( '.transient-stream' );
+            VideoConnectionManager.reconcile();
+            assert.true( VideoConnectionManager.streams.has( transientImg ), 'transient MJPEG stream tracked before revert' );
+
+            Hi.autoView.isTransientView = true;
+            Hi.autoView.originalUrl = null;
+            Hi.autoView.transientUrls = [];
+            Hi.autoView.originalContent =
+                '<img class="restored-stream" data-video-stream src="http://example.com/restored.mjpg">';
+
+            Hi.autoView.revertToOriginalView();
+
+            const restoredImg = mainArea.querySelector( '.restored-stream' );
+            assert.true( transientImg.src.startsWith( 'data:image/gif' ), 'transient MJPEG stream force-closed on revert' );
+            assert.false( VideoConnectionManager.streams.has( transientImg ), 'transient MJPEG stream untracked' );
+            assert.true( VideoConnectionManager.streams.has( restoredImg ), 'restored MJPEG stream tracked' );
+            assert.true( VideoErrorHandler.registeredElements.has( restoredImg ), 'restored MJPEG img registered with VideoErrorHandler' );
+            VideoConnectionManager.cleanup();
+        });
+    });
     
 })();

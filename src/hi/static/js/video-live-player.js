@@ -309,6 +309,10 @@
             this.failureCount = 0;
             this.unreachableSinceMs = null;
             this.isSnapshotStreaming = false;
+            // Always start suspended with no stale fallback reason, even when
+            // constructed from markup that carries serialized attributes.
+            this._setState( PlayerState.SUSPENDED );
+            delete this.element.dataset.fallbackReason;
             this._handleTimeUpdate = () => {
                 if ( this.transport ) this._restartProgressTimer();
             };
