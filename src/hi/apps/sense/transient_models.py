@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 from typing import Dict, Optional
@@ -36,6 +36,9 @@ class SensorResponse:
     correlation_role           : Optional[CorrelationRole]  = None
     correlation_id             : Optional[str]              = None
     sensor_history_id          : int                        = None  # Core Django SensorHistory primary key
+    is_initial_observation     : bool                       = field( default = False,
+                                                                     compare = False,
+                                                                     repr = False )
     
     def __str__(self):
         return json.dumps( self.to_dict() )
