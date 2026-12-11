@@ -172,6 +172,7 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
 
         entity.refresh_from_db()
         self.assertEqual( entity.name, 'Front Porch' )
+        self.assertEqual( result.updated_list, [ 'Front Porch' ] )
         self.assertTrue( entity.has_video_snapshot )
         self.assertEqual(
             entity.video_snapshot_stream_fps,
@@ -181,24 +182,53 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
 
     def test_sync_follows_go2rtc_restreaming(self):
         """Live video only for a camera with a stream go2rtc
-        restreams; a later sync applies changes either way."""
+        restreams; a later sync applies changes either way and reports
+        the camera as updated."""
         self._set_upstream_cameras( [ 'front_yard' ], go2rtc_stream_names = [] )
-        self.synchronizer._sync_impl( is_initial_connect = True )
+        result = self.synchronizer._sync_impl( is_initial_connect = True )
         entity = Entity.objects.get(
             integration_id = FrigateMetaData.integration_id,
         )
         self.assertFalse( entity.has_video_stream )
         self.assertTrue( entity.has_video_snapshot )
+        self.assertEqual( len( result.warning_list ), 1 )
 
         self._set_upstream_cameras( [ 'front_yard' ] )
-        self.synchronizer._sync_impl( is_initial_connect = False )
+        result = self.synchronizer._sync_impl( is_initial_connect = False )
         entity.refresh_from_db()
         self.assertTrue( entity.has_video_stream )
+        self.assertEqual( result.updated_list, [ 'front_yard' ] )
+        self.assertEqual( result.warning_list, [] )
 
         self._set_upstream_cameras( [ 'front_yard' ], go2rtc_stream_names = [] )
-        self.synchronizer._sync_impl( is_initial_connect = False )
+        result = self.synchronizer._sync_impl( is_initial_connect = False )
         entity.refresh_from_db()
         self.assertFalse( entity.has_video_stream )
+        self.assertEqual( result.updated_list, [ 'front_yard' ] )
+        self.assertEqual( len( result.warning_list ), 1 )
+
+    def test_sync_warns_while_live_stream_stays_unavailable(self):
+        """The warning repeats on every sync, even with nothing to
+        update, until the stream is restreamed."""
+        self._set_upstream_cameras( [ 'front_yard' ], go2rtc_stream_names = [] )
+        self.synchronizer._sync_impl( is_initial_connect = True )
+        result = self.synchronizer._sync_impl( is_initial_connect = False )
+        self.assertEqual( result.updated_list, [] )
+        self.assertEqual( len( result.warning_list ), 1 )
+        self.assertIn( 'front_yard', result.warning_list[ 0 ] )
+
+    def test_sync_warns_when_first_listed_stream_is_not_restreamed(self):
+        config = { 'live': { 'streams': { 'Main': 'front_yard', 'Sub': 'front_yard_sub' } } }
+        for go2rtc_stream_names, expected_warning_count in [
+                ( [ 'front_yard', 'front_yard_sub' ], 0 ),
+                ( [ 'front_yard_sub' ], 1 ),
+        ]:
+            with self.subTest( go2rtc_stream_names = go2rtc_stream_names ):
+                self._set_upstream_cameras( [ ( 'front_yard', config ) ],
+                                            go2rtc_stream_names = go2rtc_stream_names )
+                result = self.synchronizer._sync_impl( is_initial_connect = False )
+                self.assertEqual( len( result.warning_list ), expected_warning_count )
+            continue
 
     def test_sync_uses_friendly_name_when_present(self):
         """Real Frigate carries a ``friendly_name`` on each camera's

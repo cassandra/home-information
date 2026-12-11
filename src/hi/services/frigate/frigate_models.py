@@ -7,7 +7,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple
 from hi.apps.entity.enums import VideoQuality
 
 from .constants import FrigateApi, FrigateCameraDictKeys
-from .enums import FrigateObjectMotion, FrigateSeverity
+from .enums import FrigateLiveStreamStatus, FrigateObjectMotion, FrigateSeverity
 from .frigate_converter import FrigateConverter
 
 logger = logging.getLogger(__name__)
@@ -197,10 +197,12 @@ class FrigateMovingObject:
 @dataclass( frozen = True )
 class FrigateCamera:
     """A Frigate camera and the go2rtc streams HI can play for it.
-    ``restreamed_stream_names`` are the camera's live stream names, in
-    config order, that go2rtc restreams; only those can play."""
+    ``configured_stream_names`` are the camera's live stream names in
+    config order; ``restreamed_stream_names`` are those go2rtc
+    restreams, which are the only ones that can play."""
 
     name                     : str
+    configured_stream_names  : Tuple[ str, ... ] = ()
     restreamed_stream_names  : Tuple[ str, ... ] = ()
     friendly_name            : Optional[ str ] = None
     is_recording             : bool = True
@@ -212,8 +214,26 @@ class FrigateCamera:
         return self.friendly_name or self.name
 
     @property
+    def qualified_name(self) -> str:
+        """The operator's label with the technical name that keys the
+        camera in Frigate's config, e.g., "Front (front)"."""
+        if self.friendly_name and ( self.friendly_name != self.name ):
+            return f'{self.friendly_name} ({self.name})'
+        return self.name
+
+    @property
     def has_live_stream(self) -> bool:
         return bool( self.restreamed_stream_names )
+
+    @property
+    def live_stream_status(self) -> FrigateLiveStreamStatus:
+        """Whether the camera's live video plays from the stream listed
+        first, from another one, or not at all."""
+        if not self.restreamed_stream_names:
+            return FrigateLiveStreamStatus.NONE_RESTREAMED
+        if self.configured_stream_names and ( self.configured_stream_names[ 0 ] not in self.restreamed_stream_names ):
+            return FrigateLiveStreamStatus.FIRST_NOT_RESTREAMED
+        return FrigateLiveStreamStatus.OK
 
     def live_stream_name( self, video_quality : VideoQuality ) -> Optional[ str ]:
         """The go2rtc stream to play: the first restreamed one for
@@ -253,13 +273,14 @@ class FrigateCamera:
         go2rtc_stream_names = api_dict.get( FrigateCameraDictKeys.GO2RTC_STREAM_NAMES )
         if not isinstance( go2rtc_stream_names, list ):
             go2rtc_stream_names = []
+        configured_stream_names = cls._parse_configured_stream_names( camera_name = name, config = config )
         restreamed_stream_names = tuple(
-            stream_name
-            for stream_name in cls._parse_configured_stream_names( camera_name = name, config = config )
+            stream_name for stream_name in configured_stream_names
             if stream_name in go2rtc_stream_names
         )
         return cls(
             name = name,
+            configured_stream_names = configured_stream_names,
             restreamed_stream_names = restreamed_stream_names,
             friendly_name = friendly_name if isinstance( friendly_name, str ) and friendly_name else None,
             is_recording = bool( is_recording ),

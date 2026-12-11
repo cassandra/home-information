@@ -1,0 +1,12 @@
+{% comment %}
+Fixed SNAPSHOT badge for a view that polls snapshots in place of a
+stream. Same look as the live player's snapshot badge (shared classes in
+stream-browser.css); its container must be positioned.
+
+Parameters:
+  snapshot_fps : Optional polling rate shown with the label.
+{% endcomment %}
+<span class="hi-live-player-badge hi-live-player-badge--snapshot" role="status">
+  <span class="hi-live-player-badge-dot"></span>
+  <span>Snapshot{% if snapshot_fps %} &middot; {{ snapshot_fps|floatformat:"-1" }} fps{% endif %}</span>
+</span>

@@ -20,6 +20,12 @@ from hi.simulator.services.base_models import (
 )
 from hi.simulator.services.enums import SimEntityType, SimStateType
 from hi.simulator.services.sim_entity import SimEntity
+from hi.simulator.services.frigate.stream_setups import (
+    DEFAULT_STREAM_SETUP_ID,
+    STREAM_SETUP_CHOICES,
+    FrigateStreamSetup,
+    get_stream_setup,
+)
 from hi.simulator.video_playback.sim_states import (
     CameraEventClipState,
     CameraLiveClipState,
@@ -36,19 +42,20 @@ class FrigateCameraSimEntityFields( SimEntityFields ):
     ``camera`` field on events. Mirrors Frigate's own config-file
     naming (``cameras:`` map keyed by name).
 
-    ``has_go2rtc_stream`` lists the camera among the go2rtc streams in
-    ``/api/config``, so HI gives it a live stream after its next sync.
-    The simulator can't serve that stream (no WebSockets), which
-    exercises HI's reconnect and snapshot fallback. Off, the camera is
-    snapshot-only, as with a real Frigate that doesn't restream it."""
+    ``stream_setup`` picks the camera's ``live.streams`` and which of
+    them go2rtc restreams, as reported in ``/api/config`` (see
+    ``stream_setups.py``). HI picks it up at its next sync."""
 
     name               : str   = 'Frigate Camera'
     camera_name        : str   = 'sim_camera_1'
-    has_go2rtc_stream  : bool  = field(
-        default = False,
-        metadata = { 'help_text': 'Offer a live stream to HI (after its next sync).'
-                                  ' The simulator cannot serve it, so HI shows'
-                                  ' Reconnecting, then Snapshot.' },
+    stream_setup       : str   = field(
+        default = DEFAULT_STREAM_SETUP_ID,
+        metadata = {
+            'choices': STREAM_SETUP_CHOICES,
+            'help_text': 'Live streams Frigate reports to HI (after its next sync).'
+                         ' The simulator cannot serve them, so a restreamed'
+                         ' stream shows Reconnecting, then Snapshot.',
+        },
     )
 
 
@@ -218,8 +225,8 @@ class FrigateSimCamera:
         return self.sim_entity.sim_entity_fields.name
 
     @property
-    def has_go2rtc_stream(self) -> bool:
-        return self.sim_entity.sim_entity_fields.has_go2rtc_stream
+    def stream_setup(self) -> FrigateStreamSetup:
+        return get_stream_setup( self.sim_entity.sim_entity_fields.stream_setup )
 
     @property
     def severity(self) -> str:

@@ -15,6 +15,7 @@
     sync_result_stats.html      -- stat-card row (success-only).
     sync_result_categories.html -- per-category enumerations.
     sync_result_errors.html     -- collapsible errors block.
+    sync_result_warnings.html   -- collapsible warnings block.
     sync_result_conflicts.html  -- collapsible conflicts block.
     sync_result_info.html       -- collapsible details block.
 
@@ -57,6 +58,7 @@
 {% endif %}
 
 {% include "integrations/connector/panes/sync_result_errors.html" %}
+{% include "integrations/connector/panes/sync_result_warnings.html" %}
 {% include "integrations/connector/panes/sync_result_conflicts.html" %}
 {% include "integrations/connector/panes/sync_result_info.html" %}
 {% endblock %}

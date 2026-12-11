@@ -9,7 +9,7 @@ An integration provides video through two independent gateway methods on its con
 - `get_entity_video_stream( entity, video_quality )` returns a `VideoStream` (`hi/apps/entity/transient_models.py`): a `stream_type`, a `source_url` and `metadata`. Only for entities with `has_video_stream`.
 - `get_entity_video_snapshot( entity, video_quality )` returns a `VideoSnapshot`: the URL of a still image. Only for entities with `has_video_snapshot`.
 
-An entity may have either, both or neither. The console live view (`console/panes/entity_live_view.html`) chooses by the flags: an entity with `has_video_stream` shows its stream, or the "Live Stream Unavailable" placeholder when the gateway returns none; otherwise it shows the snapshot, refreshed at the entity's `video_snapshot_stream_fps` when that is set. Falling back to the snapshot at runtime is the live player's job (below).
+An entity may have either, both or neither. The console live view (`console/panes/entity_live_view.html`) chooses by the flags: an entity with `has_video_stream` shows its stream, or the "Live Stream Unavailable" placeholder when the gateway returns none; otherwise it shows the snapshot, refreshed at the entity's `video_snapshot_stream_fps` when that is set, with a fixed "Snapshot · N fps" badge so the polled image isn't mistaken for a broken stream. Falling back to the snapshot at runtime is the live player's job (below).
 
 ## Video Quality
 
@@ -38,7 +38,7 @@ An MJPEG stream holds one of the browser's six HTTP/1.1 connections per host for
 
 ## The Live Player
 
-Markup comes from `console/panes/video_live_player.html` and behavior from `src/hi/static/js/video-live-player.js`. The script only sets `data-state` (and `data-fallback-reason` in the snapshot state) on the player element. All text is in the template, and CSS in `stream-browser.css` shows the parts that match those attributes.
+Markup comes from `console/panes/video_live_player.html` and behavior from `src/hi/static/js/video-live-player.js`. The script only sets `data-state` (and `data-fallback-reason` in the snapshot state) on the player element. All text is in the template, and CSS in `stream-browser.css` shows the parts that match those attributes. The corner badge is its own partial, `console/panes/video_live_player_badge.html`; the snapshot-polling view above uses `video_snapshot_badge.html`, which shares its CSS classes.
 
 The script has three parts:
 

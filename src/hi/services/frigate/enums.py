@@ -48,6 +48,16 @@ class FrigateAttributeType( IntegrationAttributeType ):
     )
 
 
+class FrigateLiveStreamStatus( LabeledEnum ):
+    """Whether a camera's configured live streams can play, as far as
+    config order tells: streams are known by position in
+    ``live.streams``, never as main or sub."""
+
+    OK                    = ( 'OK', 'The first-listed stream is restreamed' )
+    FIRST_NOT_RESTREAMED  = ( 'First Not Restreamed', 'Another stream plays in its place' )
+    NONE_RESTREAMED       = ( 'None Restreamed', 'No live video; snapshots only' )
+
+
 class FrigateSeverity( LabeledEnum ):
     """Frigate's verdict on a tracked object, after it has applied labels,
     required zones and enabled flags. An object with no verdict has none."""

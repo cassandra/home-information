@@ -1,10 +1,11 @@
 {% comment %}
-Sync-result hero headline. One of five states:
+Sync-result hero headline. One of six states:
   * error-fatal      : errors present, no changes recorded.
   * error-partial    : errors present, some changes recorded.
   * conflicts        : no errors, but upstream conflicts left pending.
-  * nothing-new      : no changes, no errors.
-  * success          : changes recorded.
+  * warnings         : no changes, no errors, but warnings to act on.
+  * nothing-new      : no changes, no errors, no warnings.
+  * success          : changes recorded (warnings, if any, noted).
 Initial-connect rewords the headline copy without changing the state
 selection.
 
@@ -42,6 +43,16 @@ Context:
       {{ sync_result.conflict_list|length }} conflict{{ sync_result.conflict_list|length|pluralize }} — see details below.
     </div>
   </div>
+{% elif sync_result.warning_list and not sync_result.has_changes %}
+  <div class="text-center mb-4">
+    <div class="text-warning mb-1 hi-sync-result-hero-icon">&#x26A0;</div>
+    <h3 class="text-warning mb-1">
+      {% if is_initial_connect %}Connect complete{% else %}Update check complete{% endif %}
+    </h3>
+    <div class="text-muted small">
+      {{ sync_result.warning_list|length }} warning{{ sync_result.warning_list|length|pluralize }} — see details below.
+    </div>
+  </div>
 {% elif not sync_result.has_changes %}
   <div class="text-center mb-4">
     <div class="text-muted mb-1 hi-sync-result-hero-icon">&#x2014;</div>
@@ -62,5 +73,10 @@ Context:
     <h3 class="text-success mb-1">
       {% if is_initial_connect %}Connect complete{% else %}Update check complete{% endif %}
     </h3>
+    {% if sync_result.warning_list %}
+    <div class="text-warning small">
+      {{ sync_result.warning_list|length }} warning{{ sync_result.warning_list|length|pluralize }} — see details below.
+    </div>
+    {% endif %}
   </div>
 {% endif %}

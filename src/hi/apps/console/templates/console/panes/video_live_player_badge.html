@@ -1,0 +1,11 @@
+{% comment %}
+The live player's corner badge: one label per state, and the player's
+data-state shows the matching one (stream-browser.css). For a view that
+polls snapshots instead, see video_snapshot_badge.html.
+{% endcomment %}
+<span class="hi-live-player-badge" role="status">
+  <span class="hi-live-player-badge-dot"></span>
+  <span data-for-state="live">Live</span>
+  <span data-for-state="reconnecting">Reconnecting</span>
+  <span data-for-state="snapshot">Snapshot</span>
+</span>

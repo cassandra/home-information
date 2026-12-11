@@ -21,6 +21,10 @@ class SimEntityFieldsForm( forms.Form ):
         widget's list of values, so the underlying dataclass
         ``str`` field shape is preserved.
 
+      * ``choices`` — iterable of ``(value, label)`` tuples. Switches
+        a ``str`` field to a single-select ``ChoiceField`` (drop-down)
+        storing the chosen value.
+
       * ``help_text`` — string passed straight to the Django form
         field (rendered by the standard form template).
     """
@@ -49,6 +53,7 @@ class SimEntityFieldsForm( forms.Form ):
             metadata = field.metadata or {}
             help_text = metadata.get( 'help_text', '' )
             csv_choices = metadata.get( 'csv_choices' )
+            choices = metadata.get( 'choices' )
 
             if field.type is list:
                 self._list_field_names.add( field.name )
@@ -57,6 +62,15 @@ class SimEntityFieldsForm( forms.Form ):
                 self._add_csv_choice_field(
                     field = field,
                     choices_source = csv_choices,
+                    help_text = help_text,
+                    initial = initial,
+                )
+                continue
+
+            if choices is not None:
+                self._add_choice_field(
+                    field = field,
+                    choices = choices,
                     help_text = help_text,
                     initial = initial,
                 )
@@ -115,6 +129,19 @@ class SimEntityFieldsForm( forms.Form ):
             help_text = help_text,
         )
         self._csv_choice_field_names.add( field.name )
+        return
+
+    def _add_choice_field(self, field, choices, help_text, initial):
+        """Render a ``str`` dataclass field as a single-select drop-down
+        of ``(value, label)`` choices."""
+        default_value = None if field.default is MISSING else field.default
+        self.fields[field.name] = forms.ChoiceField(
+            choices = list( choices ),
+            initial = initial.get( field.name, default_value ) if initial else default_value,
+            required = True,
+            label = field.name.replace("_", " ").capitalize(),
+            help_text = help_text,
+        )
         return
 
     def _add_list_field(self, field, help_text, initial):
