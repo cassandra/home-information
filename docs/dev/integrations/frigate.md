@@ -225,6 +225,18 @@ Frigate-specific: see [Live Video](../frontend/live-video.md).
   warn, whatever their order. A kept guess stays until the user changes
   it: relabelling streams in Frigate does not redo it. Detaching a camera drops the attributes with the
   other integration-owned ones, so a reconnect chooses again.
+
+  `sync()` applies `plan()`, which works out what it would write without
+  writing; `FrigateStreamRoleAttributePlan.needs_update` is the same plan
+  asked whether there is anything to write.
+- **Sync check.** `check_needs_sync()` reports a camera on both sides as
+  changed (`SyncDelta.changed`) when a sync would update it: its
+  `has_video_stream` would flip (`_is_live_video_changed()`, shared with
+  `_update_entity()`), or its role attributes' plan `needs_update`
+  (missing, chosen again, or new choices). It loads the camera entities
+  with their attributes prefetched. A restreaming change that leaves
+  `has_video_stream` alone is not a change: renders read the camera map,
+  which the check itself refreshes.
 - **Stream name.** `get_entity_video_stream()` reads the roles from the
   attributes (one query per camera with a live stream, per render), or
   recognizes them from the config before the first sync.

@@ -226,7 +226,8 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
     async def check_needs_sync(self) -> Optional[ SyncDelta ]:
         """Sync-check probe (Issue #283 protocol). Pulls the camera
         list from Frigate and compares its integration-key set against
-        the keys of the existing camera-shaped HI entities."""
+        the keys of the existing camera-shaped HI entities. A camera on
+        both sides counts as changed when a sync would update it."""
         frigate_manager = await self.frigate_manager_async()
         if frigate_manager is None or frigate_manager.frigate_client is None:
             return None
@@ -237,33 +238,43 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         except Exception:
             logger.exception( 'Frigate check_needs_sync: failed to fetch cameras' )
             return None
-        upstream_keys = {
+        integration_key_to_camera = {
             FrigateManager._to_integration_key(
                 prefix = prefix,
                 camera_name = camera_name,
-            )
-            for camera_name in camera_map
+            ): camera
+            for camera_name, camera in camera_map.items()
         }
-        current_keys = await sync_to_async( self._get_current_camera_integration_keys )(
+        return await sync_to_async( self._compute_camera_delta )(
             prefix = prefix,
-        )
-        return IntegrationSyncCheck.compute_delta(
-            upstream_keys = upstream_keys,
-            current_keys = current_keys,
+            integration_key_to_camera = integration_key_to_camera,
         )
 
-    @staticmethod
-    def _get_current_camera_integration_keys( prefix : str ) -> set:
-        return {
-            IntegrationKey(
-                integration_id = integration_id,
-                integration_name = integration_name,
-            )
-            for integration_id, integration_name in Entity.objects.filter(
-                integration_id = FrigateMetaData.integration_id,
-                integration_name__startswith = prefix,
-            ).values_list( 'integration_id', 'integration_name' )
-        }
+    def _compute_camera_delta( self,
+                               prefix                     : str,
+                               integration_key_to_camera  : Dict[ IntegrationKey, FrigateCamera ],
+                               ) -> SyncDelta:
+        entity_queryset = Entity.objects.filter(
+            integration_id = FrigateMetaData.integration_id,
+            integration_name__startswith = prefix,
+        ).prefetch_related( 'attributes' )
+        current_keys = set()
+        changed_keys = set()
+        for entity in entity_queryset:
+            integration_key = entity.integration_key
+            current_keys.add( integration_key )
+            camera = integration_key_to_camera.get( integration_key )
+            if camera is None:
+                continue
+            if ( self._is_live_video_changed( entity = entity, camera = camera )
+                 or FrigateStreamRoleAttributes.plan( entity = entity, camera = camera ).needs_update ):
+                changed_keys.add( integration_key )
+            continue
+        return IntegrationSyncCheck.compute_delta(
+            upstream_keys = set( integration_key_to_camera ),
+            current_keys = current_keys,
+            changed_keys = changed_keys,
+        )
 
     def _sync_impl( self, is_initial_connect : bool ) -> IntegrationSyncResult:
         result = IntegrationSyncResult(
@@ -482,7 +493,7 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         treated as user-owned after creation: this method does not
         touch it on update."""
         update_fields = []
-        if entity.has_video_stream != camera.has_live_stream:
+        if self._is_live_video_changed( entity = entity, camera = camera ):
             entity.has_video_stream = camera.has_live_stream
             update_fields.append( 'has_video_stream' )
             result.info_list.append(
@@ -498,6 +509,13 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
             entity.save( update_fields = update_fields )
             result.updated_list.append( entity.name )
         return
+
+    @staticmethod
+    def _is_live_video_changed( entity : Entity, camera : FrigateCamera ) -> bool:
+        """Shared by the sync and the sync check. The snapshot fields
+        ``_update_entity`` also sets are constants, so only this one
+        can drift upstream."""
+        return bool( entity.has_video_stream != camera.has_live_stream )
 
     def _remove_entity( self,
                         entity  : Entity,

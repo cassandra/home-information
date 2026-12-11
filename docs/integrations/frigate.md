@@ -115,8 +115,10 @@ at once, e.g., in a collection of every camera.
   again and says so.
 - A camera with none of its streams restreamed by go2rtc (Frigate's
   `go2rtc` configuration) shows a still image refreshed every second
-  instead. After changing Frigate's go2rtc configuration, click **UPDATE**
-  on the integration's manage page.
+  instead. After changing Frigate's go2rtc configuration or a camera's
+  streams, click **UPDATE** on the integration's manage page. HI's
+  periodic check also notices these changes and flags the integration as
+  needing an update.
 - Each update warns about a camera with none of its streams restreamed, or
   whose full-size stream isn't restreamed (full-size views then play
   another one). The warning repeats on every update until it is fixed in
