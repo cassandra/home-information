@@ -25,6 +25,7 @@ from .frigate_controller import FrigateController
 from .frigate_manager import FrigateManager
 from .frigate_metadata import FrigateMetaData
 from .frigate_models import FrigateCamera
+from .frigate_stream_role_attributes import FrigateStreamRoleAttributes
 from .frigate_stream_roles import FrigateStreamRoles
 from .frigate_mixins import FrigateMixin
 from .monitors import FrigateMonitor
@@ -65,7 +66,9 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                                  video_quality  : VideoQuality = VideoQuality.FULL ) -> Optional[ VideoStream ]:
         """Live go2rtc stream for the Frigate camera backing this entity:
         its full-size stream for ``FULL``, its preview stream for
-        ``REDUCED`` (see ``FrigateCamera.live_stream_name``).
+        ``REDUCED``, as the camera's attributes hold them
+        (``FrigateStreamRoleAttributes``; see also
+        ``FrigateCamera.live_stream_name``).
         Returns ``None`` when the entity isn't a Frigate camera with a
         video stream, or when the integration client isn't ready."""
         if not entity.has_video_stream:
@@ -84,6 +87,10 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         stream_name = frigate_manager.get_live_stream_name(
             camera_name = camera_name,
             video_quality = video_quality,
+            stream_roles = FrigateStreamRoleAttributes.read_stream_roles(
+                entity = entity,
+                camera_name = camera_name,
+            ),
         )
         source_url = frigate_manager.get_live_stream_url( stream_name = stream_name )
         if source_url is None:
@@ -303,17 +310,17 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
                 entity = self._create_camera_entity( camera = camera,
                                                      result = result )
                 created_entities.append( entity )
+            stream_roles = FrigateStreamRoleAttributes.sync(
+                entity = entity,
+                camera = camera,
+                result = result,
+            )
             # Every sync, not only on change: the condition persists
             # until fixed in Frigate, and the sync result is where the
             # operator looks.
-            stream_roles = camera.recognized_stream_roles
-            for warning in [
-                    self._stream_roles_warning( camera = camera, stream_roles = stream_roles ),
-                    self._live_stream_warning( camera = camera, stream_roles = stream_roles ),
-            ]:
-                if warning:
-                    result.warning_list.append( warning )
-                continue
+            live_stream_warning = self._live_stream_warning( camera = camera, stream_roles = stream_roles )
+            if live_stream_warning:
+                result.warning_list.append( live_stream_warning )
             continue
 
         for integration_key, entity in integration_key_to_entity.items():
@@ -441,21 +448,6 @@ class FrigateConnector( IntegrationConnector, FrigateMixin ):
         if is_fresh_create:
             result.created_list.append( entity.name )
         return entity
-
-    @staticmethod
-    def _stream_roles_warning( camera        : FrigateCamera,
-                               stream_roles  : FrigateStreamRoles ) -> Optional[ str ]:
-        """Sync-result text for a camera whose stream roles are a guess
-        from config order; None when a label or name was recognized.
-        Recognized roles never warn, whatever the order: users may list
-        the sub stream first so Frigate's own UI plays it by default."""
-        if not camera.are_stream_roles_guessed:
-            return None
-        return (
-            f'{camera.qualified_name}: could not tell which live stream is full size,'
-            f" so full-size views will play '{stream_roles.full_size_stream_name}'"
-            f" and previews '{stream_roles.preview_stream_name}', in config order."
-        )
 
     @staticmethod
     def _live_stream_warning( camera        : FrigateCamera,

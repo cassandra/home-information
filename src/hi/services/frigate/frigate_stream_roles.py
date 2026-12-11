@@ -67,6 +67,11 @@ class FrigateStreamRoles:
             return self.preview_stream_name
         return self.full_size_stream_name
 
+    def stream_name_for_role( self, stream_role : FrigateStreamRole ) -> str:
+        if stream_role == FrigateStreamRole.PREVIEW:
+            return self.preview_stream_name
+        return self.full_size_stream_name
+
     def preferred_stream_names( self, video_quality : VideoQuality ) -> Tuple[ str, ... ]:
         """This quality's stream, then the other role's: the order to try
         them in when one is not restreamed."""

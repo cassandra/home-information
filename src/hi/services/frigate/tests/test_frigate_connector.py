@@ -14,6 +14,7 @@ from hi.services.frigate.frigate_manager import FrigateManager
 from hi.services.frigate.frigate_models import FrigateCamera
 from hi.services.frigate.frigate_metadata import FrigateMetaData
 from hi.services.frigate.frigate_connector import FrigateConnector
+from hi.services.frigate.frigate_stream_role_attributes import FrigateStreamRoleAttributes
 
 logging.disable( logging.CRITICAL )
 
@@ -230,20 +231,6 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
                 self.assertEqual( len( result.warning_list ), expected_warning_count )
             continue
 
-    def test_sync_warns_only_when_stream_roles_are_guessed(self):
-        for streams, expected_warning_count in [
-                ( { 'Main': 'front_yard', 'Sub': 'front_yard_sub' }, 0 ),
-                ( { 'Sub': 'front_yard_sub', 'Main': 'front_yard' }, 0 ),
-                ( { 'B': 'front_yard_b', 'A': 'front_yard_a' }, 1 ),
-                ( { 'A': 'front_yard' }, 0 ),
-        ]:
-            with self.subTest( streams = streams ):
-                self._set_upstream_cameras( [ ( 'front_yard', { 'live': { 'streams': streams } } ) ],
-                                            go2rtc_stream_names = list( streams.values() ) )
-                result = self.synchronizer._sync_impl( is_initial_connect = False )
-                self.assertEqual( len( result.warning_list ), expected_warning_count )
-            continue
-
     def test_sync_uses_friendly_name_when_present(self):
         """Real Frigate carries a ``friendly_name`` on each camera's
         config for display; HI should prefer it over the snake_case
@@ -324,3 +311,69 @@ class TestFrigateSyncImpl( _FrigateSyncTestBase ):
             ).count(),
             1,
         )
+
+
+class TestFrigateStreamRoleAttributeSync( _FrigateSyncTestBase ):
+    """The sync records each camera's full-size and preview streams in
+    its attributes, keeps them while their streams exist, and warns only
+    when it writes a guess."""
+
+    def _sync_camera( self, streams : dict ):
+        self._set_upstream_cameras( [ ( 'front', { 'live': { 'streams': streams } } ) ],
+                                    go2rtc_stream_names = list( streams.values() ) )
+        return self.synchronizer._sync_impl( is_initial_connect = False )
+
+    def _stream_names( self ):
+        entity = Entity.objects.get( integration_id = FrigateMetaData.integration_id )
+        stream_roles = FrigateStreamRoleAttributes.read_stream_roles( entity = entity, camera_name = 'front' )
+        return ( stream_roles.full_size_stream_name, stream_roles.preview_stream_name )
+
+    def _set_attribute( self, attribute_name : str, value : str ):
+        entity = Entity.objects.get( integration_id = FrigateMetaData.integration_id )
+        attribute = entity.attributes.get( name = attribute_name )
+        attribute.value = value
+        attribute.save()
+
+    def test_new_camera_gets_its_roles_and_warns_only_on_a_guess(self):
+        for streams, expected_stream_names, expected_warning_count in [
+                ( { 'Main': 'front', 'Sub': 'front_sub' }, ( 'front', 'front_sub' ), 0 ),
+                ( { 'Sub': 'front_sub', 'Main': 'front' }, ( 'front', 'front_sub' ), 0 ),
+                ( { 'B': 'front_b', 'A': 'front_a' }, ( 'front_b', 'front_a' ), 1 ),
+                ( { 'A': 'front_a' }, ( 'front_a', 'front_a' ), 0 ),
+        ]:
+            with self.subTest( streams = streams ):
+                Entity.objects.all().delete()
+                result = self._sync_camera( streams )
+                self.assertEqual( self._stream_names(), expected_stream_names )
+                self.assertEqual( len( result.warning_list ), expected_warning_count )
+            continue
+
+    def test_guess_warns_only_when_written(self):
+        streams = { 'B': 'front_b', 'A': 'front_a' }
+        self._sync_camera( streams )
+        result = self._sync_camera( streams )
+        self.assertEqual( result.warning_list, [] )
+
+    def test_user_choice_survives_resync_without_warning(self):
+        streams = { 'Main': 'front', 'Sub': 'front_sub' }
+        self._sync_camera( streams )
+        self._set_attribute( 'Full-size stream', 'front_sub' )
+        self._set_attribute( 'Preview stream', 'front' )
+        result = self._sync_camera( streams )
+        self.assertEqual( self._stream_names(), ( 'front_sub', 'front' ))
+        self.assertEqual( result.warning_list, [] )
+
+    def test_stream_gone_from_config_is_rechosen_with_warning(self):
+        self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub' } )
+        result = self._sync_camera( { 'Main': 'front', 'Sub': 'front_low' } )
+        self.assertEqual( self._stream_names(), ( 'front', 'front_low' ))
+        self.assertEqual( len( result.warning_list ), 1 )
+        self.assertIn( "'front_sub'", result.warning_list[ 0 ] )
+
+    def test_choices_follow_the_config(self):
+        self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub' } )
+        self._sync_camera( { 'Main': 'front', 'Sub': 'front_sub', 'Wide': 'front_wide' } )
+        entity = Entity.objects.get( integration_id = FrigateMetaData.integration_id )
+        attribute = entity.attributes.get( name = 'Preview stream' )
+        self.assertEqual( [ value for value, _ in attribute.choices() ], [ 'front', 'front_sub', 'front_wide' ] )
+        self.assertEqual( attribute.value, 'front_sub' )
