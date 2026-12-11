@@ -16,7 +16,7 @@ The notes are the maintainer's own first pass: what they saw, concerns, things t
 - **Streamlined.** When the design is sound, the maintainer makes small changes themselves and pushes them to the contributor's branch, rather than describing them and waiting a round trip. When the design is off or the needed changes are large, the contributor gets a written review to act on.
 - **Never hijack the PR.** Do not replace the contributor's design with a different one. Fill gaps and fix defects; leave their approach intact.
 - **Not every nit is worth making.** Many nits are subjective. Propose them as candidates with reasoning; the maintainer picks. The bar is "would this matter to a future reader?", not "is this how I would write it?"
-- **Problems that predate the PR are not the contributor's to fix.** If the contributor followed an existing pattern that turns out to be wrong, do not ask them to change it: file a follow-up issue instead (see Follow-up issues).
+- **Problems that predate the PR are not the contributor's to fix.** If the contributor followed an existing pattern that turns out to be wrong, do not ask them to change it; handle it outside the PR (see Follow-up issues).
 
 ## Ground rules
 
@@ -146,7 +146,9 @@ The maintainer does the UI checks. Problems found there go back through this loo
 
 ## Follow-up issues
 
-Before drafting the comment, file the follow-up issues (with `/createissue`) for problems that came up but predate the PR or fall outside its scope. Put the explanation, including any project convention worth teaching, in the issue, not in the PR comment. The comment mentions them in a short footnote as optional reading.
+File follow-up issues only for defects, or for work the maintainer asks to have filed. Pure code cleanups (duplication, factoring, style debt) are reported in the review and not filed: the backlog should not fill up with cleanup items.
+
+File them (with `/createissue`) before drafting the comment, so the comment can reference their numbers. Put the explanation, including any project convention worth teaching, in the issue, not in the PR comment. The comment mentions them in a short footnote as optional reading.
 
 ## Push
 
@@ -185,10 +187,12 @@ gh pr view $0 --json state,mergeCommit
 git checkout staging && git pull origin staging
 ```
 
-PRs are squash-merged, so `git branch -d pr-$0` refuses. Before `git branch -D`, prove the squash commit carries the branch's content: the difference between the branch and the merge commit must equal the `staging` commits added after the branch point.
+PRs are squash-merged, so `git branch -d pr-$0` refuses. Before `git branch -D`, prove the squash commit carries the branch's content: the lines it changes must be exactly the lines the branch changed. Compare changed lines without context or line numbers, so the check still works when `staging` touched the same files:
 
 ```bash
-diff <(git diff pr-$0 <merge-commit>) <(git diff <branch-point> <merge-commit>~1) && git branch -D pr-$0
+M=<merge-commit>; BP=$(git merge-base pr-$0 $M~1)
+chg(){ git diff -U0 "$1" "$2" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) '; }
+diff <(chg $BP pr-$0) <(chg $M~1 $M) && git branch -D pr-$0
 ```
 
 Leave the branch on the contributor's fork alone; it is theirs. Do not use `/cleanup` here: it assumes a `/pickup` branch.
