@@ -97,3 +97,19 @@ class IntegrationSyncPreviewerTests(TestCase):
             ['Porch Motion'],
         )
         self.assertEqual(result.detached_list, [])
+
+    def test_changed_items_listed_as_updated_by_entity_name(self):
+        self._create_entity('Porch Camera', 'frigate:porch')
+        self._create_entity('Garage Camera', 'frigate:garage')
+
+        result = self._build_preview(SyncDelta(
+            changed={_key('frigate:porch'), _key('frigate:garage')},
+        ))
+
+        self.assertEqual(
+            result.updated_list,
+            [
+                IntegrationSyncItem(name='Garage Camera', integration_key=_key('frigate:garage')),
+                IntegrationSyncItem(name='Porch Camera', integration_key=_key('frigate:porch')),
+            ],
+        )

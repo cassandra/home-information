@@ -9,12 +9,14 @@ preview lives here as a namespace class. Per-integration
 post-process the result.
 
 The default preview's fidelity is bounded by what ``check_needs_sync``
-(the periodic drift probe) can return -- a set of added and removed
-``IntegrationKey``s. The framework can accurately bucket removals
-into ``removed_list`` / ``detached_list`` per the operator's policy
-(HI-side entities are queryable and classifiable here); it cannot
-predict updates or reconnects. Created items are named only when the
-integration's check supplies names (``SyncDelta.added_names``).
+(the periodic drift probe) can return -- sets of added, removed and
+changed ``IntegrationKey``s. The framework can accurately bucket
+removals into ``removed_list`` / ``detached_list`` per the operator's
+policy (HI-side entities are queryable and classifiable here); changed
+items are listed as updates only when the integration's check detects
+them, and reconnects are not predicted. Created items are named only
+when the integration's check supplies names
+(``SyncDelta.added_names``).
 ``approximation_message`` names these gaps so the operator sees what
 isn't predicted.
 """
@@ -37,9 +39,9 @@ class IntegrationSyncPreviewer:
     """
 
     APPROXIMATION_MESSAGE = (
-        "This preview detects upstream additions and removals via the "
-        "integration's drift check. Update and reconnect detection are "
-        "not predicted by this preview."
+        "This preview comes from the integration's drift check. It shows "
+        "upstream additions and removals, and updates only where the "
+        "integration detects them. Reconnects are not predicted."
     )
     NO_PREVIEW_MESSAGE = (
         'This integration does not provide a preview implementation.'
@@ -86,6 +88,7 @@ class IntegrationSyncPreviewer:
             delta = delta,
             preserve_user_data = preserve_user_data,
         )
+        cls._populate_changed( result = result, delta = delta )
         result.approximation_message = cls.APPROXIMATION_MESSAGE
         return result
 
@@ -129,4 +132,27 @@ class IntegrationSyncPreviewer:
                 result.detached_list.append( item )
             else:
                 result.removed_list.append( item )
+        return
+
+    @staticmethod
+    def _populate_changed( result : IntegrationSyncPreviewResult, delta ):
+        """Updated items: the HI-side entities the integration's check
+        reported as changed, by name. What changed is left to the
+        real sync's notes.
+        """
+        if not delta.changed:
+            return
+        changed_entities = (
+            Entity.objects.filter_by_integration_keys( list( delta.changed ))
+        )
+        result.updated_list = sorted(
+            (
+                IntegrationSyncItem(
+                    name = entity.name,
+                    integration_key = entity.integration_key,
+                )
+                for entity in changed_entities
+            ),
+            key = lambda item: item.name,
+        )
         return

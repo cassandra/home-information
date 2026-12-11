@@ -59,6 +59,10 @@ class SyncDeltaTests(TestCase):
         self.assertEqual(delta.added_count, 1)
         self.assertEqual(delta.removed_count, 2)
 
+    def test_changed_only(self):
+        delta = SyncDelta(changed={_key('a')})
+        self.assertTrue(delta.needs_sync)
+
 
 class ComputeDeltaTests(TestCase):
 
@@ -100,6 +104,18 @@ class ComputeDeltaTests(TestCase):
             upstream_key_to_name={_key('a'): 'Alpha', _key('c'): 'Charlie'},
         )
         self.assertEqual(delta.added_names, {_key('c'): 'Charlie'})
+
+    def test_changed_kept_for_keys_on_both_sides_only(self):
+        # A key only upstream is an addition and a key only in HI is
+        # a removal; neither can also count as changed.
+        delta = IntegrationSyncCheck.compute_delta(
+            upstream_keys={_key('a'), _key('b'), _key('c')},
+            current_keys={_key('a'), _key('b'), _key('x')},
+            changed_keys={_key('a'), _key('c'), _key('x')},
+        )
+        self.assertEqual(delta.changed, {_key('a')})
+        self.assertEqual(delta.added, {_key('c')})
+        self.assertEqual(delta.removed, {_key('x')})
 
     def test_both_sides_empty(self):
         delta = IntegrationSyncCheck.compute_delta(
@@ -166,6 +182,13 @@ class BuildResultAndSummaryTests(TestCase):
         )
         self.assertIn('1 new item upstream', result.summary_message)
         self.assertIn('1 item removed upstream', result.summary_message)
+
+    def test_changed_message(self):
+        result = IntegrationSyncCheck.build_result(
+            delta=SyncDelta(changed={_key('a'), _key('b')}),
+            integration_label='Frigate',
+        )
+        self.assertIn('2 items to update', result.summary_message)
 
 
 class CacheHelperTests(TestCase):
