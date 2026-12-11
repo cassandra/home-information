@@ -1,0 +1,26 @@
+{% comment %}
+Corner badge saying what a live view shows. Styles are in
+stream-browser.css.
+
+Without is_static_snapshot it belongs to the live player: one label per
+state, and the player's data-state shows the matching one. With
+is_static_snapshot it is a fixed SNAPSHOT badge for a view that polls
+snapshots instead of playing a stream.
+
+Parameters:
+  is_static_snapshot : Optional; True for the fixed snapshot badge.
+  snapshot_fps       : Optional polling rate shown with it.
+{% endcomment %}
+{% if is_static_snapshot %}
+<span class="hi-live-player-badge hi-live-player-badge--snapshot" role="status">
+  <span class="hi-live-player-badge-dot"></span>
+  <span>Snapshot{% if snapshot_fps %} &middot; {{ snapshot_fps|floatformat:"-1" }} fps{% endif %}</span>
+</span>
+{% else %}
+<span class="hi-live-player-badge" role="status">
+  <span class="hi-live-player-badge-dot"></span>
+  <span data-for-state="live">Live</span>
+  <span data-for-state="reconnecting">Reconnecting</span>
+  <span data-for-state="snapshot">Snapshot</span>
+</span>
+{% endif %}

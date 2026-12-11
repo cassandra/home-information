@@ -732,6 +732,11 @@
 .hi-live-player {
     position: relative;
 }
+/* Snapshot polling in place of a stream (entity_live_view.html); holds
+   the fixed snapshot badge. */
+.hi-snapshot-stream {
+    position: relative;
+}
 .hi-live-player video {
     aspect-ratio: 16 / 9;
 }
@@ -783,7 +788,8 @@
 }
 .hi-live-player[data-state="live"] .hi-live-player-badge,
 .hi-live-player[data-state="reconnecting"] .hi-live-player-badge,
-.hi-live-player[data-state="snapshot"] .hi-live-player-badge {
+.hi-live-player[data-state="snapshot"] .hi-live-player-badge,
+.hi-live-player-badge--snapshot {
     display: inline-flex;
 }
 .hi-live-player[data-state="reconnecting"] .hi-live-player-badge {
@@ -793,7 +799,8 @@
 .hi-live-player[data-state="reconnecting"] .hi-live-player-badge-dot {
     background: #222;
 }
-.hi-live-player[data-state="snapshot"] .hi-live-player-badge {
+.hi-live-player[data-state="snapshot"] .hi-live-player-badge,
+.hi-live-player-badge--snapshot {
     background: rgba(126, 126, 129, 0.85);
 }
 .hi-live-player-badge-dot {
@@ -805,7 +812,8 @@
 .hi-live-player[data-state="live"] .hi-live-player-badge-dot {
     animation: hi-live-player-pulse 1.6s ease-in-out infinite;
 }
-.hi-live-player[data-state="snapshot"] .hi-live-player-badge-dot {
+.hi-live-player[data-state="snapshot"] .hi-live-player-badge-dot,
+.hi-live-player-badge--snapshot .hi-live-player-badge-dot {
     background: #ddd;
 }
 
