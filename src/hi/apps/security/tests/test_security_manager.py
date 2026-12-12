@@ -426,11 +426,17 @@ class TestSecurityManager(BaseTestCase):
         self.assertEqual( manager.security_level, SecurityLevel.OFF )
         return
 
-    def _resume( self, security_state : SecurityState, delayed_security_state : SecurityState = None,
-                 start_time_map : dict = None ) -> SecurityManager:
-        """ RESUME at 02:00 UTC from the given (possibly delayed) state. """
+    def _apply_user_action( self,
+                            security_state_action   : SecurityStateAction,
+                            security_state          : SecurityState,
+                            delayed_security_state  : SecurityState  = None,
+                            start_time_map          : dict           = None ) -> SecurityManager:
+        """ Apply the user action at 02:00 UTC (schedule says NIGHT) from the given (possibly delayed) state. """
         manager = SecurityManager()
         self._patch_redis_client()
+        timer_patcher = patch( 'hi.apps.security.security_manager.Timer' )
+        timer_patcher.start()
+        self.addCleanup( timer_patcher.stop )
         manager._security_state = security_state
         manager._delayed_security_state = delayed_security_state
         manager._delayed_security_state_timer = Mock() if delayed_security_state else None
@@ -447,8 +453,42 @@ class TestSecurityManager(BaseTestCase):
         with patch.object( manager, 'settings_manager', return_value = mock_settings_manager ):
             with patch( 'hi.apps.security.security_manager.ConsoleSettingsHelper' ) as mock_console:
                 mock_console.return_value.get_tz_name.return_value = 'UTC'
-                manager.update_security_state_user( SecurityStateAction.RESUME )
+                manager.update_security_state_user( security_state_action )
         return manager
+
+    def _resume( self, security_state : SecurityState, delayed_security_state : SecurityState = None,
+                 start_time_map : dict = None ) -> SecurityManager:
+        return self._apply_user_action( SecurityStateAction.RESUME, security_state,
+                                        delayed_security_state, start_time_map )
+
+    def _snooze( self, security_state : SecurityState,
+                 delayed_security_state : SecurityState = None ) -> SecurityManager:
+        return self._apply_user_action( SecurityStateAction.SNOOZE, security_state, delayed_security_state )
+
+    def test_snooze_while_off_returns_to_resume_state(self):
+        cases = [
+            ( 'disabled', SecurityState.DISABLED, None, SecurityState.NIGHT ),
+            ( 'away delayed', SecurityState.DISABLED, SecurityState.AWAY, SecurityState.NIGHT ),
+            ( 'already snoozed', SecurityState.DISABLED, SecurityState.EVENING, SecurityState.EVENING ),
+        ]
+        for name, security_state, delayed_security_state, expected_return_state in cases:
+            with self.subTest( name ):
+                SecurityManager._instance = None
+                manager = self._snooze( security_state, delayed_security_state )
+                self.assertEqual( manager.security_state, SecurityState.DISABLED )
+                self.assertEqual( manager._delayed_security_state, expected_return_state )
+            continue
+        return
+
+    def test_snooze_while_active_returns_to_same_state(self):
+        for security_state in ( SecurityState.DAY, SecurityState.AWAY ):
+            with self.subTest( security_state = security_state ):
+                SecurityManager._instance = None
+                manager = self._snooze( security_state )
+                self.assertEqual( manager.security_state, SecurityState.DISABLED )
+                self.assertEqual( manager._delayed_security_state, security_state )
+            continue
+        return
 
     def test_resume_from_overrides_goes_to_scheduled_state(self):
         cases = [

@@ -129,7 +129,7 @@ class SecurityManager( Singleton, SettingsMixin ):
 
         elif security_state_action == SecurityStateAction.SNOOZE:
             immediate_security_state = SecurityState.DISABLED
-            future_security_state = self._security_state
+            future_security_state = self._snooze_return_security_state()
             delay_mins_str = self.settings_manager().get_setting_value(
                 SecuritySetting.SECURITY_SNOOZE_DELAY_MINS,
             )
@@ -245,6 +245,18 @@ class SecurityManager( Singleton, SettingsMixin ):
         if scheduled_security_state:
             return scheduled_security_state
         return self.RESUME_FALLBACK_SECURITY_STATE
+
+    def _snooze_return_security_state(self) -> SecurityState:
+        """
+        Where a snooze returns. Snoozing an active state pauses it. Snoozing
+        while security is already off (Disabled, a snooze, the Away delay)
+        is a delayed RESUME, so it never returns to the temporary DISABLED;
+        snoozing again during a snooze keeps its pending state and restarts
+        the delay.
+        """
+        if self._security_state == SecurityState.DISABLED:
+            return self._resume_security_state()
+        return self._security_state
 
     def _scheduled_security_state(self) -> Optional[ SecurityState ]:
         """ The state the time-of-day schedule calls for now, if any start times are configured. """
