@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch, AsyncMock
 from hi.testing.async_task_utils import AsyncTaskFastTestCase
 
 import hi.apps.common.datetimeproxy as datetimeproxy
+from hi.apps.security.disabled_reminder import SecurityDisabledReminder
 from hi.apps.security.enums import SecurityState
 from hi.apps.security.monitors import SecurityMonitor
 from hi.apps.security.settings import SecuritySetting
@@ -216,9 +217,11 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
         monitor = SecurityMonitor()
 
         mock_settings_manager = Mock()
+        mock_settings_manager.get_setting_value.return_value = None  # No schedule start times
         mock_security_manager = Mock()
         mock_security_manager.security_state = SecurityState.AWAY
         mock_security_manager.auto_change_allowed = False
+        mock_security_manager.is_disabled = False
 
         with patch.object(monitor, "settings_manager_async", new_callable=AsyncMock) as mock_settings:
             with patch.object(monitor, "security_manager_async", new_callable=AsyncMock) as mock_security:
@@ -247,6 +250,7 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
         mock_security_manager = Mock()
         mock_security_manager.security_state = current_state
         mock_security_manager.auto_change_allowed = True
+        mock_security_manager.is_disabled = False
 
         with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
             with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:
@@ -288,3 +292,113 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
         )
         self.assertEqual( result, 'No change needed (Day mode)' )
         mock_security_manager.update_security_state_auto.assert_not_called()
+
+
+class TestSecurityMonitorDisabledReminder(AsyncTaskFastTestCase):
+    """While the user has security disabled, each schedule start time
+    raises a reminder (clearing any earlier one first, which an
+    acknowledged alert would otherwise absorb). It is cleared, once, on
+    the first poll after security is no longer disabled."""
+
+    # Day starts at 08:00; these polls straddle it or not.
+    ACROSS_START = ( datetime( 2026, 3, 10, 7, 59, 58, tzinfo = timezone.utc ),
+                     datetime( 2026, 3, 10, 8, 0, 3, tzinfo = timezone.utc ))
+    NO_START = ( datetime( 2026, 3, 10, 12, 0, 0, tzinfo = timezone.utc ),
+                 datetime( 2026, 3, 10, 12, 0, 5, tzinfo = timezone.utc ))
+
+    def setUp(self):
+        super().setUp()
+        self.monitor = SecurityMonitor()
+        self.mock_alert_manager = Mock()
+        self.mock_alert_manager.upsert_alarm_async = AsyncMock()
+        self.addCleanup( datetimeproxy.reset )
+        return
+
+    async def _poll( self,
+                     poll_window           : tuple,
+                     security_state        : SecurityState,
+                     auto_change_allowed   : bool,
+                     is_disabled           : bool,
+                     alert_available       : bool  = True ) -> str:
+        self.monitor._last_security_state_check_datetime, current_datetime = poll_window
+        datetimeproxy.set( current_datetime )
+
+        mock_settings_manager = Mock()
+        mock_settings_manager.get_setting_value.side_effect = {
+            SecuritySetting.SECURITY_DAY_START: '08:00',
+            SecuritySetting.SECURITY_NIGHT_START: '23:00',
+        }.get
+        mock_security_manager = Mock()
+        mock_security_manager.security_state = security_state
+        mock_security_manager.auto_change_allowed = auto_change_allowed
+        mock_security_manager.is_disabled = is_disabled
+
+        with patch.object( self.monitor, 'settings_manager_async', new_callable = AsyncMock,
+                           return_value = mock_settings_manager ):
+            with patch.object( self.monitor, 'security_manager_async', new_callable = AsyncMock,
+                               return_value = mock_security_manager ):
+                with patch.object( self.monitor, 'alert_manager_async', new_callable = AsyncMock,
+                                   return_value = self.mock_alert_manager if alert_available else None ):
+                    with patch( 'hi.apps.security.monitors.ConsoleSettingsHelper' ) as mock_console:
+                        mock_console.return_value.get_tz_name.return_value = 'UTC'
+                        return await self.monitor._check_security_state()
+
+    async def _poll_disabled( self, poll_window : tuple ) -> str:
+        return await self._poll( poll_window, SecurityState.DISABLED,
+                                 auto_change_allowed = False, is_disabled = True )
+
+    async def test_schedule_start_while_disabled_clears_then_raises_reminder(self):
+        await self._poll_disabled( self.ACROSS_START )
+
+        signature = SecurityDisabledReminder.signature()
+        self.mock_alert_manager.clear_alarms.assert_called_once_with( signature = signature )
+        self.mock_alert_manager.upsert_alarm_async.assert_awaited_once()
+        alarm = self.mock_alert_manager.upsert_alarm_async.await_args.kwargs['alarm']
+        self.assertEqual( alarm.signature, signature )
+        # The clear must come first, or an acknowledged earlier reminder absorbs the new one.
+        self.assertEqual( [ name for name, _, _ in self.mock_alert_manager.mock_calls ],
+                          [ 'clear_alarms', 'upsert_alarm_async' ] )
+
+    async def test_no_reminder_without_schedule_start(self):
+        await self._poll_disabled( self.NO_START )
+        self.mock_alert_manager.upsert_alarm_async.assert_not_awaited()
+
+    async def test_no_reminder_when_not_user_disabled(self):
+        cases = [
+            # Snooze and the Away delay are temporarily DISABLED with a
+            # pending state; only the Away delay also blocks automation.
+            ( 'snoozed', SecurityState.DISABLED, True ),
+            ( 'away delayed', SecurityState.DISABLED, False ),
+            ( 'away', SecurityState.AWAY, False ),
+        ]
+        for name, security_state, auto_change_allowed in cases:
+            with self.subTest( name ):
+                await self._poll( self.ACROSS_START, security_state,
+                                  auto_change_allowed = auto_change_allowed, is_disabled = False )
+                self.mock_alert_manager.upsert_alarm_async.assert_not_awaited()
+            continue
+        return
+
+    async def test_reminder_cleared_once_after_reenabling(self):
+        await self._poll_disabled( self.ACROSS_START )
+        self.mock_alert_manager.clear_alarms.reset_mock()
+
+        for _ in range( 2 ):
+            await self._poll( self.NO_START, SecurityState.DAY,
+                              auto_change_allowed = True, is_disabled = False )
+            continue
+        self.mock_alert_manager.clear_alarms.assert_called_once_with(
+            signature = SecurityDisabledReminder.signature(),
+        )
+
+    async def test_reminder_clear_retried_when_alert_manager_unavailable(self):
+        await self._poll_disabled( self.ACROSS_START )
+        self.mock_alert_manager.clear_alarms.reset_mock()
+
+        await self._poll( self.NO_START, SecurityState.DAY, auto_change_allowed = True,
+                          is_disabled = False, alert_available = False )
+        await self._poll( self.NO_START, SecurityState.DAY, auto_change_allowed = True,
+                          is_disabled = False )
+        self.mock_alert_manager.clear_alarms.assert_called_once_with(
+            signature = SecurityDisabledReminder.signature(),
+        )
