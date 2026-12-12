@@ -1,0 +1,72 @@
+{% extends "pages/base.html" %}
+{% load tz %}
+{% block head_title %}HI: Console DevTools{% endblock %}
+
+{% block content %}
+<div class="container-fluid m-4">
+
+  <h2 class="text-info">DevTools: Console</h2>
+
+  <div class="row">
+    <div class="col-xl-6 col-lg-8 col-12">
+      <div class="panel panel-default">
+        <div class="panel-heading">
+          <h3 class="panel-title text-primary">Virtual Clock</h3>
+        </div>
+        <div class="panel-body">
+
+          {% if error_message %}
+          <div class="alert alert-danger">{{ error_message }}</div>
+          {% endif %}
+
+          {% timezone tz_name %}
+          <table class="table table-sm">
+            <tr><th>Status</th>
+              <td>{% if is_active %}<span class="badge badge-warning">VIRTUAL TIME</span>{% else %}Real time{% endif %}</td></tr>
+            <tr><th>Virtual time</th><td>{{ virtual_now|date:"D, M j, Y g:i:s a" }}</td></tr>
+            <tr><th>Real time</th><td>{{ real_now|date:"D, M j, Y g:i:s a" }}</td></tr>
+            <tr><th>Offset</th><td>{{ offset_str }}</td></tr>
+            <tr><th>Time zone</th><td>{{ tz_name }}</td></tr>
+          </table>
+          {% endtimezone %}
+
+          <form method="post" action="{% url 'console_devtools_virtual_clock_set' %}" class="form-inline mb-2">
+            {% csrf_token %}
+            <input type="datetime-local" name="target" value="{{ target_initial }}" class="form-control mr-2" required>
+            <button type="submit" class="btn btn-primary">Set Time</button>
+          </form>
+
+          <form method="post" action="{% url 'console_devtools_virtual_clock_step' %}" class="mb-2">
+            {% csrf_token %}
+            {% for key, label in step_list %}
+            <button type="submit" name="step" value="{{ key }}" class="btn btn-outline-primary">{{ label }}</button>
+            {% endfor %}
+          </form>
+
+          <form method="post" action="{% url 'console_devtools_virtual_clock_reset' %}" class="mb-3">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-secondary" {% if not is_active %}disabled{% endif %}>Reset to Real Time</button>
+          </form>
+
+          {% comment %}
+          The gaps are inherent to moving the clock inside this one server process.
+          {% endcomment %}
+          <h4 class="h6">What does not follow the virtual clock</h4>
+          <ul class="small">
+            <li>The virtual time is lost when the dev server restarts (including its auto-reload on code changes).</li>
+            <li>Browser JavaScript uses the device's own clock.</li>
+            <li>External systems (Home Assistant, ZoneMinder, Frigate, weather services) keep real time,
+              e.g. video for a future virtual time does not exist yet.</li>
+            <li>Redis key expiry uses Redis's own clock.</li>
+            <li>Snooze and the Away delay run on real-time timers.</li>
+            <li>SQLite's own date/time functions.</li>
+            <li>Only this server process: it assumes the single-process dev server.</li>
+          </ul>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
