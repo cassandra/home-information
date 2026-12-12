@@ -10,6 +10,8 @@ from django.utils import timezone
 from hi.apps.common.singleton import Singleton
 from hi.apps.common.virtual_clock_status import VirtualClockStatus
 
+from .external_request_guard import ExternalRequestGuard
+
 
 class VirtualClock( Singleton ):
     """
@@ -17,7 +19,8 @@ class VirtualClock( Singleton ):
     the wall clock (datetime, time.time, timezone.now, datetimeproxy, ...)
     follows it, while elapsed-time clocks (time.monotonic) are left alone so
     timers and periodic monitors keep running normally. The virtual time
-    keeps ticking from wherever it was set.
+    keeps ticking from wherever it was set. While it is active, requests to
+    public internet hosts are blocked (see ExternalRequestGuard).
     """
 
     def __init_singleton__( self ):
@@ -52,6 +55,7 @@ class VirtualClock( Singleton ):
                 self._coordinates = self._traveller.start()
             else:
                 self._coordinates.move_to( target_datetime )
+            ExternalRequestGuard.install()
             VirtualClockStatus.set_active( True )
         return
 
@@ -65,5 +69,6 @@ class VirtualClock( Singleton ):
                 self._traveller.stop()
             self._traveller = None
             self._coordinates = None
+            ExternalRequestGuard.uninstall()
             VirtualClockStatus.set_active( False )
         return

@@ -79,6 +79,14 @@
           {% comment %}
           The gaps are inherent to moving the clock inside this one server process.
           {% endcomment %}
+          <h4 class="h6">While the virtual clock is active</h4>
+          <ul class="small">
+            <li>Requests to public internet hosts are blocked, so clock jumps cannot burst third-party APIs.
+              Local and LAN hosts are allowed; list other hosts in the
+              <code>VIRTUAL_CLOCK_ALLOWED_EXTERNAL_HOSTS</code> development setting.</li>
+            <li>Weather data is not fetched (except from a localhost simulator); it stays as it was when the clock moved.</li>
+          </ul>
+
           <h4 class="h6">What does not follow the virtual clock</h4>
           <ul class="small">
             <li>The virtual time is lost when the dev server restarts (including its auto-reload on code changes).</li>

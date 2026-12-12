@@ -163,6 +163,12 @@ DEBUG_FORCE_TRANSIENT_VIEW_OVERRIDE = False  # Set to True to enable
 # display drop sensor responses older than its cutoff (avoids waiting out the
 # recent/past decay between sequence runs). Dev-only.
 DEBUG_FORCE_SENSOR_RESPONSE_CUTOFF = True
+
+# While the devtools virtual clock is active, requests to public internet
+# hosts are blocked so clock jumps cannot burst third-party APIs (local and
+# LAN hosts are always allowed). List hostnames here whose calls are neither
+# time-driven nor rate-limited, to let them through anyway.
+VIRTUAL_CLOCK_ALLOWED_EXTERNAL_HOSTS = []
 # Shared cache key holding the "Clear States" cutoff epoch: the independent
 # simulator process writes it; the main app reads it (DevInjectionManager
 # .apply_sensor_response_cutoff). The *only* contract between the two processes
