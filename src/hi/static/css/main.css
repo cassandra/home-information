@@ -3077,6 +3077,41 @@ g[hover] {
     padding-left: 0.25rem;
 }
 
+/* The two timing fields share one row ("Conditions within N sec, then
+   wait N sec before repeating"); it wraps only on narrow screens. */
+.event-edit-timing-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+.event-edit-timing-group {
+    width: auto;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+}
+.event-edit-field .event-edit-timing-group .input-group-text {
+    min-width: 0;
+}
+.event-edit-field .event-edit-timing-group .form-control {
+    flex: 0 0 4rem;
+    width: 4rem;
+}
+.event-edit-timing-help-toggle {
+    padding: 0 0.25rem;
+}
+.event-edit-timing-help {
+    margin-top: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    background-color: #f5f5f5;
+    border: 1px solid var(--line-color);
+    border-radius: 0.25rem;
+}
+.event-edit-timing-help p:last-child {
+    margin-bottom: 0;
+}
+
 .event-edit-toggle {
     display: flex;
     align-items: center;
