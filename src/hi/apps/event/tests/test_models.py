@@ -406,6 +406,34 @@ class TestAlarmActionAdvanced(BaseTestCase):
         return
 
 
+class TestAlarmActionOrdering(BaseTestCase):
+
+    def test_order_by_security_level_lists_highest_first(self):
+        event_def = EventDefinition.objects.create(
+            name = 'Door Opened',
+            event_type_str = str(EventType.SECURITY),
+            event_window_secs = 60,
+            dedupe_window_secs = 300,
+        )
+        for security_level in [ SecurityLevel.LOW, SecurityLevel.HIGH, SecurityLevel.MEDIUM, SecurityLevel.HIGH ]:
+            AlarmAction.objects.create(
+                event_definition = event_def,
+                security_level_str = str(security_level),
+                alarm_level_str = str(AlarmLevel.INFO),
+                alarm_lifetime_secs = 600,
+            )
+            continue
+
+        alarm_action_list = list( event_def.alarm_actions.order_by_security_level() )
+        self.assertEqual(
+            [ x.security_level for x in alarm_action_list ],
+            [ SecurityLevel.HIGH, SecurityLevel.HIGH, SecurityLevel.MEDIUM, SecurityLevel.LOW ],
+        )
+        # Equal levels keep creation order.
+        self.assertLess( alarm_action_list[0].id, alarm_action_list[1].id )
+        return
+
+
 class TestEventHistoryAdvanced(BaseTestCase):
     """Advanced EventHistory tests for performance and data integrity."""
 

@@ -977,6 +977,34 @@ class TestEventManagerSecurityBoundaryDeduplication(AsyncEventManagerTestCase):
         )
         return
 
+    def test_evening_fires_only_medium_alarm_action(self):
+        async def async_test_logic():
+            _, entity_state, _ = await self._setup_security_rule_async(
+                security_levels = [
+                    ( SecurityLevel.LOW, AlarmLevel.INFO ),
+                    ( SecurityLevel.MEDIUM, AlarmLevel.WARNING ),
+                    ( SecurityLevel.HIGH, AlarmLevel.CRITICAL ),
+                ],
+            )
+            base_time = timezone.now()
+            datetimeproxy.set( base_time )
+            self.security_manager.update_security_state_immediate(
+                new_security_state = SecurityState.EVENING,
+            )
+            await self.manager.add_entity_state_transitions([
+                self._make_transition(
+                    entity_state = entity_state,
+                    value = 'on',
+                    timestamp = base_time,
+                ),
+            ])
+            alerts = self.alert_manager.unacknowledged_alert_list
+            self.assertEqual( len( alerts ), 1 )
+            self.assertEqual( alerts[0].alarm_level, AlarmLevel.WARNING )
+
+        self.run_async( async_test_logic() )
+        return
+
     def test_unrelated_transition_after_enabling_does_not_retrigger_disabled_match(self):
         async def async_test_logic():
             _, door_state, _ = await self._setup_security_rule_async()

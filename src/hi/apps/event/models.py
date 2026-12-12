@@ -158,7 +158,22 @@ class EventClause( models.Model ):
         }))
 
 
+class AlarmActionQuerySet( models.QuerySet ):
+
+    def order_by_security_level( self ) -> 'AlarmActionQuerySet':
+        """ Highest security level first, which is how they read best for display. """
+        security_level_rank = models.Case(
+            *[ models.When( security_level_str = str(security_level), then = models.Value(rank) )
+               for rank, security_level in enumerate( SecurityLevel ) ],
+            default = models.Value( len( SecurityLevel ) ),
+            output_field = models.IntegerField(),
+        )
+        return self.order_by( security_level_rank, 'id' )
+
+
 class AlarmAction( models.Model ):
+
+    objects = AlarmActionQuerySet.as_manager()
 
     event_definition = models.ForeignKey(
         EventDefinition,

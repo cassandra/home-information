@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
 from threading import Timer
 import threading
@@ -6,8 +7,10 @@ import threading
 from django.core.exceptions import BadRequest
 from django.test import RequestFactory
 
+import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.security.enums import SecurityLevel, SecurityState, SecurityStateAction
 from hi.apps.security.security_manager import SecurityManager
+from hi.apps.security.settings import SecuritySetting
 from hi.apps.security.transient_models import SecurityStatusData
 from hi.constants import DIVID
 from hi.testing.base_test_case import BaseTestCase
@@ -387,6 +390,42 @@ class TestSecurityManager(BaseTestCase):
         self.assertEqual( len( timestamp_calls ), 1 )
         return
 
+    def _initialize_with_schedule( self, cached_state : SecurityState, start_time_map : dict ) -> SecurityManager:
+        manager = SecurityManager()
+        self._patch_redis_client()
+        manager._redis_client.get.return_value = str( cached_state )
+        datetimeproxy.set( datetime( 2026, 3, 10, 2, 0, tzinfo = timezone.utc ))
+        self.addCleanup( datetimeproxy.reset )
+
+        mock_settings_manager = Mock()
+        mock_settings_manager.get_setting_value.side_effect = start_time_map.get
+        with patch.object( manager, 'settings_manager', return_value = mock_settings_manager ):
+            with patch( 'hi.apps.security.security_manager.ConsoleSettingsHelper' ) as mock_console:
+                mock_console.return_value.get_tz_name.return_value = 'UTC'
+                manager._initialize_security_state()
+        return manager
+
+    def test_initialize_auto_changeable_cached_state_uses_schedule(self):
+        manager = self._initialize_with_schedule(
+            cached_state = SecurityState.DAY,
+            start_time_map = {
+                SecuritySetting.SECURITY_DAY_START: '08:00',
+                SecuritySetting.SECURITY_NIGHT_START: '23:00',
+            },
+        )
+        self.assertEqual( manager.security_state, SecurityState.NIGHT )
+        self.assertEqual( manager.security_level, SecurityLevel.HIGH )
+        return
+
+    def test_initialize_with_empty_schedule_leaves_state_unchanged(self):
+        manager = self._initialize_with_schedule(
+            cached_state = SecurityState.DAY,
+            start_time_map = {},
+        )
+        self.assertEqual( manager.security_state, SecurityState.default() )
+        self.assertEqual( manager.security_level, SecurityLevel.OFF )
+        return
+
     def test_update_security_state_auto_blocked_by_state(self):
         """Test auto update blocked by non-auto-changeable state."""
         manager = SecurityManager()
@@ -415,7 +454,7 @@ class TestSecurityManager(BaseTestCase):
     def test_update_security_state_auto_blocked_by_delayed_state(self):
         """Test auto update blocked by non-auto-changeable delayed state."""
         manager = SecurityManager()
-        manager._security_state = SecurityState.DAY  # auto_change_allowed = True
+        manager._security_state = SecurityState.DISABLED  # Transitional state of SET_AWAY
         manager._delayed_security_state = SecurityState.AWAY  # auto_change_allowed = False
         
         with patch.object(manager, 'update_security_state_immediate') as mock_update:
@@ -427,13 +466,17 @@ class TestSecurityManager(BaseTestCase):
     def test_update_security_state_auto_updates_snooze_target(self):
         """Test auto update modifies snooze target state - important for time transitions."""
         manager = SecurityManager()
-        manager._security_state = SecurityState.DAY  # auto_change_allowed = True
+        manager._security_state = SecurityState.DISABLED  # Transitional state of SNOOZE
         manager._delayed_security_state = SecurityState.NIGHT  # Snoozing NIGHT state (auto_change_allowed = True)
+        self._patch_redis_client()
         
-        manager.update_security_state_auto(SecurityState.DAY)
+        with patch.object(manager, 'update_security_state_immediate') as mock_update:
+            manager.update_security_state_auto(SecurityState.DAY)
+            mock_update.assert_not_called()
         
         # Should update the delayed state to honor time-based transition
         self.assertEqual(manager._delayed_security_state, SecurityState.DAY)
+        self.assertTrue(manager.auto_change_allowed)
 
     def test_get_security_status_data_basic_states(self):
         """Test security status data generation for basic states."""
