@@ -188,6 +188,15 @@ The development data injection system provides a runtime mechanism to modify app
 
 For complete usage details, see: `hi.testing.dev_injection.DevInjectionManager`
 
+## Development Tools (DevTools)
+
+DEBUG-only tool pages for manual testing live at [http://127.0.0.1:8411/testing/devtools](http://127.0.0.1:8411/testing/devtools). Each app can add its own page in `<app>/tests/devtools/urls.py`; they are found automatically.
+
+**Virtual clock** (Console DevTools): sets, steps, or resets the running dev server's clock, for checking time-dependent behavior (schedules, reminders, expiry, history grouping) without waiting in real time.
+- **Time waypoints:** jumps to just before an interesting time. An app can provide its own in `<app>/tests/devtools/time_waypoints.py`; security schedule start times are the first.
+- **While active:** requests to public internet hosts are blocked, and weather does not fetch.
+- **Limits:** the page lists what does not follow the virtual clock. Data written while the clock is ahead keeps its future timestamps, so back up first if the data matters.
+
 ## Related Documentation
 - Django-specific patterns: [Testing Patterns](testing-patterns.md)
 - Test data management: [Test Data Management](test-data-management.md)
