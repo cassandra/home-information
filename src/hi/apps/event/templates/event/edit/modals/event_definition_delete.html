@@ -30,7 +30,7 @@ Please confirm that you want to delete this rule.
     </li>
     <li>Alarm Actions
       <ul>
-        {% for alarm_action in event_definition.alarm_actions.all %}
+        {% for alarm_action in event_definition.alarm_actions.order_by_security_level %}
         <li>Alarm: {{ alarm_action.security_level.label }} = {{ alarm_action.alarm_level.label }}</li>
         {% endfor %}
       </ul>

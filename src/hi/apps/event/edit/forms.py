@@ -200,6 +200,16 @@ EventClauseFormSet = forms.inlineformset_factory(
 )
 
         
+class AlarmActionBaseFormSet( CustomBaseFormSet ):
+
+    def __init__( self, *args, **kwargs ):
+        # The inline formset filters this down to the event definition's
+        # actions and keeps the ordering.
+        kwargs.setdefault( 'queryset', models.AlarmAction.objects.order_by_security_level() )
+        super().__init__( *args, **kwargs )
+        return
+
+
 AlarmActionFormSet = forms.inlineformset_factory(
     models.EventDefinition,
     models.AlarmAction,
@@ -208,7 +218,7 @@ AlarmActionFormSet = forms.inlineformset_factory(
     max_num = 100,
     absolute_max = 100,
     can_delete = True,
-    formset = CustomBaseFormSet,
+    formset = AlarmActionBaseFormSet,
 )
 
         

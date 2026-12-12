@@ -4,8 +4,11 @@ from django import forms
 from django.http import QueryDict
 
 from hi.apps.entity.models import Entity, EntityState
-from hi.apps.event.edit.forms import EventClauseForm
-from hi.apps.event.models import EventClause, EventDefinition
+from hi.apps.alert.enums import AlarmLevel
+from hi.apps.event.edit.forms import AlarmActionFormSet, EventClauseForm
+from hi.apps.event.enums import EventType
+from hi.apps.event.models import AlarmAction, EventClause, EventDefinition
+from hi.apps.security.enums import SecurityLevel
 from hi.testing.base_test_case import BaseTestCase
 
 logging.disable(logging.CRITICAL)
@@ -221,3 +224,29 @@ class TestEventClauseFormDiscreteOperators(BaseTestCase):
             value = value,
             value_operator_str = 'in',
         )
+
+
+class TestAlarmActionFormSetOrdering(BaseTestCase):
+
+    def test_existing_actions_listed_highest_security_level_first(self):
+        event_def = EventDefinition.objects.create(
+            name = 'Door Opened',
+            event_type_str = str(EventType.SECURITY),
+            event_window_secs = 60,
+            dedupe_window_secs = 300,
+        )
+        for security_level in [ SecurityLevel.HIGH, SecurityLevel.LOW, SecurityLevel.MEDIUM ]:
+            AlarmAction.objects.create(
+                event_definition = event_def,
+                security_level_str = str(security_level),
+                alarm_level_str = str(AlarmLevel.INFO),
+                alarm_lifetime_secs = 600,
+            )
+            continue
+
+        formset = AlarmActionFormSet( instance = event_def, prefix = 'alarm' )
+        self.assertEqual(
+            [ form.instance.security_level for form in formset.initial_forms ],
+            [ SecurityLevel.HIGH, SecurityLevel.MEDIUM, SecurityLevel.LOW ],
+        )
+        return
