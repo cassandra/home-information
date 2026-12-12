@@ -84,6 +84,11 @@ class TestSecurityManager(BaseTestCase):
         self.assertEqual(manager.security_state, SecurityState.DAY)
         self.assertEqual(manager.security_level, SecurityLevel.LOW)
         
+        # Test EVENING -> MEDIUM
+        manager.update_security_state_immediate(SecurityState.EVENING)
+        self.assertEqual(manager.security_state, SecurityState.EVENING)
+        self.assertEqual(manager.security_level, SecurityLevel.MEDIUM)
+        
         # Test NIGHT -> HIGH
         manager.update_security_state_immediate(SecurityState.NIGHT)
         self.assertEqual(manager.security_state, SecurityState.NIGHT)

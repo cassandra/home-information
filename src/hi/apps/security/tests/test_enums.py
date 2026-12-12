@@ -35,6 +35,7 @@ class TestSecurityLevel(BaseTestCase):
         # Should have lowercase values and proper labels
         expected_mapping = {
             'high': 'High',
+            'medium': 'Medium',
             'low': 'Low'
         }
         
@@ -50,6 +51,7 @@ class TestSecurityState(BaseTestCase):
         """Test auto_change_allowed property - critical for automation logic."""
         # States that allow auto change
         self.assertTrue(SecurityState.DAY.auto_change_allowed)
+        self.assertTrue(SecurityState.EVENING.auto_change_allowed)
         self.assertTrue(SecurityState.NIGHT.auto_change_allowed)
         
         # States that don't allow auto change
@@ -65,6 +67,7 @@ class TestSecurityState(BaseTestCase):
         # Other states should not use notifications
         self.assertFalse(SecurityState.DISABLED.uses_notifications)
         self.assertFalse(SecurityState.DAY.uses_notifications)
+        self.assertFalse(SecurityState.EVENING.uses_notifications)
         self.assertFalse(SecurityState.NIGHT.uses_notifications)
         return
 
@@ -92,7 +95,7 @@ class TestSecurityState(BaseTestCase):
         self.assertFalse(SecurityState.DISABLED.auto_change_allowed)
         
         # DAY/NIGHT should allow auto change but not use notifications
-        for state in [SecurityState.DAY, SecurityState.NIGHT]:
+        for state in [SecurityState.DAY, SecurityState.EVENING, SecurityState.NIGHT]:
             self.assertTrue(state.auto_change_allowed)
             self.assertFalse(state.uses_notifications)
         return
@@ -105,6 +108,7 @@ class TestSecurityStateAction(BaseTestCase):
         expected_actions = {
             SecurityStateAction.DISABLE,
             SecurityStateAction.SET_DAY,
+            SecurityStateAction.SET_EVENING,
             SecurityStateAction.SET_NIGHT,
             SecurityStateAction.SET_AWAY,
             SecurityStateAction.SNOOZE
@@ -119,6 +123,7 @@ class TestSecurityStateAction(BaseTestCase):
         expected_labels = {
             SecurityStateAction.DISABLE: 'Disable',
             SecurityStateAction.SET_DAY: 'Day',
+            SecurityStateAction.SET_EVENING: 'Evening',
             SecurityStateAction.SET_NIGHT: 'Night',
             SecurityStateAction.SET_AWAY: 'Away',
             SecurityStateAction.SNOOZE: 'Snooze'

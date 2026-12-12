@@ -16,10 +16,14 @@ class TestSecuritySchedule(BaseTestCase):
 
     TZ_NAME = 'America/Chicago'
 
-    def _schedule( self, day_start : str, night_start : str ) -> SecuritySchedule:
+    def _schedule( self,
+                   day_start      : str,
+                   night_start    : str,
+                   evening_start  : str  = None ) -> SecuritySchedule:
         settings_manager = Mock()
         settings_manager.get_setting_value.side_effect = {
             SecuritySetting.SECURITY_DAY_START: day_start,
+            SecuritySetting.SECURITY_EVENING_START: evening_start,
             SecuritySetting.SECURITY_NIGHT_START: night_start,
         }.get
         return SecuritySchedule.from_settings(
@@ -38,6 +42,34 @@ class TestSecuritySchedule(BaseTestCase):
             ( self._local( 2026, 3, 10, 12, 0 ), SecurityState.DAY ),
             ( self._local( 2026, 3, 10, 23, 0 ), SecurityState.NIGHT ),
             ( self._local( 2026, 3, 10, 23, 30 ), SecurityState.NIGHT ),
+        ]
+        for at_datetime, expected_state in expected_list:
+            with self.subTest( at_datetime = at_datetime ):
+                self.assertEqual( schedule.active_state_at( at_datetime ), expected_state )
+            continue
+        return
+
+    def test_active_state_with_evening(self):
+        schedule = self._schedule( day_start = '08:00', evening_start = '20:00', night_start = '23:30' )
+        expected_list = [
+            ( self._local( 2026, 3, 10, 2, 0 ), SecurityState.NIGHT ),
+            ( self._local( 2026, 3, 10, 12, 0 ), SecurityState.DAY ),
+            ( self._local( 2026, 3, 10, 21, 0 ), SecurityState.EVENING ),
+            ( self._local( 2026, 3, 10, 23, 45 ), SecurityState.NIGHT ),
+        ]
+        for at_datetime, expected_state in expected_list:
+            with self.subTest( at_datetime = at_datetime ):
+                self.assertEqual( schedule.active_state_at( at_datetime ), expected_state )
+            continue
+        return
+
+    def test_evening_equal_to_night_start_is_never_active(self):
+        # How the migration leaves existing installs: unchanged Day/Night behavior.
+        schedule = self._schedule( day_start = '08:00', evening_start = '23:00', night_start = '23:00' )
+        expected_list = [
+            ( self._local( 2026, 3, 10, 2, 0 ), SecurityState.NIGHT ),
+            ( self._local( 2026, 3, 10, 22, 59 ), SecurityState.DAY ),
+            ( self._local( 2026, 3, 10, 23, 0 ), SecurityState.NIGHT ),
         ]
         for at_datetime, expected_state in expected_list:
             with self.subTest( at_datetime = at_datetime ):

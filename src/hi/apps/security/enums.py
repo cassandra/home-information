@@ -9,9 +9,10 @@ class SecurityLevel( LabeledEnum ):
     handled.
     """
     
-    HIGH      = ( 'High' , '' )
-    LOW       = ( 'Low'  , '' )
-    OFF       = ( 'Off'  , '' )
+    HIGH      = ( 'High'   , '' )
+    MEDIUM    = ( 'Medium' , '' )
+    LOW       = ( 'Low'    , '' )
+    OFF       = ( 'Off'    , '' )
 
     @classmethod
     def non_off_choices(cls):
@@ -33,6 +34,7 @@ class SecurityStateAction( LabeledEnum ):
     
     DISABLE       = ( 'Disable'  , '' )
     SET_DAY       = ( 'Day'      , '' )
+    SET_EVENING   = ( 'Evening'  , '' )
     SET_NIGHT     = ( 'Night'    , '' )
     SET_AWAY      = ( 'Away'     , '' )
     SNOOZE        = ( 'Snooze'   , '' )
@@ -44,10 +46,11 @@ class SecurityState( LabeledEnum ):
     that dictates what type of security events are relevant.
     """
     
-    DISABLED      = ( 'Disabled' , '' , SecurityLevel.OFF  , SecurityStateAction.DISABLE   , False , False )
-    DAY           = ( 'Day'      , '' , SecurityLevel.LOW  , SecurityStateAction.SET_DAY   , True  , False )
-    NIGHT         = ( 'Night'    , '' , SecurityLevel.HIGH , SecurityStateAction.SET_NIGHT , True  , False )
-    AWAY          = ( 'Away'     , '' , SecurityLevel.HIGH , SecurityStateAction.SET_AWAY  , False , True )
+    DISABLED      = ( 'Disabled' , '' , SecurityLevel.OFF    , SecurityStateAction.DISABLE     , False , False )
+    DAY           = ( 'Day'      , '' , SecurityLevel.LOW    , SecurityStateAction.SET_DAY     , True  , False )
+    EVENING       = ( 'Evening'  , '' , SecurityLevel.MEDIUM , SecurityStateAction.SET_EVENING , True  , False )
+    NIGHT         = ( 'Night'    , '' , SecurityLevel.HIGH   , SecurityStateAction.SET_NIGHT   , True  , False )
+    AWAY          = ( 'Away'     , '' , SecurityLevel.HIGH   , SecurityStateAction.SET_AWAY    , False , True )
 
     def __init__( self,
                   label                : str,

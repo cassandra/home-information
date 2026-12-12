@@ -17,6 +17,16 @@ class SecuritySetting( SettingEnum ):
         initial_value = '08:00',
     )
 
+    SECURITY_EVENING_START = SettingDefinition(
+        label = 'Security Evening Start',
+        description = 'Determines what time of day to switch to the "Evening" security posture.',
+        value_type = AttributeValueType.ENUM,
+        value_range = PredefinedValueRanges.TIME_OF_DAY_CHOICES_ID,
+        is_editable = True,
+        is_required = True,
+        initial_value = '20:00',
+    )
+
     SECURITY_NIGHT_START = SettingDefinition(
         label = 'Security Night Start',
         description = 'Determines what time of day to switch to the "Night" security posture.',
@@ -24,7 +34,7 @@ class SecuritySetting( SettingEnum ):
         value_range = PredefinedValueRanges.TIME_OF_DAY_CHOICES_ID,
         is_editable = True,
         is_required = True,
-        initial_value = '23:00',
+        initial_value = '23:30',
     )
 
     SECURITY_AWAY_DELAY_MINS = SettingDefinition(

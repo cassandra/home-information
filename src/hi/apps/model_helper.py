@@ -695,6 +695,7 @@ class HiModelHelper:
             value = EntityStateValue.DISCONNECTED,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.WARNING,
+                SecurityLevel.MEDIUM: AlarmLevel.WARNING,
                 SecurityLevel.LOW: AlarmLevel.WARNING,
             },
             event_window_secs = cls.DEFAULT_CONNECTIVITY_EVENT_WINDOW_SECS,
@@ -717,6 +718,7 @@ class HiModelHelper:
             value = EntityStateValue.OPEN,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
+                SecurityLevel.MEDIUM: AlarmLevel.WARNING,
                 SecurityLevel.LOW: AlarmLevel.INFO,
             },
             event_window_secs = cls.DEFAULT_OPEN_CLOSE_EVENT_WINDOW_SECS,
@@ -739,6 +741,7 @@ class HiModelHelper:
             value = EntityStateValue.ACTIVE,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
+                SecurityLevel.MEDIUM: AlarmLevel.WARNING,
                 SecurityLevel.LOW: AlarmLevel.INFO,
             },
             event_window_secs = cls.DEFAULT_MOVEMENT_EVENT_WINDOW_SECS,
@@ -768,6 +771,7 @@ class HiModelHelper:
             value_operator = EventClauseOperator.IN,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
+                SecurityLevel.MEDIUM: AlarmLevel.WARNING,
                 SecurityLevel.LOW: AlarmLevel.INFO,
             },
             event_window_secs = cls.DEFAULT_MOVEMENT_EVENT_WINDOW_SECS,
@@ -790,6 +794,7 @@ class HiModelHelper:
             value = EntityStateValue.ACTIVE,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
+                SecurityLevel.MEDIUM: AlarmLevel.WARNING,
                 SecurityLevel.LOW: AlarmLevel.INFO,
             },
             event_window_secs = cls.DEFAULT_PRESENCE_EVENT_WINDOW_SECS,
@@ -815,6 +820,7 @@ class HiModelHelper:
             value = EntityStateValue.SMOKE_DETECTED,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
+                SecurityLevel.MEDIUM: AlarmLevel.CRITICAL,
                 SecurityLevel.LOW: AlarmLevel.CRITICAL,
             },
             event_window_secs = cls.DEFAULT_SMOKE_EVENT_WINDOW_SECS,
@@ -840,6 +846,7 @@ class HiModelHelper:
             value = EntityStateValue.MOISTURE_DETECTED,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
+                SecurityLevel.MEDIUM: AlarmLevel.CRITICAL,
                 SecurityLevel.LOW: AlarmLevel.CRITICAL,
             },
             event_window_secs = cls.DEFAULT_MOISTURE_EVENT_WINDOW_SECS,
@@ -865,6 +872,7 @@ class HiModelHelper:
             value = EntityStateValue.CO_DETECTED,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
+                SecurityLevel.MEDIUM: AlarmLevel.CRITICAL,
                 SecurityLevel.LOW: AlarmLevel.CRITICAL,
             },
             event_window_secs = cls.DEFAULT_CO_EVENT_WINDOW_SECS,
@@ -889,6 +897,7 @@ class HiModelHelper:
             value = EntityStateValue.GAS_DETECTED,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.CRITICAL,
+                SecurityLevel.MEDIUM: AlarmLevel.CRITICAL,
                 SecurityLevel.LOW: AlarmLevel.CRITICAL,
             },
             event_window_secs = cls.DEFAULT_GAS_EVENT_WINDOW_SECS,
@@ -911,6 +920,7 @@ class HiModelHelper:
             value = EntityStateValue.LOW,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.INFO,
+                SecurityLevel.MEDIUM: AlarmLevel.INFO,
                 SecurityLevel.LOW: AlarmLevel.INFO,
             },
             event_window_secs = cls.DEFAULT_BATTERY_EVENT_WINDOW_SECS,
@@ -942,6 +952,7 @@ class HiModelHelper:
             value_operator = EventClauseOperator.LT,
             security_to_alarm_level = {
                 SecurityLevel.HIGH: AlarmLevel.INFO,
+                SecurityLevel.MEDIUM: AlarmLevel.INFO,
                 SecurityLevel.LOW: AlarmLevel.INFO,
             },
             event_window_secs = cls.DEFAULT_BATTERY_LEVEL_EVENT_WINDOW_SECS,
@@ -970,6 +981,7 @@ class HiModelHelper:
                 value_operator = EventClauseOperator.IN,
                 security_to_alarm_level = {
                     SecurityLevel.HIGH: alarm_level,
+                    SecurityLevel.MEDIUM: alarm_level,
                     SecurityLevel.LOW: alarm_level,
                 },
                 event_window_secs = cls.DEFAULT_HEALTH_STATUS_EVENT_WINDOW_SECS,

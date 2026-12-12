@@ -31,6 +31,7 @@ class SecuritySchedule:
 
     SCHEDULE_ORDER = [
         ( SecuritySetting.SECURITY_DAY_START, SecurityState.DAY ),
+        ( SecuritySetting.SECURITY_EVENING_START, SecurityState.EVENING ),
         ( SecuritySetting.SECURITY_NIGHT_START, SecurityState.NIGHT ),
     ]
 

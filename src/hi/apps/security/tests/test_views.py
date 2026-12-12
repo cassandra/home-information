@@ -98,7 +98,7 @@ class TestSecurityStateActionView(SyncViewTestCase):
     def test_multiple_action_types(self):
         """Test that all valid security action types work."""
         # Test each valid action type
-        valid_actions = ['SET_AWAY', 'DISABLE', 'SET_DAY', 'SET_NIGHT', 'SNOOZE']
+        valid_actions = ['SET_AWAY', 'DISABLE', 'SET_DAY', 'SET_EVENING', 'SET_NIGHT', 'SNOOZE']
         
         for action in valid_actions:
             with self.subTest(action=action):
