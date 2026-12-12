@@ -104,8 +104,8 @@ class SecuritySchedule:
         return False
 
     def next_starts_after( self, at_datetime : datetime.datetime ) -> List[ SecurityStateStart ]:
-        """ Each scheduled state's next start strictly after at_datetime, soonest first. """
-        state_start_list = [
+        """ Each scheduled state's next start strictly after at_datetime, in schedule order. """
+        return [
             SecurityStateStart(
                 security_state = scheduled_state.security_state,
                 start_datetime = self._next_start_datetime(
@@ -115,8 +115,6 @@ class SecuritySchedule:
             )
             for scheduled_state in self._scheduled_state_list
         ]
-        state_start_list.sort( key = lambda state_start: state_start.start_datetime )
-        return state_start_list
 
     def _next_start_datetime( self,
                               start_time      : datetime.time,

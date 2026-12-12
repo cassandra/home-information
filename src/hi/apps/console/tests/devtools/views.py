@@ -48,7 +48,7 @@ class ConsoleDevtoolsHomeView( View ):
             'offset_str': cls._offset_str( virtual_clock.offset ),
             'target_initial': virtual_now.strftime( '%Y-%m-%dT%H:%M' ),
             'step_list': [ ( key, label ) for key, label, _ in cls.VIRTUAL_CLOCK_STEPS ],
-            'time_waypoint_list': TimeWaypointDiscovery.get_time_waypoints( now = virtual_now ),
+            'time_waypoint_group_list': TimeWaypointDiscovery.get_time_waypoint_groups( now = virtual_now ),
             'waypoint_lead_secs': cls.waypoint_lead_secs( request ),
             'error_message': error_message,
         }

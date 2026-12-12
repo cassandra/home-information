@@ -3,105 +3,107 @@
 {% block head_title %}HI: Console DevTools{% endblock %}
 
 {% block content %}
-<div class="container-fluid m-4">
+<div class="container-fluid p-4">
 
   <h2 class="text-info">DevTools: Console</h2>
 
+  {% if error_message %}
+  <div class="alert alert-danger">{{ error_message }}</div>
+  {% endif %}
+
   <div class="row">
-    <div class="col-xl-6 col-lg-8 col-12">
-      <div class="panel panel-default">
-        <div class="panel-heading">
-          <h3 class="panel-title text-primary">Virtual Clock</h3>
-        </div>
-        <div class="panel-body">
 
-          {% if error_message %}
-          <div class="alert alert-danger">{{ error_message }}</div>
-          {% endif %}
+    <div class="col-lg-6 col-12 mb-4">
+      <h3 class="h5 text-primary">Virtual Clock</h3>
 
-          {% timezone tz_name %}
-          <table class="table table-sm">
-            <tr><th>Status</th>
-              <td>{% if is_active %}<span class="badge badge-warning">VIRTUAL TIME</span>{% else %}Real time{% endif %}</td></tr>
-            <tr><th>Virtual time</th><td>{{ virtual_now|date:"D, M j, Y g:i:s a" }}</td></tr>
-            <tr><th>Real time</th><td>{{ real_now|date:"D, M j, Y g:i:s a" }}</td></tr>
-            <tr><th>Offset</th><td>{{ offset_str }}</td></tr>
-            <tr><th>Time zone</th><td>{{ tz_name }}</td></tr>
-          </table>
-          {% endtimezone %}
+      {% timezone tz_name %}
+      <table class="table table-sm">
+        <tr><th>Status</th>
+          <td>{% if is_active %}<span class="badge badge-warning">VIRTUAL TIME</span>{% else %}Real time{% endif %}</td></tr>
+        <tr><th>Virtual time</th><td>{{ virtual_now|date:"D, M j, Y g:i:s a" }}</td></tr>
+        <tr><th>Real time</th><td>{{ real_now|date:"D, M j, Y g:i:s a" }}</td></tr>
+        <tr><th>Offset</th><td>{{ offset_str }}</td></tr>
+        <tr><th>Time zone</th><td>{{ tz_name }}</td></tr>
+      </table>
+      {% endtimezone %}
 
-          <form method="post" action="{% url 'console_devtools_virtual_clock_set' %}" class="form-inline mb-2">
-            {% csrf_token %}
-            <input type="datetime-local" name="target" value="{{ target_initial }}" class="form-control mr-2" required>
-            <button type="submit" class="btn btn-primary">Set Time</button>
-          </form>
+      <form method="post" action="{% url 'console_devtools_virtual_clock_set' %}" class="form-inline mb-2">
+        {% csrf_token %}
+        <input type="datetime-local" name="target" value="{{ target_initial }}" class="form-control mr-2" required>
+        <button type="submit" class="btn btn-primary">Set Time</button>
+      </form>
 
-          <form method="post" action="{% url 'console_devtools_virtual_clock_step' %}" class="mb-2">
-            {% csrf_token %}
-            {% for key, label in step_list %}
-            <button type="submit" name="step" value="{{ key }}" class="btn btn-outline-primary">{{ label }}</button>
-            {% endfor %}
-          </form>
+      <form method="post" action="{% url 'console_devtools_virtual_clock_step' %}" class="mb-2">
+        {% csrf_token %}
+        {% for key, label in step_list %}
+        <button type="submit" name="step" value="{{ key }}" class="btn btn-outline-primary">{{ label }}</button>
+        {% endfor %}
+      </form>
 
-          <h4 class="h6">Jump to just before</h4>
-          {% if time_waypoint_list %}
-          <form method="post" action="{% url 'console_devtools_virtual_clock_waypoint' %}" class="mb-2">
-            {% csrf_token %}
-            <div class="form-inline mb-2">
-              <label for="hi-waypoint-lead-secs" class="mr-2">Lead time (sec)</label>
-              <input type="number" id="hi-waypoint-lead-secs" name="lead_secs" min="0"
-                     value="{{ waypoint_lead_secs }}" class="form-control" style="width: 6rem" required>
-            </div>
-            {% timezone tz_name %}
-            <table class="table table-sm">
-              {% for time_waypoint in time_waypoint_list %}
-              <tr>
-                <td>{{ time_waypoint.label }}</td>
-                <td>{{ time_waypoint.waypoint_datetime|date:"D, M j g:i a" }}</td>
-                <td class="text-right">
-                  <button type="submit" name="waypoint" value="{{ time_waypoint.waypoint_datetime.isoformat }}"
-                          class="btn btn-sm btn-outline-primary">Jump</button>
-                </td>
-              </tr>
-              {% endfor %}
-            </table>
-            {% endtimezone %}
-          </form>
-          {% else %}
-          <p class="small text-muted">No waypoints (e.g., no security start times are set).</p>
-          {% endif %}
+      <form method="post" action="{% url 'console_devtools_virtual_clock_reset' %}" class="mb-4">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary" {% if not is_active %}disabled{% endif %}>Reset to Real Time</button>
+      </form>
 
-          <form method="post" action="{% url 'console_devtools_virtual_clock_reset' %}" class="mb-3">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-secondary" {% if not is_active %}disabled{% endif %}>Reset to Real Time</button>
-          </form>
+      <h4 class="h6">While the virtual clock is active</h4>
+      <ul class="small">
+        <li>Requests to public internet hosts are blocked, so clock jumps cannot burst third-party APIs.
+          Local and LAN hosts are allowed; list other hosts in the
+          <code>VIRTUAL_CLOCK_ALLOWED_EXTERNAL_HOSTS</code> development setting.</li>
+        <li>Weather data is not fetched (except from a localhost simulator); it stays as it was when the clock moved.</li>
+      </ul>
 
-          {% comment %}
-          The gaps are inherent to moving the clock inside this one server process.
-          {% endcomment %}
-          <h4 class="h6">While the virtual clock is active</h4>
-          <ul class="small">
-            <li>Requests to public internet hosts are blocked, so clock jumps cannot burst third-party APIs.
-              Local and LAN hosts are allowed; list other hosts in the
-              <code>VIRTUAL_CLOCK_ALLOWED_EXTERNAL_HOSTS</code> development setting.</li>
-            <li>Weather data is not fetched (except from a localhost simulator); it stays as it was when the clock moved.</li>
-          </ul>
-
-          <h4 class="h6">What does not follow the virtual clock</h4>
-          <ul class="small">
-            <li>The virtual time is lost when the dev server restarts (including its auto-reload on code changes).</li>
-            <li>Browser JavaScript uses the device's own clock.</li>
-            <li>External systems (Home Assistant, ZoneMinder, Frigate, weather services) keep real time,
-              e.g. video for a future virtual time does not exist yet.</li>
-            <li>Redis key expiry uses Redis's own clock.</li>
-            <li>Snooze and the Away delay run on real-time timers.</li>
-            <li>SQLite's own date/time functions.</li>
-            <li>Only this server process: it assumes the single-process dev server.</li>
-          </ul>
-
-        </div>
-      </div>
+      {% comment %}
+      The gaps are inherent to moving the clock inside this one server process.
+      {% endcomment %}
+      <h4 class="h6">What does not follow the virtual clock</h4>
+      <ul class="small">
+        <li>The virtual time is lost when the dev server restarts (including its auto-reload on code changes).</li>
+        <li>Browser JavaScript uses the device's own clock.</li>
+        <li>External systems (Home Assistant, ZoneMinder, Frigate, weather services) keep real time,
+          e.g. video for a future virtual time does not exist yet.</li>
+        <li>Redis key expiry uses Redis's own clock.</li>
+        <li>Snooze and the Away delay run on real-time timers.</li>
+        <li>SQLite's own date/time functions.</li>
+        <li>Only this server process: it assumes the single-process dev server.</li>
+      </ul>
     </div>
+
+    <div class="col-lg-6 col-12 mb-4">
+      <h3 class="h5 text-primary">Time Waypoints</h3>
+
+      {% if time_waypoint_group_list %}
+      <form method="post" action="{% url 'console_devtools_virtual_clock_waypoint' %}">
+        {% csrf_token %}
+        <div class="form-inline mb-3">
+          <label for="hi-waypoint-lead-secs" class="mr-2">Jump to</label>
+          <input type="number" id="hi-waypoint-lead-secs" name="lead_secs" min="0"
+                 value="{{ waypoint_lead_secs }}" class="form-control mr-2" style="width: 6rem" required>
+          <span>seconds before</span>
+        </div>
+        {% timezone tz_name %}
+        {% for time_waypoint_group in time_waypoint_group_list %}
+        <h4 class="h6 text-muted text-uppercase mb-1">{{ time_waypoint_group.label }}</h4>
+        <table class="table table-sm mb-3">
+          {% for time_waypoint in time_waypoint_group.waypoint_list %}
+          <tr>
+            <td>{{ time_waypoint.label }}</td>
+            <td>{{ time_waypoint.waypoint_datetime|date:"D, M j g:i a" }}</td>
+            <td class="text-right">
+              <button type="submit" name="waypoint" value="{{ time_waypoint.waypoint_datetime.isoformat }}"
+                      class="btn btn-sm btn-outline-primary">Jump</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </table>
+        {% endfor %}
+        {% endtimezone %}
+      </form>
+      {% else %}
+      <p class="small text-muted">No waypoints (e.g., no security start times are set).</p>
+      {% endif %}
+    </div>
+
   </div>
 
 </div>

@@ -14,7 +14,7 @@ def get_time_waypoints( now : datetime.datetime ) -> List[ TimeWaypoint ]:
     )
     return [
         TimeWaypoint(
-            label = f'Security: {state_start.security_state.label} starts',
+            label = f'{state_start.security_state.label} starts',
             waypoint_datetime = state_start.start_datetime,
         )
         for state_start in security_schedule.next_starts_after( now )
