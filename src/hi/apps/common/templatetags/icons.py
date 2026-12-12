@@ -42,6 +42,7 @@ AVAILABLE_ICONS = {
     'download',
     'edit',
     'exclamation-circle',
+    'exit',
     'eye',
     'eye-off',
     'forecast',

@@ -1,3 +1,5 @@
+from typing import List
+
 from hi.apps.common.enums import LabeledEnum
 
     
@@ -38,6 +40,17 @@ class SecurityStateAction( LabeledEnum ):
     SET_NIGHT     = ( 'Night'    , '' )
     SET_AWAY      = ( 'Away'     , '' )
     SNOOZE        = ( 'Snooze'   , '' )
+    RESUME        = ( 'Resume'   , '' )  # Ends an override; selects no state of its own
+
+    @classmethod
+    def schedule_actions(cls) -> List[ 'SecurityStateAction' ]:
+        """ Select the states the time-of-day schedule normally drives, in display order. """
+        return [ cls.SET_DAY, cls.SET_EVENING, cls.SET_NIGHT ]
+
+    @classmethod
+    def override_actions(cls) -> List[ 'SecurityStateAction' ]:
+        """ Set aside the schedule until the user acts again (or a snooze ends), in display order. """
+        return [ cls.SET_AWAY, cls.SNOOZE, cls.DISABLE ]
 
 
 class SecurityState( LabeledEnum ):

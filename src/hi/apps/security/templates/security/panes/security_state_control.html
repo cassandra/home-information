@@ -1,20 +1,27 @@
+{% load icons %}
 <div id="{{ DIVID.SECURITY_STATE_CONTROL }}">
   <div class="h6 text-center">Security</div>
-  {% for action_value, action_label in security_status_data.security_state_action_choices %}
-  <div class="my-1">
-    <a class="btn {% if action_value == security_status_data.current_action_value %}btn-secondary{% else %}btn-primary{% endif %} btn-control"
-       href="{% url 'security_state_action' action=action_value %} "
-       data-async="#{{ DIVID.SECURITY_STATE_CONTROL }}" data-mode="replace">
-      {% if action_value == security_status_data.current_action_value %}
-      {{  security_status_data.current_action_label }}
-      {% else %}
-      {{ action_label }}
-      {% endif %}
-    </a>
+  <div class="hi-security-schedule-group">
+    <div {% if security_status_data.is_schedule_overridden %}class="invisible" aria-hidden="true"{% endif %}>
+      {% for button in security_status_data.schedule_buttons %}
+      {% include "security/panes/security_state_button.html" with inactive_css_class="btn-outline-primary" %}
+      {% endfor %}
+    </div>
+    {% if security_status_data.is_schedule_overridden %}
+    {% with button=security_status_data.resume_button %}
+    <div class="hi-security-resume-panel">
+      <small class="text-muted text-center mb-1">Schedule paused</small>
+      <a class="btn btn-primary btn-control"
+         href="{% url 'security_state_action' action=button.action %}"
+         data-async="#{{ DIVID.SECURITY_STATE_CONTROL }}" data-mode="replace">
+        {% icon button.icon_name size="sm" css_class="hi-icon-left" %}{{ button.action.label }}
+      </a>
+    </div>
+    {% endwith %}
+    {% endif %}
   </div>
-  {% empty %}
-  <div class="dropdown-item alert alert-secondary text-center">
-    <em>No security states.</em>
-  </div>
+  <hr class="my-2">
+  {% for button in security_status_data.override_buttons %}
+  {% include "security/panes/security_state_button.html" with inactive_css_class="btn-primary" %}
   {% endfor %}
 </div>
