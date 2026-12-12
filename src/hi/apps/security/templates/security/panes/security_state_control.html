@@ -1,8 +1,19 @@
 <div id="{{ DIVID.SECURITY_STATE_CONTROL }}">
   <div class="h6 text-center">Security</div>
-  {% for action in security_status_data.schedule_actions %}
-  {% include "security/panes/security_state_button.html" with inactive_css_class="btn-outline-primary" %}
-  {% endfor %}
+  <div class="hi-security-schedule-group">
+    <div {% if security_status_data.is_schedule_overridden %}class="invisible" aria-hidden="true"{% endif %}>
+      {% for action in security_status_data.schedule_actions %}
+      {% include "security/panes/security_state_button.html" with inactive_css_class="btn-outline-primary" %}
+      {% endfor %}
+    </div>
+    {% if security_status_data.is_schedule_overridden %}
+    <a class="btn btn-primary btn-control hi-security-resume"
+       href="{% url 'security_state_action' action=security_status_data.resume_action %}"
+       data-async="#{{ DIVID.SECURITY_STATE_CONTROL }}" data-mode="replace">
+      {{ security_status_data.resume_action.label }}
+    </a>
+    {% endif %}
+  </div>
   <hr class="my-2">
   {% for action in security_status_data.override_actions %}
   {% include "security/panes/security_state_button.html" with inactive_css_class="btn-primary" %}

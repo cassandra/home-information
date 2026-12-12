@@ -426,6 +426,58 @@ class TestSecurityManager(BaseTestCase):
         self.assertEqual( manager.security_level, SecurityLevel.OFF )
         return
 
+    def _resume( self, security_state : SecurityState, delayed_security_state : SecurityState = None,
+                 start_time_map : dict = None ) -> SecurityManager:
+        """ RESUME at 02:00 UTC from the given (possibly delayed) state. """
+        manager = SecurityManager()
+        self._patch_redis_client()
+        manager._security_state = security_state
+        manager._delayed_security_state = delayed_security_state
+        manager._delayed_security_state_timer = Mock() if delayed_security_state else None
+        datetimeproxy.set( datetime( 2026, 3, 10, 2, 0, tzinfo = timezone.utc ))
+        self.addCleanup( datetimeproxy.reset )
+
+        if start_time_map is None:
+            start_time_map = {
+                SecuritySetting.SECURITY_DAY_START: '08:00',
+                SecuritySetting.SECURITY_NIGHT_START: '23:00',
+            }
+        mock_settings_manager = Mock()
+        mock_settings_manager.get_setting_value.side_effect = start_time_map.get
+        with patch.object( manager, 'settings_manager', return_value = mock_settings_manager ):
+            with patch( 'hi.apps.security.security_manager.ConsoleSettingsHelper' ) as mock_console:
+                mock_console.return_value.get_tz_name.return_value = 'UTC'
+                manager.update_security_state_user( SecurityStateAction.RESUME )
+        return manager
+
+    def test_resume_from_overrides_goes_to_scheduled_state(self):
+        cases = [
+            ( 'disabled', SecurityState.DISABLED, None ),
+            ( 'away', SecurityState.AWAY, None ),
+            ( 'away delayed', SecurityState.DISABLED, SecurityState.AWAY ),
+        ]
+        for name, security_state, delayed_security_state in cases:
+            with self.subTest( name ):
+                SecurityManager._instance = None
+                manager = self._resume( security_state, delayed_security_state )
+                self.assertEqual( manager.security_state, SecurityState.NIGHT )
+                self.assertIsNone( manager._delayed_security_state )
+                self.assertIsNone( manager._delayed_security_state_timer )
+            continue
+        return
+
+    def test_resume_from_snooze_goes_to_pending_state_not_schedule(self):
+        # Schedule says NIGHT; the snooze's pending state wins.
+        manager = self._resume( SecurityState.DISABLED, delayed_security_state = SecurityState.EVENING )
+        self.assertEqual( manager.security_state, SecurityState.EVENING )
+        self.assertIsNone( manager._delayed_security_state )
+        return
+
+    def test_resume_without_schedule_falls_back(self):
+        manager = self._resume( SecurityState.DISABLED, start_time_map = {} )
+        self.assertEqual( manager.security_state, SecurityManager.RESUME_FALLBACK_SECURITY_STATE )
+        return
+
     def test_update_security_state_auto_blocked_by_state(self):
         """Test auto update blocked by non-auto-changeable state."""
         manager = SecurityManager()

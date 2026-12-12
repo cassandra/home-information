@@ -2,6 +2,7 @@ import logging
 
 from django.urls import reverse
 
+from hi.apps.security.enums import SecurityStateAction
 from hi.apps.security.security_manager import SecurityManager
 from hi.testing.view_test_base import SyncViewTestCase
 
@@ -52,6 +53,16 @@ class TestSecurityStateActionView(SyncViewTestCase):
         self.assertIn('security_status_data', response.context)
         security_status_data = response.context['security_status_data']
         self.assertIsNotNone(security_status_data)
+
+    def test_resume_action_ends_override(self):
+        """RESUME from Disabled lands on a schedule state; the control drops the overlay."""
+        self.client.get(reverse('security_state_action', kwargs={'action': 'disable'}))
+        response = self.client.get(reverse('security_state_action', kwargs={'action': 'resume'}))
+
+        self.assertSuccessResponse(response)
+        security_status_data = response.context['security_status_data']
+        self.assertIn(security_status_data.current_action, SecurityStateAction.schedule_actions())
+        self.assertFalse(security_status_data.is_schedule_overridden)
 
     def test_valid_security_action_set_day(self):
         """Test executing valid SET_DAY security action."""

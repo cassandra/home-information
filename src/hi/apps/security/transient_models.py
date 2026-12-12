@@ -32,6 +32,10 @@ class SecurityStatusData:
         return SecurityStateAction.override_actions()
 
     @property
+    def resume_action(self) -> SecurityStateAction:
+        return SecurityStateAction.RESUME
+
+    @property
     def is_schedule_overridden(self) -> bool:
         return bool( self.current_action in SecurityStateAction.override_actions() )
 

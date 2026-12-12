@@ -109,7 +109,8 @@ class TestSecurityStateAction(BaseTestCase):
             SecurityStateAction.SET_EVENING,
             SecurityStateAction.SET_NIGHT,
             SecurityStateAction.SET_AWAY,
-            SecurityStateAction.SNOOZE
+            SecurityStateAction.SNOOZE,
+            SecurityStateAction.RESUME,
         }
         
         actual_actions = set(SecurityStateAction)
@@ -138,6 +139,9 @@ class TestSecurityStateAction(BaseTestCase):
         return
 
     def test_from_action_without_a_state_raises(self):
-        with self.assertRaises( ValueError ):
-            SecurityState.from_action( SecurityStateAction.SNOOZE )
+        for action in ( SecurityStateAction.SNOOZE, SecurityStateAction.RESUME ):
+            with self.subTest( action = action ):
+                with self.assertRaises( ValueError ):
+                    SecurityState.from_action( action )
+            continue
         return

@@ -40,6 +40,7 @@ class SecurityStateAction( LabeledEnum ):
     SET_NIGHT     = ( 'Night'    , '' )
     SET_AWAY      = ( 'Away'     , '' )
     SNOOZE        = ( 'Snooze'   , '' )
+    RESUME        = ( 'Resume'   , '' )  # Ends an override; selects no state of its own
 
     @classmethod
     def schedule_actions(cls) -> List[ 'SecurityStateAction' ]:

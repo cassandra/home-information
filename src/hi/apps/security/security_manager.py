@@ -30,6 +30,9 @@ class SecurityManager( Singleton, SettingsMixin ):
     SECURITY_STATE_LABEL_DELAYED_AWAY = 'Away (Delayed)'
     SECURITY_STATE_LABEL_SNOOZED = 'Snoozed'
 
+    # Where RESUME goes when no schedule start times are configured.
+    RESUME_FALLBACK_SECURITY_STATE = SecurityState.DAY
+
     SECURITY_STATE_CACHE_KEY = 'hi.security.state'
     CONSOLE_AWAY_LOCK_TIMESTAMP_CACHE_KEY = 'hi.console.away.lock_timestamp'
     
@@ -87,13 +90,12 @@ class SecurityManager( Singleton, SettingsMixin ):
             current_action_label = self._security_state.label
             current_action = self._security_state.action
 
-            if self._delayed_security_state:
-                if self._delayed_security_state == SecurityState.AWAY:
-                    current_action_label = self.SECURITY_STATE_LABEL_DELAYED_AWAY
-                    current_action = SecurityStateAction.SET_AWAY
-                else:
-                    current_action_label = self.SECURITY_STATE_LABEL_SNOOZED
-                    current_action = SecurityStateAction.SNOOZE
+            if self._is_snoozed:
+                current_action_label = self.SECURITY_STATE_LABEL_SNOOZED
+                current_action = SecurityStateAction.SNOOZE
+            elif self._delayed_security_state:
+                current_action_label = self.SECURITY_STATE_LABEL_DELAYED_AWAY
+                current_action = SecurityStateAction.SET_AWAY
                     
             return SecurityStatusData(
                 current_security_level = self._security_level,
@@ -131,7 +133,10 @@ class SecurityManager( Singleton, SettingsMixin ):
             delay_mins_str = self.settings_manager().get_setting_value(
                 SecuritySetting.SECURITY_SNOOZE_DELAY_MINS,
             )
-            
+
+        elif security_state_action == SecurityStateAction.RESUME:
+            immediate_security_state = self._resume_security_state()
+
         else:
             try:
                 immediate_security_state = SecurityState.from_action( security_state_action )
@@ -222,6 +227,34 @@ class SecurityManager( Singleton, SettingsMixin ):
         return
     
     @property
+    def _is_snoozed(self) -> bool:
+        """ A delayed transition to anything but AWAY is a snooze. """
+        return bool( self._delayed_security_state
+                     and ( self._delayed_security_state != SecurityState.AWAY ))
+
+    def _resume_security_state(self) -> SecurityState:
+        """
+        Where RESUME goes. Ending a snooze early lands where the snooze would
+        have: its pending state, which the scheduler keeps current if a
+        schedule start time passes during the snooze. Every other override
+        returns to whatever the schedule calls for now.
+        """
+        if self._is_snoozed:
+            return self._delayed_security_state
+        scheduled_security_state = self._scheduled_security_state()
+        if scheduled_security_state:
+            return scheduled_security_state
+        return self.RESUME_FALLBACK_SECURITY_STATE
+
+    def _scheduled_security_state(self) -> Optional[ SecurityState ]:
+        """ The state the time-of-day schedule calls for now, if any start times are configured. """
+        security_schedule = SecuritySchedule.from_settings(
+            settings_manager = self.settings_manager(),
+            tz_name = ConsoleSettingsHelper().get_tz_name(),
+        )
+        return security_schedule.active_state_at( datetimeproxy.now() )
+
+    @property
     def auto_change_allowed(self) -> bool:
         """
         Whether automation may change the security state.  During a delayed
@@ -308,11 +341,7 @@ class SecurityManager( Singleton, SettingsMixin ):
                 return
         
         # Else, revert to look at time of day to initialize the state.
-        security_schedule = SecuritySchedule.from_settings(
-            settings_manager = self.settings_manager(),
-            tz_name = ConsoleSettingsHelper().get_tz_name(),
-        )
-        initial_security_state = security_schedule.active_state_at( datetimeproxy.now() )
+        initial_security_state = self._scheduled_security_state()
         if not initial_security_state:
             return
         self.update_security_state_immediate( new_security_state = initial_security_state )
