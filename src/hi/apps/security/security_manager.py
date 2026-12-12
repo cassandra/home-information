@@ -249,6 +249,17 @@ class SecurityManager( Singleton, SettingsMixin ):
         return
     
     @property
+    def is_disabled(self) -> bool:
+        """
+        Disabled by the user's explicit choice: the DISABLED state with no
+        pending transition. Snooze and the Away delay also pass through
+        DISABLED, but they end on their own.
+        """
+        with self._security_status_lock:
+            return bool( ( self._security_state == SecurityState.DISABLED )
+                         and ( self._delayed_security_action is None ))
+
+    @property
     def _is_snoozed(self) -> bool:
         return bool( self._delayed_security_action == SecurityStateAction.SNOOZE )
 

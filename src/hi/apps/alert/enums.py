@@ -8,6 +8,7 @@ class AlarmSource( LabeledEnum ):
     CONSOLE        = ( 'Console'       , '' )
     HEALTH_STATUS  = ( 'Health Status' , '' )
     INTEGRATION    = ( 'Integration'   , '' )
+    SECURITY       = ( 'Security'      , '' )
 
     
 class AlarmLevel( LabeledEnum ):

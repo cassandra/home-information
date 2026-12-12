@@ -498,6 +498,24 @@ class TestSecurityManager(BaseTestCase):
             continue
         return
 
+    def test_is_disabled_only_for_user_disable(self):
+        cases = [
+            ( 'disabled', SecurityState.DISABLED, None, True ),
+            ( 'snoozed', SecurityState.DISABLED, self.SNOOZED_EVENING, False ),
+            ( 'away delayed', SecurityState.DISABLED, self.AWAY_DELAYED, False ),
+            ( 'day', SecurityState.DAY, None, False ),
+        ]
+        for name, security_state, delayed_transition, expected in cases:
+            with self.subTest( name ):
+                SecurityManager._instance = None
+                manager = SecurityManager()
+                manager._security_state = security_state
+                if delayed_transition:
+                    manager._delayed_security_action, manager._delayed_security_state = delayed_transition
+                self.assertEqual( manager.is_disabled, expected )
+            continue
+        return
+
     def test_resume_without_schedule_falls_back(self):
         manager = self._resume( SecurityState.DISABLED, start_time_map = {} )
         self.assertEqual( manager.security_state, SecurityManager.RESUME_FALLBACK_SECURITY_STATE )
