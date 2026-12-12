@@ -121,13 +121,17 @@ needed for any of this.
 
 - **Numbers without a device class.** A sensor with no device class but a
   numeric `state_class` (`measurement`, `total`, `total_increasing`) imports as
-  a number with HA's unit; one without is imported as text. A CPU load reported
-  per CPU thread (name mentions `load`, unit `×`) is colored: warning at 1.8,
-  error at 2.0.
+  a number with HA's unit; one without is imported as text. Two such numbers
+  are colored by health limits:
+
+  | Number | Recognized by | Warning at | Error at |
+  |---|---|---|---|
+  | CPU load per CPU thread | name mentions `load`, unit `×` | 1.8 | 2.0 |
+  | Disk space used | name mentions a disk (`disk`, `drive`, `filesystem`, `fs`, `storage`) and its use (`space`, `used`, `usage`), unit `%` | 85.5 % | 95 % |
 
 Colors and limits are display only; HA and the device's own checks are
-unaffected. **UPDATE** brings existing items' health, equipment-temperature and
-CPU-load coloring up to date. Device type, default alarms and a state's type
+unaffected. **UPDATE** brings existing items' health, equipment-temperature,
+CPU-load and disk-space coloring up to date. Device type, default alarms and a state's type
 (e.g., text to number) are set only at import: to get them for items imported
 earlier, delete those items and run **UPDATE** to import them again.
 

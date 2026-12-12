@@ -2179,6 +2179,42 @@ class HassServerHealthLoadState( HassServerHealthState ):
 
 
 @dataclass
+class HassServerHealthDiskSpaceUsedState( HassServerHealthState ):
+    sim_state_type     : SimStateType                  = SimStateType.CONTINUOUS
+    sim_state_id       : str                           = 'disk_space_used'
+    value              : str                           = '42.0'
+
+    SUFFIX  = 'disk_space_used'
+    LABEL   = 'Disk space used'
+    UNIT    : ClassVar[ str ] = '%'
+
+    # Percent used of the fullest local filesystem (the script warns
+    # at 85.5, errors at 95).
+    @property
+    def min_value(self):
+        return 0
+
+    @property
+    def max_value(self):
+        return 100
+
+    @property
+    def step_value(self):
+        return 0.1
+
+    @property
+    def display_unit(self) -> str:
+        return self.UNIT
+
+    def extra_attributes(self) -> Dict:
+        return {
+            'icon': 'mdi:harddisk',
+            'state_class': 'measurement',
+            'unit_of_measurement': self.UNIT,
+        }
+
+
+@dataclass
 class HassServerHealthConnectivityState( HassServerHealthState ):
     sim_state_type     : SimStateType                  = SimStateType.CONNECTIVITY
     sim_state_id       : str                           = 'connectivity'
@@ -3961,6 +3997,7 @@ HASS_SIM_ENTITY_DEFINITION_LIST = [
             HassServerHealthCpuTemperatureState,
             HassServerHealthDiskTemperatureState,
             HassServerHealthLoadState,
+            HassServerHealthDiskSpaceUsedState,
             HassServerHealthDisksState,
             HassServerHealthRaidState,
         ],

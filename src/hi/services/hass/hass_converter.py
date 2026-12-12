@@ -868,6 +868,7 @@ class HassConverter:
         EntityStateRole.CPU_TEMPERATURE,
         EntityStateRole.DISK_TEMPERATURE,
         EntityStateRole.CPU_LOAD,
+        EntityStateRole.DISK_SPACE_USED,
     })
 
     # Words in a temperature state's entity id or name that say it
@@ -883,12 +884,25 @@ class HassConverter:
           EntityStateRole.DISK_TEMPERATURE ),
     )
 
-    # A CPU load reported per CPU thread (1.0 = fully busy) needs both
-    # signals: the word, and the ratio unit that says it is normalized.
-    # A raw load average (e.g., HA's System Monitor) has no unit and
-    # must not be judged on this scale.
-    CPU_LOAD_NAME_PATTERN = re.compile( r'(?<![a-z0-9])load(?![a-z0-9])', re.IGNORECASE )
-    CPU_LOAD_RATIO_UNIT = '×'
+    # Equipment numbers judged on a health scale, as (unit, words,
+    # role), in precedence order. A number gets the role only when its
+    # unit matches and its entity id or name contains every word, so
+    # one that merely shares the unit or a word is left alone:
+    #   - CPU load per CPU thread (1.0 = fully busy): the ratio unit
+    #     says it is normalized. A raw load average (e.g., HA's System
+    #     Monitor) has no unit and must not be judged on this scale.
+    #   - Disk space used: a percentage of a disk or filesystem, as
+    #     Server Health and HA's System Monitor ("Disk usage") report.
+    EQUIPMENT_NUMBER_ROLE_RULES = (
+        ( '×',
+          ( re.compile( r'(?<![a-z0-9])load(?![a-z0-9])', re.IGNORECASE ), ),
+          EntityStateRole.CPU_LOAD ),
+        ( '%',
+          ( re.compile( r'(?<![a-z0-9])(disk|disks|drive|drives|filesystem|filesystems|fs|storage)(?![a-z])',
+                        re.IGNORECASE ),
+            re.compile( r'(?<![a-z0-9])(space|use|used|usage)(?![a-z])', re.IGNORECASE ), ),
+          EntityStateRole.DISK_SPACE_USED ),
+    )
 
     @classmethod
     def _bare_state_role_override( cls,
@@ -909,16 +923,19 @@ class HassConverter:
         if entity_state_type == EntityStateType.TEMPERATURE:
             return cls._equipment_temperature_role( hass_state )
         if entity_state_type == EntityStateType.CONTINUOUS:
-            return cls._cpu_load_role( hass_state )
+            return cls._equipment_number_role( hass_state )
         return None
 
     @classmethod
-    def _cpu_load_role( cls, hass_state : HassState ) -> Optional[ EntityStateRole ]:
-        if hass_state.unit_of_measurement != cls.CPU_LOAD_RATIO_UNIT:
-            return None
+    def _equipment_number_role( cls, hass_state : HassState ) -> Optional[ EntityStateRole ]:
         text_list = [ hass_state.entity_id, hass_state.friendly_name or '' ]
-        if any( cls.CPU_LOAD_NAME_PATTERN.search( text ) for text in text_list ):
-            return EntityStateRole.CPU_LOAD
+        for unit, pattern_list, role in cls.EQUIPMENT_NUMBER_ROLE_RULES:
+            if hass_state.unit_of_measurement != unit:
+                continue
+            if any( all( pattern.search( text ) for pattern in pattern_list )
+                    for text in text_list ):
+                return role
+            continue
         return None
 
     @classmethod
