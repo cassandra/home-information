@@ -1,6 +1,6 @@
 import logging
-from threading import Timer, Lock
-from typing import Dict, Optional
+from threading import Timer, Lock, current_thread
+from typing import Dict, Optional, Tuple
 
 from django.core.exceptions import BadRequest
 from django.http import HttpRequest
@@ -33,6 +33,12 @@ class SecurityManager( Singleton, SettingsMixin ):
     # Where RESUME goes when no schedule start times are configured.
     RESUME_FALLBACK_SECURITY_STATE = SecurityState.DAY
 
+    # The user actions that go through a delayed transition.
+    TRANSITION_DELAY_SETTING_MAP = {
+        SecurityStateAction.SET_AWAY : SecuritySetting.SECURITY_AWAY_DELAY_MINS,
+        SecurityStateAction.SNOOZE   : SecuritySetting.SECURITY_SNOOZE_DELAY_MINS,
+    }
+
     SECURITY_STATE_CACHE_KEY = 'hi.security.state'
     CONSOLE_AWAY_LOCK_TIMESTAMP_CACHE_KEY = 'hi.console.away.lock_timestamp'
     
@@ -40,9 +46,13 @@ class SecurityManager( Singleton, SettingsMixin ):
         self._security_state = SecurityState.default()
         self._security_level = SecurityLevel.OFF
 
-        self._delayed_security_state_timer = None
+        # A pending delayed transition: the user action that started it
+        # (SET_AWAY or SNOOZE; both may target AWAY, so the target alone
+        # cannot tell them apart), the state it will apply, and its timer.
+        self._delayed_security_action = None
         self._delayed_security_state = None
-        
+        self._delayed_security_state_timer = None
+
         self._security_status_lock = Lock()
         self._was_initialized = False
         return
@@ -60,6 +70,7 @@ class SecurityManager( Singleton, SettingsMixin ):
         if self._delayed_security_state_timer:
             self._delayed_security_state_timer.cancel()
             self._delayed_security_state_timer = None
+        self._delayed_security_action = None
         self._delayed_security_state = None
         return
 
@@ -93,7 +104,7 @@ class SecurityManager( Singleton, SettingsMixin ):
             if self._is_snoozed:
                 current_action_label = self.SECURITY_STATE_LABEL_SNOOZED
                 current_action = SecurityStateAction.SNOOZE
-            elif self._delayed_security_state:
+            elif self._delayed_security_action == SecurityStateAction.SET_AWAY:
                 current_action_label = self.SECURITY_STATE_LABEL_DELAYED_AWAY
                 current_action = SecurityStateAction.SET_AWAY
                     
@@ -116,79 +127,79 @@ class SecurityManager( Singleton, SettingsMixin ):
         }
 
     def update_security_state_user( self, security_state_action : SecurityStateAction ):
+        delay_secs = self._transition_delay_secs( security_state_action )
+        self._update_security_state(
+            security_state_action = security_state_action,
+            delay_secs = delay_secs,
+        )
+        return
 
-        future_security_state = None
-        delay_mins_str = None
-
-        if security_state_action == SecurityStateAction.SET_AWAY:
-            immediate_security_state = SecurityState.DISABLED
-            future_security_state = SecurityState.AWAY
-            delay_mins_str = self.settings_manager().get_setting_value(
-                SecuritySetting.SECURITY_AWAY_DELAY_MINS,
-            )
-
-        elif security_state_action == SecurityStateAction.SNOOZE:
-            immediate_security_state = SecurityState.DISABLED
-            future_security_state = self._snooze_return_security_state()
-            delay_mins_str = self.settings_manager().get_setting_value(
-                SecuritySetting.SECURITY_SNOOZE_DELAY_MINS,
-            )
-
-        elif security_state_action == SecurityStateAction.RESUME:
-            immediate_security_state = self._resume_security_state()
-
+    def _transition_delay_secs( self, security_state_action : SecurityStateAction ) -> int:
+        delay_setting = self.TRANSITION_DELAY_SETTING_MAP.get( security_state_action )
+        if not delay_setting:
+            return 0
+        delay_mins_str = self.settings_manager().get_setting_value( delay_setting )
+        if not delay_mins_str:
+            delay_secs = 0
         else:
-            try:
-                immediate_security_state = SecurityState.from_action( security_state_action )
-            except ValueError:
-                logger.error( f'Unsupported security state action "{security_state_action}"' )
-                raise BadRequest( 'Unsupported security state action.' )
-
-        if delay_mins_str:
             try:
                 delay_secs = int(delay_mins_str) * 60
             except (TypeError,ValueError):
                 logger.error( f'Bad security state delay minutes setting "{delay_mins_str}"' )
                 delay_secs = self.DEFAULT_TRANSITION_DELAY_SECS
-        else:
-            delay_secs = 0
 
         # A future state is only applied through the delayed transition,
         # so a zero delay setting (e.g., AWAY delay of 0) must still delay.
-        if future_security_state:
-            delay_secs = max( delay_secs, self.MIN_TRANSITION_DELAY_SECS )
+        return max( delay_secs, self.MIN_TRANSITION_DELAY_SECS )
 
-        self._update_security_state(
-            immediate_security_state = immediate_security_state,
-            future_security_state = future_security_state,
-            delay_secs = delay_secs,
-        )
-        return
-        
     def _update_security_state( self,
-                                immediate_security_state  : SecurityState,
-                                future_security_state     : SecurityState,
-                                delay_secs                : int ):
+                                security_state_action  : SecurityStateAction,
+                                delay_secs             : int ):
+        # Where an action goes depends on the current (possibly pending)
+        # state, so it is decided under the lock: otherwise a concurrent
+        # scheduler update to a snooze's pending state could be lost.
         with self._security_status_lock:
+            immediate_security_state, future_security_state = self._user_action_security_states(
+                security_state_action = security_state_action,
+            )
             self.update_security_state_immediate(
                 new_security_state = immediate_security_state,
                 lock_acquired = True,
             )
-            if delay_secs > 0:
+            if future_security_state:
                 self._update_security_state_delayed(
+                    delayed_security_action = security_state_action,
                     target_security_state = future_security_state,
                     delay_secs = delay_secs,
                     lock_acquired = True,
                 )
         return
 
+    def _user_action_security_states(
+            self,
+            security_state_action : SecurityStateAction ) -> Tuple[ SecurityState, Optional[ SecurityState ]]:
+        """ The state to apply now, and the state to apply after the delay (if any). Caller holds the lock. """
+        if security_state_action == SecurityStateAction.SET_AWAY:
+            return ( SecurityState.DISABLED, SecurityState.AWAY )
+        if security_state_action == SecurityStateAction.SNOOZE:
+            return ( SecurityState.DISABLED, self._snooze_return_security_state() )
+        if security_state_action == SecurityStateAction.RESUME:
+            return ( self._resume_security_state(), None )
+        try:
+            return ( SecurityState.from_action( security_state_action ), None )
+        except ValueError:
+            logger.error( f'Unsupported security state action "{security_state_action}"' )
+            raise BadRequest( 'Unsupported security state action.' )
+
     def _update_security_state_delayed( self,
-                                        target_security_state  : SecurityState,
-                                        delay_secs             : int,
-                                        lock_acquired          : bool          = False ):
+                                        delayed_security_action  : SecurityStateAction,
+                                        target_security_state    : SecurityState,
+                                        delay_secs               : int,
+                                        lock_acquired            : bool          = False ):
         if not lock_acquired:
             self._security_status_lock.acquire()
         try:
+            self._delayed_security_action = delayed_security_action
             self._delayed_security_state = target_security_state
             if self._delayed_security_state_timer:
                 self._delayed_security_state_timer.cancel()
@@ -208,11 +219,22 @@ class SecurityManager( Singleton, SettingsMixin ):
         return
 
     def _apply_delayed_state( self ):
-        logger.debug( f'Applying delayed security state = {self._delayed_security_state}' )
-        delayed_security_state = self._delayed_security_state
-        self.update_security_state_immediate( new_security_state = delayed_security_state )
-        if delayed_security_state == SecurityState.AWAY:
-            self._set_console_away_lock_timestamp()
+        """ Timer callback: runs on the timer's own thread. """
+        with self._security_status_lock:
+            # A timer that was replaced (e.g., snoozing again) or cancelled
+            # just as it fired must not apply its state or cancel the newer
+            # timer.
+            if current_thread() is not self._delayed_security_state_timer:
+                logger.debug( 'Ignoring a superseded delayed security state timer.' )
+                return
+            delayed_security_state = self._delayed_security_state
+            logger.debug( f'Applying delayed security state = {delayed_security_state}' )
+            self.update_security_state_immediate(
+                new_security_state = delayed_security_state,
+                lock_acquired = True,
+            )
+            if delayed_security_state == SecurityState.AWAY:
+                self._set_console_away_lock_timestamp()
         return
 
     def _set_console_away_lock_timestamp( self ) -> None:
@@ -228,9 +250,7 @@ class SecurityManager( Singleton, SettingsMixin ):
     
     @property
     def _is_snoozed(self) -> bool:
-        """ A delayed transition to anything but AWAY is a snooze. """
-        return bool( self._delayed_security_state
-                     and ( self._delayed_security_state != SecurityState.AWAY ))
+        return bool( self._delayed_security_action == SecurityStateAction.SNOOZE )
 
     def _resume_security_state(self) -> SecurityState:
         """
@@ -334,6 +354,7 @@ class SecurityManager( Singleton, SettingsMixin ):
         return
 
     def _cancel_security_state_transition(self):
+        self._delayed_security_action = None
         self._delayed_security_state = None
         if self._delayed_security_state_timer:
             self._delayed_security_state_timer.cancel()

@@ -128,109 +128,67 @@ class TestSecurityManager(BaseTestCase):
         self.assertIsNone(manager._delayed_security_state)
         self.assertIsNone(manager._delayed_security_state_timer)
 
-    def test_update_security_state_user_disable_action(self):
-        """Test user disable action - immediate transition to DISABLED."""
+    def _user_action( self,
+                      security_state_action  : SecurityStateAction,
+                      security_state         : SecurityState  = SecurityState.DAY,
+                      delay_setting_value    : str            = '5' ):
+        """ Apply a user action with Timer and settings mocked; returns (manager, mock Timer class). """
         manager = SecurityManager()
-        
-        with patch.object(manager, '_update_security_state') as mock_update:
-            manager.update_security_state_user(SecurityStateAction.DISABLE)
-            
-            mock_update.assert_called_once_with(
-                immediate_security_state=SecurityState.DISABLED,
-                future_security_state=None,
-                delay_secs=0
-            )
+        self._patch_redis_client()
+        manager._security_state = security_state
+        timer_patcher = patch( 'hi.apps.security.security_manager.Timer' )
+        mock_timer_class = timer_patcher.start()
+        self.addCleanup( timer_patcher.stop )
+        with patch.object( manager, 'settings_manager' ) as mock_settings:
+            mock_settings.return_value.get_setting_value.return_value = delay_setting_value
+            manager.update_security_state_user( security_state_action )
+        return manager, mock_timer_class
 
-    def test_update_security_state_user_day_night_actions(self):
-        """Test user day/night actions - immediate transitions."""
-        manager = SecurityManager()
-        
-        with patch.object(manager, '_update_security_state') as mock_update:
-            manager.update_security_state_user(SecurityStateAction.SET_DAY)
-            mock_update.assert_called_with(
-                immediate_security_state=SecurityState.DAY,
-                future_security_state=None,
-                delay_secs=0
-            )
-            
-            mock_update.reset_mock()
-            manager.update_security_state_user(SecurityStateAction.SET_NIGHT)
-            mock_update.assert_called_with(
-                immediate_security_state=SecurityState.NIGHT,
-                future_security_state=None,
-                delay_secs=0
-            )
+    def test_update_security_state_user_immediate_actions(self):
+        """Disable/Day/Night apply at once, with no delayed transition."""
+        cases = [
+            ( SecurityStateAction.DISABLE, SecurityState.DISABLED ),
+            ( SecurityStateAction.SET_DAY, SecurityState.DAY ),
+            ( SecurityStateAction.SET_NIGHT, SecurityState.NIGHT ),
+        ]
+        for security_state_action, expected_security_state in cases:
+            with self.subTest( security_state_action = security_state_action ):
+                SecurityManager._instance = None
+                manager, mock_timer_class = self._user_action( security_state_action,
+                                                               security_state = SecurityState.EVENING )
+                self.assertEqual( manager.security_state, expected_security_state )
+                self.assertIsNone( manager._delayed_security_state )
+                mock_timer_class.assert_not_called()
+            continue
+        return
 
     def test_update_security_state_user_away_action_with_delay(self):
-        """Test user away action - delayed transition behavior."""
-        manager = SecurityManager()
-        
-        with patch.object(manager, 'settings_manager') as mock_settings:
-            mock_settings_manager = Mock()
-            mock_settings.return_value = mock_settings_manager
-            mock_settings_manager.get_setting_value.return_value = '3'  # 3 minutes
-            
-            with patch.object(manager, '_update_security_state') as mock_update:
-                manager.update_security_state_user(SecurityStateAction.SET_AWAY)
-                
-                mock_update.assert_called_once_with(
-                    immediate_security_state=SecurityState.DISABLED,
-                    future_security_state=SecurityState.AWAY,
-                    delay_secs=180  # 3 minutes * 60 seconds
-                )
+        manager, mock_timer_class = self._user_action( SecurityStateAction.SET_AWAY, delay_setting_value = '3' )
+        self.assertEqual( manager.security_state, SecurityState.DISABLED )
+        self.assertEqual( manager._delayed_security_state, SecurityState.AWAY )
+        self.assertEqual( manager._delayed_security_action, SecurityStateAction.SET_AWAY )
+        self.assertEqual( mock_timer_class.call_args[0][0], 180 )
 
     def test_update_security_state_user_away_action_with_zero_delay(self):
-        """Test a zero AWAY delay setting still transitions to AWAY, after the minimum delay."""
-        manager = SecurityManager()
-
-        with patch.object(manager, 'settings_manager') as mock_settings:
-            mock_settings.return_value.get_setting_value.return_value = '0'
-
-            with patch.object(manager, '_update_security_state') as mock_update:
-                manager.update_security_state_user(SecurityStateAction.SET_AWAY)
-
-                mock_update.assert_called_once_with(
-                    immediate_security_state=SecurityState.DISABLED,
-                    future_security_state=SecurityState.AWAY,
-                    delay_secs=SecurityManager.MIN_TRANSITION_DELAY_SECS,
-                )
+        """A zero AWAY delay setting still transitions to AWAY, after the minimum delay."""
+        manager, mock_timer_class = self._user_action( SecurityStateAction.SET_AWAY, delay_setting_value = '0' )
+        self.assertEqual( manager._delayed_security_state, SecurityState.AWAY )
+        self.assertEqual( mock_timer_class.call_args[0][0], SecurityManager.MIN_TRANSITION_DELAY_SECS )
 
     def test_update_security_state_user_snooze_action(self):
-        """Test user snooze action - preserves current state with delay."""
-        manager = SecurityManager()
-        manager._security_state = SecurityState.NIGHT
-        
-        with patch.object(manager, 'settings_manager') as mock_settings:
-            mock_settings_manager = Mock()
-            mock_settings.return_value = mock_settings_manager
-            mock_settings_manager.get_setting_value.return_value = '5'  # 5 minutes
-            
-            with patch.object(manager, '_update_security_state') as mock_update:
-                manager.update_security_state_user(SecurityStateAction.SNOOZE)
-                
-                mock_update.assert_called_once_with(
-                    immediate_security_state=SecurityState.DISABLED,
-                    future_security_state=SecurityState.NIGHT,  # Current state preserved
-                    delay_secs=300  # 5 minutes * 60 seconds
-                )
+        """Snoozing an active state returns to it after the delay."""
+        manager, mock_timer_class = self._user_action( SecurityStateAction.SNOOZE,
+                                                       security_state = SecurityState.NIGHT )
+        self.assertEqual( manager.security_state, SecurityState.DISABLED )
+        self.assertEqual( manager._delayed_security_state, SecurityState.NIGHT )
+        self.assertEqual( manager._delayed_security_action, SecurityStateAction.SNOOZE )
+        self.assertEqual( mock_timer_class.call_args[0][0], 300 )
 
     def test_update_security_state_user_invalid_delay_setting(self):
-        """Test invalid delay setting handling - uses default delay."""
-        manager = SecurityManager()
-        
-        with patch.object(manager, 'settings_manager') as mock_settings:
-            mock_settings_manager = Mock()
-            mock_settings.return_value = mock_settings_manager
-            mock_settings_manager.get_setting_value.return_value = 'invalid'
-            
-            with patch.object(manager, '_update_security_state') as mock_update:
-                manager.update_security_state_user(SecurityStateAction.SET_AWAY)
-                
-                mock_update.assert_called_once_with(
-                    immediate_security_state=SecurityState.DISABLED,
-                    future_security_state=SecurityState.AWAY,
-                    delay_secs=SecurityManager.DEFAULT_TRANSITION_DELAY_SECS
-                )
+        """An unparseable delay setting falls back to the default delay."""
+        manager, mock_timer_class = self._user_action( SecurityStateAction.SET_AWAY,
+                                                       delay_setting_value = 'invalid' )
+        self.assertEqual( mock_timer_class.call_args[0][0], SecurityManager.DEFAULT_TRANSITION_DELAY_SECS )
 
     def test_update_security_state_user_unsupported_action(self):
         """Test unsupported action handling - raises BadRequest."""
@@ -253,7 +211,7 @@ class TestSecurityManager(BaseTestCase):
         mock_timer_class.return_value = mock_timer
         
         manager = SecurityManager()
-        manager._update_security_state_delayed(SecurityState.AWAY, 300)
+        manager._update_security_state_delayed(SecurityStateAction.SET_AWAY, SecurityState.AWAY, 300)
         
         # Should create and start timer
         mock_timer_class.assert_called_once_with(300, manager._apply_delayed_state)
@@ -281,7 +239,7 @@ class TestSecurityManager(BaseTestCase):
         new_timer = Mock()
         mock_timer_class.return_value = new_timer
         
-        manager._update_security_state_delayed(SecurityState.AWAY, 300)
+        manager._update_security_state_delayed(SecurityStateAction.SET_AWAY, SecurityState.AWAY, 300)
         
         # Should cancel existing timer
         existing_timer.cancel.assert_called_once()
@@ -298,22 +256,38 @@ class TestSecurityManager(BaseTestCase):
         self.addCleanup( patcher.stop )
         return
 
+    def _pending_transition( self, delayed_security_state : SecurityState ) -> SecurityManager:
+        """ A manager whose pending timer is this thread, as when the Timer fires its callback. """
+        manager = SecurityManager()
+        manager._delayed_security_state = delayed_security_state
+        manager._delayed_security_state_timer = threading.current_thread()
+        self._patch_redis_client()
+        return manager
+
     def test_apply_delayed_state(self):
         """Test apply delayed state - calls immediate update with delayed state."""
-        manager = SecurityManager()
-        manager._delayed_security_state = SecurityState.AWAY
-        self._patch_redis_client()
+        manager = self._pending_transition( SecurityState.AWAY )
 
         with patch.object(manager, 'update_security_state_immediate') as mock_update:
             manager._apply_delayed_state()
 
-            mock_update.assert_called_once_with(new_security_state=SecurityState.AWAY)
+            mock_update.assert_called_once_with(new_security_state=SecurityState.AWAY, lock_acquired=True)
+
+    def test_apply_delayed_state_ignores_superseded_timer(self):
+        """A timer replaced just as it fired (e.g., snoozing again) applies nothing."""
+        manager = self._pending_transition( SecurityState.NIGHT )
+        newer_timer = Mock()
+        manager._delayed_security_state_timer = newer_timer
+
+        with patch.object(manager, 'update_security_state_immediate') as mock_update:
+            manager._apply_delayed_state()
+
+        mock_update.assert_not_called()
+        newer_timer.cancel.assert_not_called()
 
     def test_apply_delayed_state_away_sets_lock_timestamp(self):
         """Test delayed AWAY transition sets console auto-lock timestamp."""
-        manager = SecurityManager()
-        manager._delayed_security_state = SecurityState.AWAY
-        self._patch_redis_client()
+        manager = self._pending_transition( SecurityState.AWAY )
 
         with patch.object( manager, 'update_security_state_immediate' ):
             manager._apply_delayed_state()
@@ -326,9 +300,7 @@ class TestSecurityManager(BaseTestCase):
 
     def test_apply_delayed_state_non_away_does_not_set_timestamp(self):
         """Test delayed non-AWAY transition does not set auto-lock timestamp."""
-        manager = SecurityManager()
-        manager._delayed_security_state = SecurityState.NIGHT
-        self._patch_redis_client()
+        manager = self._pending_transition( SecurityState.NIGHT )
 
         with patch.object( manager, 'update_security_state_immediate' ):
             manager._apply_delayed_state()
@@ -426,20 +398,26 @@ class TestSecurityManager(BaseTestCase):
         self.assertEqual( manager.security_level, SecurityLevel.OFF )
         return
 
+    # Pending transitions, as ( delayed action, pending state ).
+    AWAY_DELAYED = ( SecurityStateAction.SET_AWAY, SecurityState.AWAY )
+    SNOOZED_EVENING = ( SecurityStateAction.SNOOZE, SecurityState.EVENING )
+    SNOOZED_AWAY = ( SecurityStateAction.SNOOZE, SecurityState.AWAY )
+
     def _apply_user_action( self,
-                            security_state_action   : SecurityStateAction,
-                            security_state          : SecurityState,
-                            delayed_security_state  : SecurityState  = None,
-                            start_time_map          : dict           = None ) -> SecurityManager:
-        """ Apply the user action at 02:00 UTC (schedule says NIGHT) from the given (possibly delayed) state. """
+                            security_state_action  : SecurityStateAction,
+                            security_state         : SecurityState,
+                            delayed_transition     : tuple          = None,
+                            start_time_map         : dict           = None ) -> SecurityManager:
+        """ Apply the user action at 02:00 UTC (schedule says NIGHT) from the given state and pending transition. """
         manager = SecurityManager()
         self._patch_redis_client()
         timer_patcher = patch( 'hi.apps.security.security_manager.Timer' )
         timer_patcher.start()
         self.addCleanup( timer_patcher.stop )
         manager._security_state = security_state
-        manager._delayed_security_state = delayed_security_state
-        manager._delayed_security_state_timer = Mock() if delayed_security_state else None
+        if delayed_transition:
+            manager._delayed_security_action, manager._delayed_security_state = delayed_transition
+            manager._delayed_security_state_timer = Mock()
         datetimeproxy.set( datetime( 2026, 3, 10, 2, 0, tzinfo = timezone.utc ))
         self.addCleanup( datetimeproxy.reset )
 
@@ -456,27 +434,28 @@ class TestSecurityManager(BaseTestCase):
                 manager.update_security_state_user( security_state_action )
         return manager
 
-    def _resume( self, security_state : SecurityState, delayed_security_state : SecurityState = None,
+    def _resume( self, security_state : SecurityState, delayed_transition : tuple = None,
                  start_time_map : dict = None ) -> SecurityManager:
         return self._apply_user_action( SecurityStateAction.RESUME, security_state,
-                                        delayed_security_state, start_time_map )
+                                        delayed_transition, start_time_map )
 
-    def _snooze( self, security_state : SecurityState,
-                 delayed_security_state : SecurityState = None ) -> SecurityManager:
-        return self._apply_user_action( SecurityStateAction.SNOOZE, security_state, delayed_security_state )
+    def _snooze( self, security_state : SecurityState, delayed_transition : tuple = None ) -> SecurityManager:
+        return self._apply_user_action( SecurityStateAction.SNOOZE, security_state, delayed_transition )
 
     def test_snooze_while_off_returns_to_resume_state(self):
         cases = [
-            ( 'disabled', SecurityState.DISABLED, None, SecurityState.NIGHT ),
-            ( 'away delayed', SecurityState.DISABLED, SecurityState.AWAY, SecurityState.NIGHT ),
-            ( 'already snoozed', SecurityState.DISABLED, SecurityState.EVENING, SecurityState.EVENING ),
+            ( 'disabled', None, SecurityState.NIGHT ),
+            ( 'away delayed', self.AWAY_DELAYED, SecurityState.NIGHT ),
+            ( 'already snoozed', self.SNOOZED_EVENING, SecurityState.EVENING ),
+            ( 'already snoozed from away', self.SNOOZED_AWAY, SecurityState.AWAY ),
         ]
-        for name, security_state, delayed_security_state, expected_return_state in cases:
+        for name, delayed_transition, expected_return_state in cases:
             with self.subTest( name ):
                 SecurityManager._instance = None
-                manager = self._snooze( security_state, delayed_security_state )
+                manager = self._snooze( SecurityState.DISABLED, delayed_transition )
                 self.assertEqual( manager.security_state, SecurityState.DISABLED )
                 self.assertEqual( manager._delayed_security_state, expected_return_state )
+                self.assertEqual( manager._delayed_security_action, SecurityStateAction.SNOOZE )
             continue
         return
 
@@ -487,6 +466,7 @@ class TestSecurityManager(BaseTestCase):
                 manager = self._snooze( security_state )
                 self.assertEqual( manager.security_state, SecurityState.DISABLED )
                 self.assertEqual( manager._delayed_security_state, security_state )
+                self.assertEqual( manager._delayed_security_action, SecurityStateAction.SNOOZE )
             continue
         return
 
@@ -494,23 +474,28 @@ class TestSecurityManager(BaseTestCase):
         cases = [
             ( 'disabled', SecurityState.DISABLED, None ),
             ( 'away', SecurityState.AWAY, None ),
-            ( 'away delayed', SecurityState.DISABLED, SecurityState.AWAY ),
+            ( 'away delayed', SecurityState.DISABLED, self.AWAY_DELAYED ),
         ]
-        for name, security_state, delayed_security_state in cases:
+        for name, security_state, delayed_transition in cases:
             with self.subTest( name ):
                 SecurityManager._instance = None
-                manager = self._resume( security_state, delayed_security_state )
+                manager = self._resume( security_state, delayed_transition )
                 self.assertEqual( manager.security_state, SecurityState.NIGHT )
+                self.assertIsNone( manager._delayed_security_action )
                 self.assertIsNone( manager._delayed_security_state )
                 self.assertIsNone( manager._delayed_security_state_timer )
             continue
         return
 
     def test_resume_from_snooze_goes_to_pending_state_not_schedule(self):
-        # Schedule says NIGHT; the snooze's pending state wins.
-        manager = self._resume( SecurityState.DISABLED, delayed_security_state = SecurityState.EVENING )
-        self.assertEqual( manager.security_state, SecurityState.EVENING )
-        self.assertIsNone( manager._delayed_security_state )
+        # Schedule says NIGHT; the snooze's pending state wins, even when it is AWAY.
+        for delayed_transition in ( self.SNOOZED_EVENING, self.SNOOZED_AWAY ):
+            with self.subTest( delayed_transition = delayed_transition ):
+                SecurityManager._instance = None
+                manager = self._resume( SecurityState.DISABLED, delayed_transition )
+                self.assertEqual( manager.security_state, delayed_transition[1] )
+                self.assertIsNone( manager._delayed_security_state )
+            continue
         return
 
     def test_resume_without_schedule_falls_back(self):
@@ -589,6 +574,7 @@ class TestSecurityManager(BaseTestCase):
         """Test security status data with delayed away transition."""
         manager = SecurityManager()
         manager._security_state = SecurityState.DISABLED
+        manager._delayed_security_action = SecurityStateAction.SET_AWAY
         manager._delayed_security_state = SecurityState.AWAY
         
         status = manager.get_security_status_data()
@@ -600,12 +586,16 @@ class TestSecurityManager(BaseTestCase):
         """Test security status data with snoozed state."""
         manager = SecurityManager()
         manager._security_state = SecurityState.DISABLED
-        manager._delayed_security_state = SecurityState.NIGHT  # Any non-AWAY state
-        
-        status = manager.get_security_status_data()
-        
-        self.assertEqual(status.current_action_label, SecurityManager.SECURITY_STATE_LABEL_SNOOZED)
-        self.assertEqual(status.current_action, SecurityStateAction.SNOOZE)
+        manager._delayed_security_action = SecurityStateAction.SNOOZE
+
+        # Snoozing AWAY targets AWAY, like the Away delay, but is still a snooze.
+        for delayed_security_state in ( SecurityState.NIGHT, SecurityState.AWAY ):
+            with self.subTest( delayed_security_state = delayed_security_state ):
+                manager._delayed_security_state = delayed_security_state
+                status = manager.get_security_status_data()
+                self.assertEqual(status.current_action_label, SecurityManager.SECURITY_STATE_LABEL_SNOOZED)
+                self.assertEqual(status.current_action, SecurityStateAction.SNOOZE)
+            continue
 
     @patch('hi.apps.security.security_manager.get_template')
     def test_get_status_id_replace_map_template_rendering(self, mock_get_template):

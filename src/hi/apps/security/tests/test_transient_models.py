@@ -25,11 +25,6 @@ class TestSecurityStatusData(BaseTestCase):
         self.assertFalse( status.is_schedule_overridden )
         self.assertFalse( status.is_disabled )
 
-    def test_user_disable_is_disabled_and_overridden(self):
-        status = self._status( SecurityState.DISABLED )
-        self.assertTrue( status.is_disabled )
-        self.assertTrue( status.is_schedule_overridden )
-
     def test_delayed_transitions_are_overridden_but_not_disabled(self):
         for action in ( SecurityStateAction.SNOOZE, SecurityStateAction.SET_AWAY ):
             with self.subTest( action = action ):
@@ -38,8 +33,3 @@ class TestSecurityStatusData(BaseTestCase):
                 self.assertTrue( status.is_schedule_overridden )
             continue
         return
-
-    def test_away_is_overridden_but_not_disabled(self):
-        status = self._status( SecurityState.AWAY )
-        self.assertTrue( status.is_schedule_overridden )
-        self.assertFalse( status.is_disabled )
