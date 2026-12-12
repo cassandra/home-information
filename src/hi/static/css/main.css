@@ -3057,6 +3057,23 @@ g[hover] {
     transform: scale(0.92);
 }
 
+/* ===== Virtual clock (DEBUG devtools) marker in the sidebar date/time ===== */
+
+.datetime-header-virtual {
+    background-color: var(--warning-bg-light);
+}
+.datetime-header-virtual-badge {
+    display: inline-block;
+    margin-bottom: 0.4rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 0.25rem;
+    background-color: var(--warning-color);
+    color: var(--on-warning-color);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+}
+
 /* ===== Event definition (trigger rule) edit modal ===== */
 
 .event-edit-field {
