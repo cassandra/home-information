@@ -88,7 +88,8 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
         mock_settings_manager = Mock()
         mock_settings_manager.get_setting_value.return_value = None  # No scheduled start times
         mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.DAY  # auto_change_allowed = True
+        mock_security_manager.security_state = SecurityState.DAY
+        mock_security_manager.auto_change_allowed = True
 
         with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
             mock_settings.return_value = mock_settings_manager
@@ -121,14 +122,11 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
             with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:
                 mock_security.return_value = mock_security_manager
                 # Force exception in the try block
-                mock_security_manager.security_state.auto_change_allowed = True
+                mock_security_manager.auto_change_allowed = True
                 mock_settings_manager.get_setting_value.side_effect = Exception("Test exception")
                 
-                # Should handle exception gracefully and still update time
-                try:
+                with self.assertRaises(Exception):
                     await monitor._check_security_state()
-                except Exception:
-                    pass  # Exception is expected but handled by finally
                 
                 # Should still update last check time due to finally block
                 self.assertEqual(monitor._last_security_state_check_datetime, mock_current_time)
@@ -219,7 +217,8 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
 
         mock_settings_manager = Mock()
         mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.AWAY  # auto_change_allowed = False
+        mock_security_manager.security_state = SecurityState.AWAY
+        mock_security_manager.auto_change_allowed = False
 
         with patch.object(monitor, "settings_manager_async", new_callable=AsyncMock) as mock_settings:
             with patch.object(monitor, "security_manager_async", new_callable=AsyncMock) as mock_security:
@@ -247,6 +246,7 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
         }.get
         mock_security_manager = Mock()
         mock_security_manager.security_state = current_state
+        mock_security_manager.auto_change_allowed = True
 
         with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
             with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:

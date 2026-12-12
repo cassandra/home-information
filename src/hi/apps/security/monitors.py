@@ -67,7 +67,7 @@ class SecurityMonitor( PeriodicMonitor, SettingsMixin, SecurityMixin ):
 
         try:
             # Some states do not allow automated changes
-            if not current_state.auto_change_allowed:
+            if not security_manager.auto_change_allowed:
                 logger.debug( f'Security state "{current_state}". Auto-change not allowed.' )
                 return f"Auto-change blocked ({current_state.label} mode)"
 

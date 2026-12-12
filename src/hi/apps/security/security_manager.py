@@ -221,6 +221,17 @@ class SecurityManager( Singleton, SettingsMixin ):
         self._redis_client.delete( self.CONSOLE_AWAY_LOCK_TIMESTAMP_CACHE_KEY )
         return
     
+    @property
+    def auto_change_allowed(self) -> bool:
+        """
+        Whether automation may change the security state.  During a delayed
+        transition (SET_AWAY or SNOOZE) the current state is a temporary
+        DISABLED, so the pending state decides.
+        """
+        if self._delayed_security_state:
+            return self._delayed_security_state.auto_change_allowed
+        return self._security_state.auto_change_allowed
+
     def update_security_state_auto( self, new_security_state  : SecurityState ):
         """
         Special updating when coming from automation since extra handling is
@@ -228,10 +239,13 @@ class SecurityManager( Singleton, SettingsMixin ):
         SNOOZE).
         """
         with self._security_status_lock:
-            if not self._security_state.auto_change_allowed:
-                logger.warning( f'Security state auto update but state={self._security_state}' )
+            # This also keeps automation from risking a change of a
+            # delayed SET_AWAY to a lesser security state.
+            if not self.auto_change_allowed:
+                logger.info( f'Security state auto update not allowed: state={self._security_state},'
+                             f' delayed={self._delayed_security_state}' )
                 return
-            
+
             if not self._delayed_security_state:
                 self.update_security_state_immediate(
                     new_security_state = new_security_state,
@@ -239,23 +253,15 @@ class SecurityManager( Singleton, SettingsMixin ):
                 )
                 return
 
-            # If the delayed state is from SET_AWAY, we do not want the
-            # automation to risk changing it to a lessere security state.
-            #
-            if not self._delayed_security_state.auto_change_allowed:
-                logger.info( f'Security state auto update but delayed={self._delayed_security_state}' )
-                return
-
-            # Arriving ar this point in the code means it is likely in a
-            # SNOOZE state. When it comes out of snooze, it should honor
-            # the state the automation believes it should now be in.  e.g.,
-            # If SNOOZE in NIGHT state just before the configured DAY start
-            # time of day, then after SNOOZE it should be in DAY state.
+            # A SNOOZE is in progress. When it comes out of snooze, it
+            # should honor the state the automation believes it should now
+            # be in.  e.g., If SNOOZE in NIGHT state just before the
+            # configured DAY start time of day, then after SNOOZE it should
+            # be in DAY state.
             #
             self._delayed_security_state = new_security_state
+            self._redis_client.set( self.SECURITY_STATE_CACHE_KEY, str( self._delayed_security_state ))
             return
-        
-        return
         
     def update_security_state_immediate( self,
                                          new_security_state  : SecurityState,
