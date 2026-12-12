@@ -66,18 +66,24 @@ class SecurityMonitor( PeriodicMonitor, SettingsMixin, SecurityMixin ):
         current_state = security_manager.security_state
 
         try:
+            # Whether a schedule start time passed is decided first, even
+            # when automated changes are blocked, so a blocked state can
+            # still react to the boundary.
+            security_schedule = SecuritySchedule.from_settings(
+                settings_manager = settings_manager,
+                tz_name = tz_name,
+            )
+            schedule_start_passed = security_schedule.has_start_between(
+                start_datetime = self._last_security_state_check_datetime,
+                end_datetime = current_datetime,
+            )
+
             # Some states do not allow automated changes
             if not security_manager.auto_change_allowed:
                 logger.debug( f'Security state "{current_state}". Auto-change not allowed.' )
                 return f"Auto-change blocked ({current_state.label} mode)"
 
-            security_schedule = SecuritySchedule.from_settings(
-                settings_manager = settings_manager,
-                tz_name = tz_name,
-            )
-            if security_schedule.has_start_between(
-                    start_datetime = self._last_security_state_check_datetime,
-                    end_datetime = current_datetime ):
+            if schedule_start_passed:
                 # Several start times can pass within one polling interval,
                 # so this resolves to a single state rather than applying
                 # each in turn.

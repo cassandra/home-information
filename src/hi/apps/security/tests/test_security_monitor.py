@@ -216,6 +216,7 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
         monitor = SecurityMonitor()
 
         mock_settings_manager = Mock()
+        mock_settings_manager.get_setting_value.return_value = None  # No schedule start times
         mock_security_manager = Mock()
         mock_security_manager.security_state = SecurityState.AWAY
         mock_security_manager.auto_change_allowed = False
