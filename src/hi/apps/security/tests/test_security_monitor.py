@@ -318,7 +318,8 @@ class TestSecurityMonitorDisabledReminder(AsyncTaskFastTestCase):
                      poll_window           : tuple,
                      security_state        : SecurityState,
                      auto_change_allowed   : bool,
-                     is_disabled           : bool ) -> str:
+                     is_disabled           : bool,
+                     alert_available       : bool  = True ) -> str:
         self.monitor._last_security_state_check_datetime, current_datetime = poll_window
         datetimeproxy.set( current_datetime )
 
@@ -337,7 +338,7 @@ class TestSecurityMonitorDisabledReminder(AsyncTaskFastTestCase):
             with patch.object( self.monitor, 'security_manager_async', new_callable = AsyncMock,
                                return_value = mock_security_manager ):
                 with patch.object( self.monitor, 'alert_manager_async', new_callable = AsyncMock,
-                                   return_value = self.mock_alert_manager ):
+                                   return_value = self.mock_alert_manager if alert_available else None ):
                     with patch( 'hi.apps.security.monitors.ConsoleSettingsHelper' ) as mock_console:
                         mock_console.return_value.get_tz_name.return_value = 'UTC'
                         return await self.monitor._check_security_state()
@@ -354,6 +355,9 @@ class TestSecurityMonitorDisabledReminder(AsyncTaskFastTestCase):
         self.mock_alert_manager.upsert_alarm_async.assert_awaited_once()
         alarm = self.mock_alert_manager.upsert_alarm_async.await_args.kwargs['alarm']
         self.assertEqual( alarm.signature, signature )
+        # The clear must come first, or an acknowledged earlier reminder absorbs the new one.
+        self.assertEqual( [ name for name, _, _ in self.mock_alert_manager.mock_calls ],
+                          [ 'clear_alarms', 'upsert_alarm_async' ] )
 
     async def test_no_reminder_without_schedule_start(self):
         await self._poll_disabled( self.NO_START )
@@ -361,8 +365,10 @@ class TestSecurityMonitorDisabledReminder(AsyncTaskFastTestCase):
 
     async def test_no_reminder_when_not_user_disabled(self):
         cases = [
-            # Snooze / Away delay: temporarily DISABLED with a pending state.
-            ( 'pending transition', SecurityState.DISABLED, True ),
+            # Snooze and the Away delay are temporarily DISABLED with a
+            # pending state; only the Away delay also blocks automation.
+            ( 'snoozed', SecurityState.DISABLED, True ),
+            ( 'away delayed', SecurityState.DISABLED, False ),
             ( 'away', SecurityState.AWAY, False ),
         ]
         for name, security_state, auto_change_allowed in cases:
@@ -381,6 +387,18 @@ class TestSecurityMonitorDisabledReminder(AsyncTaskFastTestCase):
             await self._poll( self.NO_START, SecurityState.DAY,
                               auto_change_allowed = True, is_disabled = False )
             continue
+        self.mock_alert_manager.clear_alarms.assert_called_once_with(
+            signature = SecurityDisabledReminder.signature(),
+        )
+
+    async def test_reminder_clear_retried_when_alert_manager_unavailable(self):
+        await self._poll_disabled( self.ACROSS_START )
+        self.mock_alert_manager.clear_alarms.reset_mock()
+
+        await self._poll( self.NO_START, SecurityState.DAY, auto_change_allowed = True,
+                          is_disabled = False, alert_available = False )
+        await self._poll( self.NO_START, SecurityState.DAY, auto_change_allowed = True,
+                          is_disabled = False )
         self.mock_alert_manager.clear_alarms.assert_called_once_with(
             signature = SecurityDisabledReminder.signature(),
         )

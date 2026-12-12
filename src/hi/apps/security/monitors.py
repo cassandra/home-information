@@ -89,12 +89,15 @@ class SecurityMonitor( PeriodicMonitor, SettingsMixin, SecurityMixin, AlertMixin
                 end_datetime = current_datetime,
             )
 
+            # The user's Disabled never ends on its own, so a schedule start
+            # time passing is when to remind that it is still in effect.
+            if is_disabled and schedule_start_passed:
+                await self._raise_disabled_reminder( current_datetime )
+                return "Auto-change blocked (Disabled mode), reminder raised"
+
             # Some states do not allow automated changes
             if not security_manager.auto_change_allowed:
                 logger.debug( f'Security state "{current_state}". Auto-change not allowed.' )
-                if is_disabled and schedule_start_passed:
-                    await self._raise_disabled_reminder( current_datetime )
-                    return "Auto-change blocked (Disabled mode), reminder raised"
                 return f"Auto-change blocked ({current_state.label} mode)"
 
             if schedule_start_passed:
