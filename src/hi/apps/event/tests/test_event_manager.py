@@ -1183,3 +1183,228 @@ class TestEventManagerSecurityBoundaryDeduplication(AsyncEventManagerTestCase):
         return
 
 
+class TestEventManagerRuleReloadOnModelChange(AsyncEventManagerTestCase):
+    """Regression tests for issue #487: deleted or edited rules kept
+    firing because EventManager only reloaded when the rule edit
+    views called reload() explicitly. Rules changed through any
+    other path (queryset delete, instance delete, ORM edit, admin)
+    must take effect on the next transition batch. AsyncTaskTestCase
+    is TransactionTestCase-based, so save/delete ``on_commit``
+    callbacks execute for real in these tests."""
+
+    async def _setup_rule_async(self, value='on', dedupe_window_secs=300):
+        _, entity_state = await self.create_test_entities_async()
+        event_def = await self.create_test_event_definition_async(
+            name='Door Opened',
+            event_window_secs=180,
+            dedupe_window_secs=dedupe_window_secs,
+        )
+        clause = await sync_to_async(EventClause.objects.create)(
+            event_definition=event_def,
+            entity_state=entity_state,
+            value=value,
+        )
+        return entity_state, event_def, clause
+
+    def _make_transition(self, entity_state, value):
+        return EntityStateTransition(
+            entity_state=entity_state,
+            latest_sensor_response=create_test_sensor_response(
+                value=value,
+                timestamp=timezone.now(),
+            ),
+            previous_value='off',
+        )
+
+    async def _add_and_collect_events(self, transitions):
+        """Run add_entity_state_transitions with event actions mocked
+        out; return the events that were detected."""
+        manager = EventManager()
+        with patch.object(manager, '_do_new_event_action') as mock_action, \
+             patch.object(manager, '_add_to_event_history'):
+            await manager.add_entity_state_transitions(transitions)
+        mock_action.assert_called_once()
+        return mock_action.call_args.kwargs['event_list']
+
+    def test_queryset_delete_rule_no_longer_fires(self):
+        """Issue #487 repro via the integration-cleanup path:
+        EventDefinitionOperations deletes with a queryset delete and
+        never notifies the manager."""
+        async def async_test_logic():
+            entity_state, event_def, _ = await self._setup_rule_async()
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 1)
+
+            await sync_to_async(
+                lambda: EventDefinition.objects.filter(id=event_def.id).delete())()
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 0)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+    def test_instance_delete_rule_no_longer_fires(self):
+        async def async_test_logic():
+            entity_state, event_def, _ = await self._setup_rule_async()
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 1)
+
+            await sync_to_async(event_def.delete)()
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 0)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+    def test_clause_edit_takes_effect(self):
+        async def async_test_logic():
+            entity_state, _, clause = await self._setup_rule_async(value='on')
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 1)
+
+            clause.value = 'off'
+            await sync_to_async(clause.save)()
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 0)
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'off')])
+            self.assertEqual(len(events), 1)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+    def test_disabling_rule_takes_effect(self):
+        async def async_test_logic():
+            entity_state, event_def, _ = await self._setup_rule_async()
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 1)
+
+            event_def.enabled = False
+            await sync_to_async(event_def.save)()
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 0)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+    def test_pre_edit_transition_does_not_fire_edited_rule(self):
+        """A transition queued before an edit must not satisfy the
+        edited rule when the next unrelated transition arrives."""
+        async def async_test_logic():
+            entity_state, _, clause = await self._setup_rule_async(value='on')
+            _, other_state = await self.create_test_entities_async()
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'off')])
+            self.assertEqual(len(events), 0)
+
+            clause.value = 'off'
+            await sync_to_async(clause.save)()
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(other_state, 'on')])
+            self.assertEqual(len(events), 0)
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'off')])
+            self.assertEqual(len(events), 1)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+    def test_edited_rule_not_suppressed_by_pre_edit_dedupe(self):
+        """The pre-edit firing's dedupe entry must not suppress the
+        edited rule when the new triggering action is performed."""
+        async def async_test_logic():
+            entity_state, _, clause = await self._setup_rule_async(
+                value='on', dedupe_window_secs=300)
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 1)
+
+            clause.value = 'off'
+            await sync_to_async(clause.save)()
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'off')])
+            self.assertEqual(len(events), 1)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+    def test_clauseless_definition_does_not_vacuously_match(self):
+        """A definition whose clauses were deleted after it was loaded
+        (prefetched) must not match: previously the fetched empty
+        clause list fell through the match loop and matched any
+        transition."""
+        async def async_test_logic():
+            entity_state, event_def, clause = await self._setup_rule_async()
+            manager = EventManager()
+            await sync_to_async(manager.reload)()
+            loaded_def = manager._event_definitions[0]
+            self.assertEqual(loaded_def.id, event_def.id)
+
+            await sync_to_async(
+                lambda: EventClause.objects.filter(id=clause.id).delete())()
+
+            manager._recent_transitions.append(
+                self._make_transition(entity_state, 'on'))
+            event = await sync_to_async(manager._create_event_if_detected)(loaded_def)
+            self.assertFalse(event)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+    def test_rule_model_changes_mark_reload_needed(self):
+        """Saves/deletes of every rule model (definition, clause,
+        alarm action) must flag the manager for reload."""
+        async def async_test_logic():
+            manager = EventManager()
+            await sync_to_async(manager.reload)()
+            self.assertFalse(manager._event_definition_reload_needed)
+
+            entity_state, event_def, clause = await self._setup_rule_async()
+            self.assertTrue(manager._event_definition_reload_needed)
+
+            await sync_to_async(manager.reload)()
+            self.assertFalse(manager._event_definition_reload_needed)
+
+            await sync_to_async(AlarmAction.objects.create)(
+                event_definition=event_def,
+                security_level_str=str(SecurityLevel.HIGH),
+                alarm_level_str=str(AlarmLevel.CRITICAL),
+                alarm_lifetime_secs=600,
+            )
+            self.assertTrue(manager._event_definition_reload_needed)
+
+            await sync_to_async(manager.reload)()
+            self.assertFalse(manager._event_definition_reload_needed)
+
+            await sync_to_async(lambda: clause.delete())()
+            self.assertTrue(manager._event_definition_reload_needed)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+

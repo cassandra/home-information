@@ -6,6 +6,8 @@ from threading import Lock
 from typing import Dict, List
 
 from django.db import transaction
+from django.db.models.signals import post_delete, post_save
+from django.dispatch import receiver
 
 from hi.apps.alert.alert_mixins import AlertMixin
 from hi.apps.alert.enums import AlarmLevel
@@ -19,7 +21,13 @@ from hi.apps.security.security_mixins import SecurityMixin
 from hi.integrations.transient_models import IntegrationKey
 
 from .enums import EventClauseOperator, EventType
-from .models import AlarmAction, EventClause, EventDefinition, EventHistory
+from .models import (
+    AlarmAction,
+    ControlAction,
+    EventClause,
+    EventDefinition,
+    EventHistory,
+)
 from .transient_models import Event, EntityStateTransition
 
 logger = logging.getLogger(__name__)
@@ -87,6 +95,14 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
                 'alarm_actions',
                 'control_actions',
             ).filter( enabled = True ))
+            # Transitions and dedupe entries recorded under the
+            # previous rule set must not carry over: a match may only
+            # be built from transitions received after this reload,
+            # and a pre-edit firing must not suppress the edited rule
+            # for the rest of its dedupe window. Mirrors
+            # _reset_dedupe_if_security_level_changed.
+            self._recent_transitions.clear()
+            self._recent_events.clear()
             self._event_definition_reload_needed = False
         return
 
@@ -106,6 +122,12 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
             self._reset_dedupe_if_security_level_changed(
                 current_security_level = security_manager.security_level,
             )
+
+        # Reload before queueing this batch, so the reload discarding
+        # pre-change transitions cannot drop transitions that have
+        # only just arrived.
+        if self._event_definition_reload_needed:
+            await sync_to_async(self.reload, thread_sensitive=True)()
 
         self._recent_transitions.extend( entity_state_transition_list )
         self._purge_old_transitions()
@@ -164,13 +186,18 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         return bool( recent_event_timedelta.total_seconds() <= event_definition.dedupe_window_secs )
     
     def _create_event_if_detected( self, event_definition : EventDefinition ) -> bool:
-        if not event_definition.event_clauses.exists():
+        # Use the fetched clause list itself for the emptiness check.
+        # A separate .exists() check can disagree with this list when
+        # the definition object was prefetched before its clauses
+        # were deleted, and an empty list would otherwise fall
+        # through the match loop below and match vacuously.
+        event_clauses = list(event_definition.event_clauses.select_related('entity_state').all())
+        if not event_clauses:
             return False
 
         current_timestamp = datetimeproxy.now()
         sensor_response_list = list()
 
-        event_clauses = list(event_definition.event_clauses.select_related('entity_state').all())
         for event_clause in event_clauses:
             matches = False
             for transition in self._recent_transitions:
@@ -333,4 +360,35 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
 
             self._event_definition_reload_needed = True
             return event_definition
+
+
+def _event_definition_reload_needed_on_commit():
+    EventManager().set_event_definition_reload_needed()
+    return
+
+
+@receiver( post_save, sender = EventDefinition )
+@receiver( post_save, sender = EventClause )
+@receiver( post_save, sender = AlarmAction )
+@receiver( post_save, sender = ControlAction )
+@receiver( post_delete, sender = EventDefinition )
+@receiver( post_delete, sender = EventClause )
+@receiver( post_delete, sender = AlarmAction )
+@receiver( post_delete, sender = ControlAction )
+def event_definition_model_changed( sender, instance, **kwargs ):
+    """
+    Queue an EventManager reload to run after the transaction commits.
+
+    The rule edit views reload explicitly, but rules also change
+    through paths that never touch the manager: the admin surface,
+    integration sync cleanup (EventDefinitionOperations queryset
+    deletes), and direct ORM saves. Without this, the manager keeps
+    matching against the rule set loaded earlier, so deleted or
+    edited rules keep firing (issue #487). Dependents are covered
+    because a formset save and a cascade delete save/delete their
+    clause and action rows too.
+    """
+    logger.debug( 'EventManager model change detected.' )
+    transaction.on_commit( _event_definition_reload_needed_on_commit )
+    return
 
