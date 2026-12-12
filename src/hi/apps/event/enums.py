@@ -42,3 +42,29 @@ class EventClauseOperator(LabeledEnum):
             EventClauseOperator.GTE,
         }
 
+
+
+class EventHistoryFilter(LabeledEnum):
+    """Which rule matches the Activity History shows: everything, or only
+    those whose rule has a given EventType. ALL is first, so it is the
+    default and the fallback for missing or unrecognized names."""
+
+    ALL          = ( 'All'          , '' , None )
+    SECURITY     = ( 'Security'     , '' , EventType.SECURITY )
+    MAINTENANCE  = ( 'Maintenance'  , '' , EventType.MAINTENANCE )
+    INFORMATION  = ( 'Information'  , '' , EventType.INFORMATION )
+    AUTOMATION   = ( 'Automation'   , '' , EventType.AUTOMATION )
+
+    def __init__( self,
+                  label        : str,
+                  description  : str,
+                  event_type   : EventType ):
+        super().__init__( label, description )
+        self.event_type = event_type
+        return
+
+    @classmethod
+    def from_name_or_default( cls, name : str ) -> 'EventHistoryFilter':
+        # from_name_safe() maps the special '_none_' name to None, which
+        # is never a valid filter here.
+        return cls.from_name_safe( name ) or cls.default()

@@ -14,6 +14,10 @@ urlpatterns = [
           views.EventHistoryView.as_view(), 
           name='event_history'),
 
+    path( 'history/filter/<str:filter_name>',
+          views.EventHistoryView.as_view(),
+          name='event_history_filter'),
+
     path( 'edit/', include('hi.apps.event.edit.urls' )),
 
 ]

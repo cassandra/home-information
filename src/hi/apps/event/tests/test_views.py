@@ -3,6 +3,7 @@ import logging
 from django.urls import reverse
 
 from hi.apps.config.enums import ConfigPageType
+from hi.apps.event.enums import EventHistoryFilter, EventType
 from hi.apps.event.models import EventDefinition, EventHistory
 from hi.testing.view_test_base import SyncViewTestCase, DualModeViewTestCase
 
@@ -224,3 +225,63 @@ class TestEventHistoryView(DualModeViewTestCase):
 
         self.assertEqual(response.status_code, 405)
         
+
+
+class TestEventHistoryViewFilter(SyncViewTestCase):
+    """The rule-type filter: a filter in the URL narrows the list and is
+    remembered in the session for later unfiltered requests (e.g., paging
+    links); unknown names fall back to showing everything."""
+
+    def setUp(self):
+        super().setUp()
+        for event_type, count in ( ( EventType.SECURITY, 2 ), ( EventType.AUTOMATION, 3 ) ):
+            event_definition = EventDefinition.objects.create(
+                name = f'{event_type.label} Rule',
+                event_type_str = str(event_type),
+                event_window_secs = 60,
+                dedupe_window_secs = 300,
+            )
+            for i in range( count ):
+                EventHistory.objects.create(
+                    event_definition = event_definition,
+                    event_datetime = f'2023-01-0{i+1}T12:00:00Z',
+                )
+                continue
+            continue
+        return
+
+    def _get_filter( self, filter_name : str ):
+        return self.client.get( reverse( 'event_history_filter',
+                                         kwargs = { 'filter_name': filter_name } ))
+
+    def _history_types( self, response ):
+        return { event_history.event_definition.event_type
+                 for event_history in response.context['event_history_list'] }
+
+    def test_filter_limits_to_event_type(self):
+        response = self._get_filter( str(EventHistoryFilter.SECURITY) )
+        self.assertSuccessResponse( response )
+        self.assertEqual( len( response.context['event_history_list'] ), 2 )
+        self.assertEqual( self._history_types( response ), { EventType.SECURITY } )
+        self.assertEqual( response.context['event_history_filter'], EventHistoryFilter.SECURITY )
+
+    def test_filter_remembered_for_unfiltered_request(self):
+        self._get_filter( str(EventHistoryFilter.AUTOMATION) )
+        response = self.client.get( reverse( 'event_history' ))
+        self.assertEqual( len( response.context['event_history_list'] ), 3 )
+        self.assertEqual( response.context['event_history_filter'], EventHistoryFilter.AUTOMATION )
+
+    def test_all_filter_clears_remembered_filter(self):
+        self._get_filter( str(EventHistoryFilter.AUTOMATION) )
+        self._get_filter( str(EventHistoryFilter.ALL) )
+        response = self.client.get( reverse( 'event_history' ))
+        self.assertEqual( len( response.context['event_history_list'] ), 5 )
+
+    def test_unknown_filter_falls_back_to_all(self):
+        for filter_name in ( 'bogus', '_none_' ):
+            with self.subTest( filter_name = filter_name ):
+                response = self._get_filter( filter_name )
+                self.assertEqual( len( response.context['event_history_list'] ), 5 )
+                self.assertEqual( response.context['event_history_filter'], EventHistoryFilter.ALL )
+            continue
+        return

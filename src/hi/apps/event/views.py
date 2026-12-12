@@ -7,6 +7,7 @@ from hi.apps.config.views import ConfigPageView
 
 from hi.hi_async_view import HiModalView
 
+from .enums import EventHistoryFilter
 from .models import EventDefinition, EventHistory
 from .view_helpers import EventHistoryViewHelper
 
@@ -43,6 +44,16 @@ class EventHistoryView( HiModalView ):
     
     def get( self, request, *args, **kwargs ):
 
+        # A filter in the URL is a new selection; otherwise, use the one
+        # remembered in the session.
+        filter_name = kwargs.get( 'filter_name' )
+        if filter_name is not None:
+            request.view_parameters.event_history_filter = EventHistoryFilter.from_name_or_default(
+                filter_name )
+            request.view_parameters.to_session( request )
+        event_history_filter = request.view_parameters.event_history_filter
+
+        # Paging links use the unfiltered URL; the filter comes from the session.
         base_url = reverse( 'event_history' )
 
         queryset = EventHistory.objects.select_related(
@@ -50,6 +61,9 @@ class EventHistoryView( HiModalView ):
         ).prefetch_related(
             'event_definition__event_clauses__entity_state__entity'
         ).all()
+        if event_history_filter.event_type is not None:
+            queryset = queryset.filter(
+                event_definition__event_type_str = str(event_history_filter.event_type) )
         pagination = compute_pagination_from_queryset( request = request,
                                                        queryset = queryset,
                                                        base_url = base_url,
@@ -67,6 +81,8 @@ class EventHistoryView( HiModalView ):
 
         context = {
             'event_history_list': event_history_list,
+            'event_history_filter': event_history_filter,
+            'event_history_filter_list': list( EventHistoryFilter ),
             'pagination': pagination,
             'today': today,
             'yesterday': yesterday,

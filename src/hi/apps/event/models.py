@@ -276,6 +276,6 @@ class EventHistory( models.Model ):
     )
     
     class Meta:
-        verbose_name = 'Rule Match'
-        verbose_name_plural = 'Rule Matches'
+        verbose_name = 'Activity'
+        verbose_name_plural = 'Activity History'
         ordering = [ '-event_datetime' ]

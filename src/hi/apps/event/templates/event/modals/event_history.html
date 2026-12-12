@@ -4,7 +4,7 @@
 {% block modal_dialog_class %}hi-modal-dialog-800{% endblock %}
 
 {% block title_text %}
-Rule Matches
+Activity History
 {% endblock %}
 
 {% block body %}
@@ -13,12 +13,27 @@ Rule Matches
     <div class="col-12">
       <h5 class="mb-0">
         {% icon "history" color="primary" css_class="hi-icon-left" %}
-        Rule Matches
+        Activity History
       </h5>
-      <small class="text-muted">Recent rule matches and their details</small>
+      <small class="text-muted">Recent rule activity and the items involved</small>
     </div>
   </div>
-  
+
+  <div class="row mb-3">
+    <div class="col-12">
+      <div class="btn-group btn-group-sm flex-wrap" role="group" aria-label="Filter by rule type">
+        {% for filter_option in event_history_filter_list %}
+        <a class="btn {% if filter_option == event_history_filter %}btn-primary{% else %}btn-outline-primary{% endif %}"
+           href="{% url 'event_history_filter' filter_name=filter_option %}"
+           data-async="true"
+           {% if filter_option == event_history_filter %}aria-current="true"{% endif %}>
+          {{ filter_option.label }}
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
   <div class="row">
     <div class="col-12">
       {% include "event/panes/event_history_list.html" with event_history_list=event_history_list today=today yesterday=yesterday %}
