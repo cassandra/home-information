@@ -16,6 +16,7 @@ from hi.constants import DIVID
 
 from .constants import SecurityConstants
 from .enums import SecurityLevel, SecurityState, SecurityStateAction
+from .security_schedule import SecuritySchedule
 from .settings import SecuritySetting
 from .transient_models import SecurityStatusData
 
@@ -84,14 +85,7 @@ class SecurityManager( Singleton, SettingsMixin ):
     def get_security_status_data(self) -> SecurityStatusData:
         with self._security_status_lock:
             current_action_label = self._security_state.label
-            if self._security_state == SecurityState.DAY:
-                current_action_value = str(SecurityStateAction.SET_DAY)
-            elif self._security_state == SecurityState.NIGHT:
-                current_action_value = str(SecurityStateAction.SET_NIGHT)
-            elif self._security_state == SecurityState.AWAY:
-                current_action_value = str(SecurityStateAction.SET_AWAY)
-            else:
-                current_action_value = str(SecurityStateAction.DISABLE)
+            current_action_value = str( self._security_state.action )
 
             if self._delayed_security_state:
                 if self._delayed_security_state == SecurityState.AWAY:
@@ -124,16 +118,7 @@ class SecurityManager( Singleton, SettingsMixin ):
         future_security_state = None
         delay_mins_str = None
 
-        if security_state_action == SecurityStateAction.DISABLE:
-            immediate_security_state = SecurityState.DISABLED
-
-        elif security_state_action == SecurityStateAction.SET_DAY:
-            immediate_security_state = SecurityState.DAY
-
-        elif security_state_action == SecurityStateAction.SET_NIGHT:
-            immediate_security_state = SecurityState.NIGHT
-
-        elif security_state_action == SecurityStateAction.SET_AWAY:
+        if security_state_action == SecurityStateAction.SET_AWAY:
             immediate_security_state = SecurityState.DISABLED
             future_security_state = SecurityState.AWAY
             delay_mins_str = self.settings_manager().get_setting_value(
@@ -148,8 +133,11 @@ class SecurityManager( Singleton, SettingsMixin ):
             )
             
         else:
-            logger.error( f'Unsupported security state action "{security_state_action}"' )
-            raise BadRequest( 'Unsupported security state action.' )
+            try:
+                immediate_security_state = SecurityState.from_action( security_state_action )
+            except ValueError:
+                logger.error( f'Unsupported security state action "{security_state_action}"' )
+                raise BadRequest( 'Unsupported security state action.' )
 
         if delay_mins_str:
             try:
@@ -277,21 +265,11 @@ class SecurityManager( Singleton, SettingsMixin ):
         try:
             self._cancel_security_state_transition()
 
-            if new_security_state == SecurityState.DISABLED:
-                self._security_level = SecurityLevel.OFF
-
-            elif new_security_state == SecurityState.DAY:
-                self._security_level = SecurityLevel.LOW
-
-            elif new_security_state == SecurityState.NIGHT:
-                self._security_level = SecurityLevel.HIGH
-
-            elif new_security_state == SecurityState.AWAY:
-                self._security_level = SecurityLevel.HIGH
-            else:
-                logger.error( f'Unsupported security state "{new_security_state}"' )
+            if new_security_state is None:
+                logger.error( 'Missing security state for immediate update.' )
                 return
 
+            self._security_level = new_security_state.security_level
             previous_state = self._security_state
             self._security_state = new_security_state
             self._redis_client.set( self.SECURITY_STATE_CACHE_KEY, str( self._security_state ))
@@ -324,61 +302,13 @@ class SecurityManager( Singleton, SettingsMixin ):
                 return
         
         # Else, revert to look at time of day to initialize the state.
-        settings_manager = self.settings_manager()
-
-        tz_name = ConsoleSettingsHelper().get_tz_name()
-        day_start_time_of_day_str = settings_manager.get_setting_value(
-            SecuritySetting.SECURITY_DAY_START,
+        security_schedule = SecuritySchedule.from_settings(
+            settings_manager = self.settings_manager(),
+            tz_name = ConsoleSettingsHelper().get_tz_name(),
         )
-        night_start_time_of_day_str = settings_manager.get_setting_value(
-            SecuritySetting.SECURITY_NIGHT_START,
-        )
-
-        # TODO: DO some more sanity checking of these setting values. Here and when saving.
-        if not day_start_time_of_day_str or not night_start_time_of_day_str:
+        initial_security_state = security_schedule.active_state_at( datetimeproxy.now() )
+        if not initial_security_state:
             return
-        
-        current_datetime = datetimeproxy.now()
-        start_of_day_datetime = current_datetime.replace( hour=0, minute=0, second=0, microsecond=0 )
-        end_of_day_datetime = current_datetime.replace( hour=23, minute=59, second=59, microsecond=999999 )
-
-        # Normally, one would expect the day start to be defined before the
-        # night start, but we do not want to assume or enforce this.  e.g.,
-        # Someone working a night shift may have an inverted sense of the
-        # lower security DAY hours.
-        #
-        if day_start_time_of_day_str < night_start_time_of_day_str:
-            if datetimeproxy.is_time_of_day_in_interval(
-                    time_of_day_str = day_start_time_of_day_str,
-                    tz_name = tz_name,
-                    start_datetime = start_of_day_datetime,
-                    end_datetime = current_datetime ):
-                initial_security_state = SecurityState.NIGHT
-            elif datetimeproxy.is_time_of_day_in_interval(
-                    time_of_day_str = night_start_time_of_day_str,
-                    tz_name = tz_name,
-                    start_datetime = current_datetime,
-                    end_datetime = end_of_day_datetime ):
-                initial_security_state = SecurityState.NIGHT
-            else:
-                initial_security_state = SecurityState.DAY
-
-        else:
-            if datetimeproxy.is_time_of_day_in_interval(
-                    time_of_day_str = night_start_time_of_day_str,
-                    tz_name = tz_name,
-                    start_datetime = start_of_day_datetime,
-                    end_datetime = current_datetime ):
-                initial_security_state = SecurityState.DAY
-            elif datetimeproxy.is_time_of_day_in_interval(
-                    time_of_day_str = day_start_time_of_day_str,
-                    tz_name = tz_name,
-                    start_datetime = current_datetime,
-                    end_datetime = end_of_day_datetime ):
-                initial_security_state = SecurityState.DAY
-            else:
-                initial_security_state = SecurityState.NIGHT
-            
         self.update_security_state_immediate( new_security_state = initial_security_state )
         return
         

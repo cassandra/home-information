@@ -24,32 +24,11 @@ class SecurityLevel( LabeledEnum ):
         return choice_list
     
     
-class SecurityState( LabeledEnum ):
-    """
-    This is the overall security level setting for security status monitoring
-    that dictates what type of security events are relevant.
-    """
-    
-    DISABLED      = ( 'Disabled' , '' , False , False )
-    DAY           = ( 'Day'      , '' , True  , False )
-    NIGHT         = ( 'Night'    , '' , True  , False )
-    AWAY          = ( 'Away'     , '' , False , True )
-
-    def __init__( self,
-                  label                : str,
-                  description          : str,
-                  auto_change_allowed  : bool,
-                  uses_notifications   : bool ):
-        super().__init__( label, description )
-        self.auto_change_allowed = auto_change_allowed  # Can automated tasks change from this state
-        self.uses_notifications = uses_notifications
-        return
-    
-    
 class SecurityStateAction( LabeledEnum ):
     """
-    This is the overall security level setting for security status monitoring
-    that dictates what type of security events are relevant.
+    The user-selectable ways of changing the security state.  Most select a
+    SecurityState directly; SET_AWAY and SNOOZE go through a delayed
+    transition.
     """
     
     DISABLE       = ( 'Disable'  , '' )
@@ -57,3 +36,37 @@ class SecurityStateAction( LabeledEnum ):
     SET_NIGHT     = ( 'Night'    , '' )
     SET_AWAY      = ( 'Away'     , '' )
     SNOOZE        = ( 'Snooze'   , '' )
+
+
+class SecurityState( LabeledEnum ):
+    """
+    This is the overall security level setting for security status monitoring
+    that dictates what type of security events are relevant.
+    """
+    
+    DISABLED      = ( 'Disabled' , '' , SecurityLevel.OFF  , SecurityStateAction.DISABLE   , False , False )
+    DAY           = ( 'Day'      , '' , SecurityLevel.LOW  , SecurityStateAction.SET_DAY   , True  , False )
+    NIGHT         = ( 'Night'    , '' , SecurityLevel.HIGH , SecurityStateAction.SET_NIGHT , True  , False )
+    AWAY          = ( 'Away'     , '' , SecurityLevel.HIGH , SecurityStateAction.SET_AWAY  , False , True )
+
+    def __init__( self,
+                  label                : str,
+                  description          : str,
+                  security_level       : SecurityLevel,
+                  action               : SecurityStateAction,
+                  auto_change_allowed  : bool,
+                  uses_notifications   : bool ):
+        super().__init__( label, description )
+        self.security_level = security_level
+        self.action = action  # The user action that selects this state
+        self.auto_change_allowed = auto_change_allowed  # Can automated tasks change from this state
+        self.uses_notifications = uses_notifications
+        return
+
+    @classmethod
+    def from_action( cls, security_state_action : SecurityStateAction ) -> 'SecurityState':
+        for security_state in cls:
+            if security_state.action == security_state_action:
+                return security_state
+            continue
+        raise ValueError( f'No security state for action "{security_state_action}"' )

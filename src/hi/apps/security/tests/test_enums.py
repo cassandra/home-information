@@ -127,3 +127,15 @@ class TestSecurityStateAction(BaseTestCase):
         for action, expected_label in expected_labels.items():
             self.assertEqual(action.label, expected_label)
         return
+
+    def test_from_action_round_trips_each_state(self):
+        for security_state in SecurityState:
+            with self.subTest( security_state = security_state ):
+                self.assertEqual( SecurityState.from_action( security_state.action ), security_state )
+            continue
+        return
+
+    def test_from_action_without_a_state_raises(self):
+        with self.assertRaises( ValueError ):
+            SecurityState.from_action( SecurityStateAction.SNOOZE )
+        return

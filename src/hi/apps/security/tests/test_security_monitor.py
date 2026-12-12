@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch, AsyncMock
 
 from hi.testing.async_task_utils import AsyncTaskFastTestCase
@@ -76,121 +77,6 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
                 # (No exceptions should be raised)
     
     @patch('hi.apps.security.monitors.datetimeproxy')
-    @patch('hi.apps.security.monitors.ConsoleSettingsHelper')
-    async def test_check_security_state_day_start_transition(self, mock_console_helper, mock_datetimeproxy):
-        """Test day start time transition - critical time-based automation."""
-        monitor = SecurityMonitor()
-        
-        # Mock datetime and timezone
-        mock_current_time = Mock()
-        mock_datetimeproxy.now.return_value = mock_current_time
-        mock_console_helper.return_value.get_tz_name.return_value = 'UTC'
-        
-        # Mock time interval check to return True for day start
-        mock_datetimeproxy.is_time_of_day_in_interval.side_effect = [True, False]  # Day=True, Night=False
-        
-        mock_settings_manager = Mock()
-        mock_settings_manager.get_setting_value.side_effect = ['08:00', '23:00']  # Day start, Night start
-        
-        mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.NIGHT  # auto_change_allowed = True
-        
-        with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
-            mock_settings.return_value = mock_settings_manager
-            
-            with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:
-                mock_security.return_value = mock_security_manager
-                
-                await monitor._check_security_state()
-                
-                # Should transition to DAY state
-                mock_security_manager.update_security_state_auto.assert_called_once_with(
-                    new_security_state=SecurityState.DAY
-                )
-                
-                # Should check day start time interval (returns early when day=True)
-                calls = mock_datetimeproxy.is_time_of_day_in_interval.call_args_list
-                self.assertEqual(len(calls), 1)  # Only day check, returns early
-                
-                # Verify day check call
-                day_call = calls[0]
-                self.assertEqual(day_call[1]['time_of_day_str'], '08:00')
-                self.assertEqual(day_call[1]['tz_name'], 'UTC')
-    
-    @patch('hi.apps.security.monitors.datetimeproxy')
-    @patch('hi.apps.security.monitors.ConsoleSettingsHelper')
-    async def test_check_security_state_night_start_transition(self, mock_console_helper, mock_datetimeproxy):
-        """Test night start time transition - critical time-based automation."""
-        monitor = SecurityMonitor()
-        
-        # Mock datetime and timezone
-        mock_current_time = Mock()
-        mock_datetimeproxy.now.return_value = mock_current_time
-        mock_console_helper.return_value.get_tz_name.return_value = 'UTC'
-        
-        # Mock time interval check to return False for day, True for night
-        mock_datetimeproxy.is_time_of_day_in_interval.side_effect = [False, True]  # Day=False, Night=True
-        
-        mock_settings_manager = Mock()
-        mock_settings_manager.get_setting_value.side_effect = ['08:00', '23:00']  # Day start, Night start
-        
-        mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.DAY  # auto_change_allowed = True
-        
-        with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
-            mock_settings.return_value = mock_settings_manager
-            
-            with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:
-                mock_security.return_value = mock_security_manager
-                
-                await monitor._check_security_state()
-                
-                # Should transition to NIGHT state
-                mock_security_manager.update_security_state_auto.assert_called_once_with(
-                    new_security_state=SecurityState.NIGHT
-                )
-                
-                # Should check night start time interval
-                calls = mock_datetimeproxy.is_time_of_day_in_interval.call_args_list
-                self.assertEqual(len(calls), 2)  # Day check, then Night check
-                
-                # Verify night check call
-                night_call = calls[1]
-                self.assertEqual(night_call[1]['time_of_day_str'], '23:00')
-                self.assertEqual(night_call[1]['tz_name'], 'UTC')
-    
-    @patch('hi.apps.security.monitors.datetimeproxy')
-    @patch('hi.apps.security.monitors.ConsoleSettingsHelper')
-    async def test_check_security_state_no_transition_needed(self, mock_console_helper, mock_datetimeproxy):
-        """Test no transition when not in time intervals - maintains current state."""
-        monitor = SecurityMonitor()
-        
-        # Mock datetime and timezone
-        mock_current_time = Mock()
-        mock_datetimeproxy.now.return_value = mock_current_time
-        mock_console_helper.return_value.get_tz_name.return_value = 'UTC'
-        
-        # Mock time interval check to return False for both day and night
-        mock_datetimeproxy.is_time_of_day_in_interval.side_effect = [False, False]  # Day=False, Night=False
-        
-        mock_settings_manager = Mock()
-        mock_settings_manager.get_setting_value.side_effect = ['08:00', '23:00']  # Day start, Night start
-        
-        mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.DAY  # auto_change_allowed = True
-        
-        with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
-            mock_settings.return_value = mock_settings_manager
-            
-            with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:
-                mock_security.return_value = mock_security_manager
-                
-                await monitor._check_security_state()
-                
-                # Should not call state update when no transition needed
-                mock_security_manager.update_security_state_auto.assert_not_called()
-    
-    @patch('hi.apps.security.monitors.datetimeproxy')
     async def test_check_security_state_updates_last_check_time(self, mock_datetimeproxy):
         """Test last check time tracking - important for time interval calculations."""
         monitor = SecurityMonitor()
@@ -200,17 +86,18 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
         mock_datetimeproxy.now.return_value = mock_current_time
         
         mock_settings_manager = Mock()
+        mock_settings_manager.get_setting_value.return_value = None  # No scheduled start times
         mock_security_manager = Mock()
         mock_security_manager.security_state = SecurityState.DAY  # auto_change_allowed = True
-        
+
         with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
             mock_settings.return_value = mock_settings_manager
-            
+
             with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:
                 mock_security.return_value = mock_security_manager
-                
+
                 await monitor._check_security_state()
-                
+
                 # Should update last check time even if no state change
                 self.assertEqual(monitor._last_security_state_check_datetime, mock_current_time)
                 self.assertNotEqual(monitor._last_security_state_check_datetime, initial_time)
@@ -245,50 +132,6 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
                 
                 # Should still update last check time due to finally block
                 self.assertEqual(monitor._last_security_state_check_datetime, mock_current_time)
-    
-    async def test_check_security_state_time_interval_parameters(self):
-        """Test time interval checking uses correct parameters - validates time calculation logic."""
-        monitor = SecurityMonitor()
-        
-        # Set up initial last check time
-        initial_time = datetimeproxy.now()
-        monitor._last_security_state_check_datetime = initial_time
-        
-        mock_settings_manager = Mock()
-        mock_settings_manager.get_setting_value.side_effect = ['06:30', '22:45']  # Day start, Night start
-        
-        mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.NIGHT  # auto_change_allowed = True
-        
-        with patch('hi.apps.security.monitors.datetimeproxy.is_time_of_day_in_interval') as mock_interval_check:
-            mock_interval_check.return_value = False  # No transitions
-            
-            with patch('hi.apps.security.monitors.ConsoleSettingsHelper') as mock_console_helper:
-                mock_console_helper.return_value.get_tz_name.return_value = 'America/New_York'
-                
-                with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
-                    mock_settings.return_value = mock_settings_manager
-                    
-                    with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:
-                        mock_security.return_value = mock_security_manager
-                        
-                        await monitor._check_security_state()
-                        
-                        # Should check both day and night intervals with correct parameters
-                        calls = mock_interval_check.call_args_list
-                        self.assertEqual(len(calls), 2)
-                        
-                        # Verify day start check
-                        day_call = calls[0]
-                        self.assertEqual(day_call[1]['time_of_day_str'], '06:30')
-                        self.assertEqual(day_call[1]['tz_name'], 'America/New_York')
-                        self.assertEqual(day_call[1]['start_datetime'], initial_time)
-                        
-                        # Verify night start check
-                        night_call = calls[1]
-                        self.assertEqual(night_call[1]['time_of_day_str'], '22:45')
-                        self.assertEqual(night_call[1]['tz_name'], 'America/New_York')
-                        self.assertEqual(night_call[1]['start_datetime'], initial_time)
     
     def test_security_monitor_mixin_inheritance(self):
         """Test SecurityMonitor inheritance - ensures proper mixin integration."""
@@ -389,82 +232,59 @@ class TestSecurityMonitor(AsyncTaskFastTestCase):
 
                     self.assertEqual(result, "Auto-change blocked (Away mode)")
 
+    async def _check_security_state_between( self,
+                                             last_check_datetime  : datetime,
+                                             current_datetime     : datetime,
+                                             current_state        : SecurityState ):
+        monitor = SecurityMonitor()
+        monitor._last_security_state_check_datetime = last_check_datetime
+        datetimeproxy.set( current_datetime )
+
+        mock_settings_manager = Mock()
+        mock_settings_manager.get_setting_value.side_effect = {
+            SecuritySetting.SECURITY_DAY_START: '08:00',
+            SecuritySetting.SECURITY_NIGHT_START: '23:00',
+        }.get
+        mock_security_manager = Mock()
+        mock_security_manager.security_state = current_state
+
+        with patch.object(monitor, 'settings_manager_async', new_callable=AsyncMock) as mock_settings:
+            with patch.object(monitor, 'security_manager_async', new_callable=AsyncMock) as mock_security:
+                with patch('hi.apps.security.monitors.ConsoleSettingsHelper') as mock_console:
+                    mock_settings.return_value = mock_settings_manager
+                    mock_security.return_value = mock_security_manager
+                    mock_console.return_value.get_tz_name.return_value = 'UTC'
+                    result = await monitor._check_security_state()
+
+        return result, mock_security_manager
+
+    async def test_check_security_state_day_start_transition(self):
+        result, mock_security_manager = await self._check_security_state_between(
+            last_check_datetime = datetime( 2026, 3, 10, 7, 59, 58, tzinfo = timezone.utc ),
+            current_datetime = datetime( 2026, 3, 10, 8, 0, 3, tzinfo = timezone.utc ),
+            current_state = SecurityState.NIGHT,
+        )
+        self.assertEqual( result, 'Transitioned Night → Day' )
+        mock_security_manager.update_security_state_auto.assert_called_once_with(
+            new_security_state = SecurityState.DAY,
+        )
+
+    async def test_check_security_state_night_start_transition(self):
+        result, mock_security_manager = await self._check_security_state_between(
+            last_check_datetime = datetime( 2026, 3, 10, 22, 59, 58, tzinfo = timezone.utc ),
+            current_datetime = datetime( 2026, 3, 10, 23, 0, 3, tzinfo = timezone.utc ),
+            current_state = SecurityState.DAY,
+        )
+        self.assertEqual( result, 'Transitioned Day → Night' )
+        mock_security_manager.update_security_state_auto.assert_called_once_with(
+            new_security_state = SecurityState.NIGHT,
+        )
+
     async def test_check_security_state_no_change_needed(self):
-        """Test _check_security_state reports when no change is needed."""
-        monitor = SecurityMonitor()
-
-        mock_settings_manager = Mock()
-        mock_settings_manager.get_setting_value.return_value = "06:00"  # Day/night start times
-
-        mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.DAY  # auto_change_allowed = True
-
-        with patch.object(monitor, "settings_manager_async", new_callable=AsyncMock) as mock_settings:
-            with patch.object(monitor, "security_manager_async", new_callable=AsyncMock) as mock_security:
-                with patch("hi.apps.security.monitors.datetimeproxy.is_time_of_day_in_interval") as mock_interval:
-                    with patch("hi.apps.security.monitors.ConsoleSettingsHelper") as mock_console:
-                        mock_settings.return_value = mock_settings_manager
-                        mock_security.return_value = mock_security_manager
-                        mock_console.return_value.get_tz_name.return_value = "UTC"
-                        mock_interval.return_value = False  # No time interval match
-
-                        result = await monitor._check_security_state()
-
-                        self.assertEqual(result, "No change needed (Day mode)")
-
-    async def test_check_security_state_day_transition(self):
-        """Test _check_security_state reports day transition."""
-        monitor = SecurityMonitor()
-        
-        mock_settings_manager = Mock()
-        mock_settings_manager.get_setting_value.side_effect = lambda setting: {
-            SecuritySetting.SECURITY_DAY_START: "06:00"
-        }.get(setting, "18:00")
-        
-        mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.NIGHT  # auto_change_allowed = True
-        
-        with patch.object(monitor, "settings_manager_async", new_callable=AsyncMock) as mock_settings:
-            with patch.object(monitor, "security_manager_async", new_callable=AsyncMock) as mock_security:
-                with patch("hi.apps.security.monitors.datetimeproxy.is_time_of_day_in_interval") as mock_interval:
-                    with patch("hi.apps.security.monitors.ConsoleSettingsHelper") as mock_console:
-                        mock_settings.return_value = mock_settings_manager
-                        mock_security.return_value = mock_security_manager
-                        mock_console.return_value.get_tz_name.return_value = "UTC"
-                        mock_interval.side_effect = [True, False]  # Day start time matches, night does not
-
-                        result = await monitor._check_security_state()
-
-                        self.assertEqual(result, "Transitioned Night → Day")
-                        mock_security_manager.update_security_state_auto.assert_called_once_with(
-                            new_security_state=SecurityState.DAY
-                        )
-
-    async def test_check_security_state_night_transition(self):
-        """Test _check_security_state reports night transition."""
-        monitor = SecurityMonitor()
-        
-        mock_settings_manager = Mock()
-        mock_settings_manager.get_setting_value.side_effect = lambda setting: {
-            SecuritySetting.SECURITY_NIGHT_START: "18:00"
-        }.get(setting, "06:00")
-        
-        mock_security_manager = Mock()
-        mock_security_manager.security_state = SecurityState.DAY  # auto_change_allowed = True
-        
-        with patch.object(monitor, "settings_manager_async", new_callable=AsyncMock) as mock_settings:
-            with patch.object(monitor, "security_manager_async", new_callable=AsyncMock) as mock_security:
-                with patch("hi.apps.security.monitors.datetimeproxy.is_time_of_day_in_interval") as mock_interval:
-                    with patch("hi.apps.security.monitors.ConsoleSettingsHelper") as mock_console:
-                        mock_settings.return_value = mock_settings_manager
-                        mock_security.return_value = mock_security_manager
-                        mock_console.return_value.get_tz_name.return_value = "UTC"
-                        mock_interval.side_effect = [False, True]  # Day start doesnt match, night does
-
-                        result = await monitor._check_security_state()
-
-                        self.assertEqual(result, "Transitioned Day → Night")
-                        mock_security_manager.update_security_state_auto.assert_called_once_with(
-                            new_security_state=SecurityState.NIGHT
-                        )
-
+        result, mock_security_manager = await self._check_security_state_between(
+            last_check_datetime = datetime( 2026, 3, 10, 12, 0, 0, tzinfo = timezone.utc ),
+            current_datetime = datetime( 2026, 3, 10, 12, 0, 5, tzinfo = timezone.utc ),
+            current_state = SecurityState.DAY,
+        )
+        self.assertEqual( result, 'No change needed (Day mode)' )
+        mock_security_manager.update_security_state_auto.assert_not_called()

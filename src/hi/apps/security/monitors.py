@@ -7,9 +7,8 @@ from hi.apps.config.settings_mixins import SettingsMixin
 from hi.apps.monitor.periodic_monitor import PeriodicMonitor
 from hi.apps.system.provider_info import ProviderInfo
 
-from .enums import SecurityState
 from .security_mixins import SecurityMixin
-from .settings import SecuritySetting
+from .security_schedule import SecuritySchedule
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +35,7 @@ class SecurityMonitor( PeriodicMonitor, SettingsMixin, SecurityMixin ):
         )
 
     def alarm_ceiling(self):
-        # The security monitor drives automatic DAY/NIGHT transitions.
+        # The security monitor drives automatic scheduled state transitions.
         # If it fails, the home can be left in the wrong security mode,
         # which mis-gates alarm and notification delivery for ALL other
         # subsystems — treat health failures here as serious.
@@ -72,36 +71,22 @@ class SecurityMonitor( PeriodicMonitor, SettingsMixin, SecurityMixin ):
                 logger.debug( f'Security state "{current_state}". Auto-change not allowed.' )
                 return f"Auto-change blocked ({current_state.label} mode)"
 
-            # A missing value is a legitimate state (unconfigured, blanked
-            # by the user, fresh install before initial population); skip
-            # the transition check rather than crashing the poll cycle.
-            day_start_time_of_day = settings_manager.get_setting_value(
-                SecuritySetting.SECURITY_DAY_START,
+            security_schedule = SecuritySchedule.from_settings(
+                settings_manager = settings_manager,
+                tz_name = tz_name,
             )
-            if day_start_time_of_day and datetimeproxy.is_time_of_day_in_interval(
-                    time_of_day_str = day_start_time_of_day,
-                    tz_name = tz_name,
+            if security_schedule.has_start_between(
                     start_datetime = self._last_security_state_check_datetime,
                     end_datetime = current_datetime ):
-                logger.debug( 'Security state check: Setting as DAY.' )
+                # Several start times can pass within one polling interval,
+                # so this resolves to a single state rather than applying
+                # each in turn.
+                new_security_state = security_schedule.active_state_at( current_datetime )
+                logger.debug( f'Security state check: Setting as {new_security_state}.' )
                 security_manager.update_security_state_auto(
-                    new_security_state = SecurityState.DAY,
+                    new_security_state = new_security_state,
                 )
-                return f"Transitioned {current_state.label} → Day"
-
-            night_start_time_of_day = settings_manager.get_setting_value(
-                SecuritySetting.SECURITY_NIGHT_START,
-            )
-            if night_start_time_of_day and datetimeproxy.is_time_of_day_in_interval(
-                    time_of_day_str = night_start_time_of_day,
-                    tz_name = tz_name,
-                    start_datetime = self._last_security_state_check_datetime,
-                    end_datetime = current_datetime ):
-                logger.debug( 'Security state check: Setting as NIGHT.' )
-                security_manager.update_security_state_auto(
-                    new_security_state = SecurityState.NIGHT,
-                )
-                return f"Transitioned {current_state.label} → Night"
+                return f"Transitioned {current_state.label} → {new_security_state.label}"
 
             logger.debug( 'Security monitor: No change needed.' )
             return f"No change needed ({current_state.label} mode)"
