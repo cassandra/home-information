@@ -3,28 +3,53 @@ name: PR Issue Assignment
 # Checks that an outside contributor's pull request links an issue that
 # is assigned to them (see CONTRIBUTING.md, "Development workflow").
 #
-# Runs on pull_request_target so it can label and comment on pull
-# requests from forks. It reads only pull request metadata through the
-# API: it must never check out or run the pull request's code.
+# SECURITY: this workflow uses pull_request_target, which GitHub blocks
+# on public repositories by default. A repository Actions policy
+# (Settings > Actions > Policies) allows it for this workflow file only,
+# so any other workflow using it stays blocked until it gets its own
+# policy. Renaming or moving this file needs the policy updated too.
+#
+# Why pull_request_target: pull requests from forks get a read-only token
+# under pull_request, so this check could not label or comment, and a
+# contributor could edit the check itself in their own pull request.
+# pull_request_target runs this file as it is on the base branch, with a
+# token that can write.
+#
+# Why that is safe here, and the rules that keep it safe:
+#   - Never check out, build or run the pull request's code. It only
+#     reads pull request metadata through the API.
+#   - Never use ${{ }} with pull request data (title, body, branch
+#     names). Read it from context.payload inside the script instead,
+#     so it cannot inject code.
+#   - Never use secrets. Only the GITHUB_TOKEN, with the narrowest
+#     permissions below.
+#   - Never save to the Actions cache, which could poison the cache used
+#     by other workflows.
+#   - Only run on GitHub-hosted runners, which are fresh for every run.
+#   - Pin actions to a full commit SHA, so a moved tag cannot run code
+#     with this token.
+#
+# Any other workflow using pull_request_target or workflow_run must
+# follow the same rules.
 
 on:
   pull_request_target:
     types: [opened, reopened, edited]
     branches: [staging]
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   check-assignment:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
     if: >-
       github.event.pull_request.user.type != 'Bot' &&
       !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b  # v7.1.0
         with:
           script: |
             const LABEL = 'needs-assignment';
