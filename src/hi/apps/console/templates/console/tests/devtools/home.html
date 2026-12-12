@@ -43,6 +43,34 @@
             {% endfor %}
           </form>
 
+          <h4 class="h6">Jump to just before</h4>
+          {% if time_waypoint_list %}
+          <form method="post" action="{% url 'console_devtools_virtual_clock_waypoint' %}" class="mb-2">
+            {% csrf_token %}
+            <div class="form-inline mb-2">
+              <label for="hi-waypoint-lead-secs" class="mr-2">Lead time (sec)</label>
+              <input type="number" id="hi-waypoint-lead-secs" name="lead_secs" min="0"
+                     value="{{ waypoint_lead_secs }}" class="form-control" style="width: 6rem" required>
+            </div>
+            {% timezone tz_name %}
+            <table class="table table-sm">
+              {% for time_waypoint in time_waypoint_list %}
+              <tr>
+                <td>{{ time_waypoint.label }}</td>
+                <td>{{ time_waypoint.waypoint_datetime|date:"D, M j g:i a" }}</td>
+                <td class="text-right">
+                  <button type="submit" name="waypoint" value="{{ time_waypoint.waypoint_datetime.isoformat }}"
+                          class="btn btn-sm btn-outline-primary">Jump</button>
+                </td>
+              </tr>
+              {% endfor %}
+            </table>
+            {% endtimezone %}
+          </form>
+          {% else %}
+          <p class="small text-muted">No waypoints (e.g., no security start times are set).</p>
+          {% endif %}
+
           <form method="post" action="{% url 'console_devtools_virtual_clock_reset' %}" class="mb-3">
             {% csrf_token %}
             <button type="submit" class="btn btn-secondary" {% if not is_active %}disabled{% endif %}>Reset to Real Time</button>

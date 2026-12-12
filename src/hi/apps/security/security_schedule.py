@@ -16,6 +16,12 @@ class ScheduledSecurityState:
     start_time      : datetime.time
 
 
+@dataclass( frozen = True )
+class SecurityStateStart:
+    security_state  : SecurityState
+    start_datetime  : datetime.datetime
+
+
 class SecuritySchedule:
     """
     The time-of-day schedule for the security states that automation
@@ -96,6 +102,32 @@ class SecuritySchedule:
                 return True
             continue
         return False
+
+    def next_starts_after( self, at_datetime : datetime.datetime ) -> List[ SecurityStateStart ]:
+        """ Each scheduled state's next start strictly after at_datetime, soonest first. """
+        state_start_list = [
+            SecurityStateStart(
+                security_state = scheduled_state.security_state,
+                start_datetime = self._next_start_datetime(
+                    start_time = scheduled_state.start_time,
+                    after_datetime = at_datetime,
+                ),
+            )
+            for scheduled_state in self._scheduled_state_list
+        ]
+        state_start_list.sort( key = lambda state_start: state_start.start_datetime )
+        return state_start_list
+
+    def _next_start_datetime( self,
+                              start_time      : datetime.time,
+                              after_datetime  : datetime.datetime ) -> datetime.datetime:
+        """ The next occurrence of the time of day strictly after after_datetime. """
+        local_date = after_datetime.astimezone( self._timezone ).date()
+        start_datetime = self._timezone.localize( datetime.datetime.combine( local_date, start_time ))
+        if start_datetime <= after_datetime:
+            next_date = local_date + datetime.timedelta( days = 1 )
+            start_datetime = self._timezone.localize( datetime.datetime.combine( next_date, start_time ))
+        return start_datetime
 
     def _latest_start_datetime( self,
                                 start_time   : datetime.time,

@@ -146,3 +146,20 @@ class TestSecuritySchedule(BaseTestCase):
         self.assertTrue( schedule.has_start_between( start_datetime, end_datetime ))
         self.assertEqual( schedule.active_state_at( end_datetime ), SecurityState.NIGHT )
         return
+
+    def test_next_starts_after_soonest_first_wrapping_to_next_day(self):
+        schedule = self._schedule( day_start = '08:00', evening_start = '18:00', night_start = '23:00' )
+        next_starts = schedule.next_starts_after( self._local( 2026, 3, 10, 18, 0 ))
+        self.assertEqual(
+            [ ( x.security_state, x.start_datetime ) for x in next_starts ],
+            [
+                ( SecurityState.NIGHT, self._local( 2026, 3, 10, 23, 0 )),
+                # A start exactly at the given time is not "after" it.
+                ( SecurityState.DAY, self._local( 2026, 3, 11, 8, 0 )),
+                ( SecurityState.EVENING, self._local( 2026, 3, 11, 18, 0 )),
+            ],
+        )
+
+    def test_next_starts_after_with_nothing_scheduled(self):
+        schedule = self._schedule( day_start = None, night_start = None )
+        self.assertEqual( schedule.next_starts_after( self._local( 2026, 3, 10, 12, 0 )), [] )

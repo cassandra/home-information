@@ -17,6 +17,10 @@ urlpatterns = [
           views.VirtualClockStepView.as_view(),
           name='console_devtools_virtual_clock_step' ),
 
+    path( 'virtual-clock/waypoint',
+          views.VirtualClockWaypointView.as_view(),
+          name='console_devtools_virtual_clock_waypoint' ),
+
     path( 'virtual-clock/reset',
           views.VirtualClockResetView.as_view(),
           name='console_devtools_virtual_clock_reset' ),
