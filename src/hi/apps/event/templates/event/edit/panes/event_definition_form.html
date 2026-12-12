@@ -33,26 +33,52 @@
   <small class="form-error text-danger">{{ event_definition_form.event_type_str.errors }}</small>
 </div>
 
-<div class="event-edit-field">
-  <div class="input-group">
-    <div class="input-group-prepend">
-      <label for="{{ event_definition_form.event_window_secs.id_for_label }}"
-             class="input-group-text">{{ event_definition_form.event_window_secs.label }}</label>
+{% comment %}
+The two timing fields share one row so they read as a sentence ("Conditions
+within N sec, then wait N sec before repeating") without adding height. The
+info button opens an explanation on tap.
+{% endcomment %}
+<div class="event-edit-field event-edit-timing">
+  <div class="event-edit-timing-row">
+    <div class="input-group input-group-sm event-edit-timing-group">
+      <div class="input-group-prepend">
+        <label for="{{ event_definition_form.event_window_secs.id_for_label }}"
+               class="input-group-text">{{ event_definition_form.event_window_secs.label }}</label>
+      </div>
+      {{ event_definition_form.event_window_secs }}
+      <div class="input-group-append">
+        <span class="input-group-text">sec</span>
+      </div>
     </div>
-    {{ event_definition_form.event_window_secs }}
+    <div class="input-group input-group-sm event-edit-timing-group">
+      <div class="input-group-prepend">
+        <label for="{{ event_definition_form.dedupe_window_secs.id_for_label }}"
+               class="input-group-text">{{ event_definition_form.dedupe_window_secs.label }}</label>
+      </div>
+      {{ event_definition_form.dedupe_window_secs }}
+      <div class="input-group-append">
+        <span class="input-group-text">sec before repeating</span>
+      </div>
+    </div>
+    <a class="btn btn-link btn-sm event-edit-timing-help-toggle" data-toggle="collapse"
+       href="#hi-event-timing-help" role="button"
+       aria-expanded="false" aria-controls="hi-event-timing-help"
+       aria-label="About these times" title="About these times">
+      {% icon "info-circle" %}
+    </a>
   </div>
   <small class="form-error text-danger">{{ event_definition_form.event_window_secs.errors }}</small>
-</div>
-
-<div class="event-edit-field">
-  <div class="input-group">
-    <div class="input-group-prepend">
-      <label for="{{ event_definition_form.dedupe_window_secs.id_for_label }}"
-             class="input-group-text">{{ event_definition_form.dedupe_window_secs.label }}</label>
-    </div>
-    {{ event_definition_form.dedupe_window_secs }}
-  </div>
   <small class="form-error text-danger">{{ event_definition_form.dedupe_window_secs.errors }}</small>
+  <div class="collapse" id="hi-event-timing-help">
+    <div class="event-edit-timing-help">
+      <p><strong>Conditions within:</strong> how recently each of the rule's conditions
+        must have become true for the rule to match. With several conditions, they must
+        all happen within this time of each other.</p>
+      <p><strong>Then wait:</strong> once the rule matches, how long before it can match
+        again. Matches during this time are ignored, so one ongoing situation (e.g., a
+        door left open) does not repeat its alerts and actions.</p>
+    </div>
+  </div>
 </div>
 
 <div class="event-edit-toggle">
@@ -61,7 +87,7 @@
 </div>
 
 <section class="event-edit-section">
-  <h2 class="event-edit-section-heading">Clauses</h2>
+  <h2 class="event-edit-section-heading">Conditions</h2>
   {{ event_clause_formset.management_form }}
   {% for event_clause_form in event_clause_formset %}
   {% include "event/edit/panes/event_clause_form.html" %}

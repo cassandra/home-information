@@ -21,7 +21,7 @@ Please confirm that you want to delete this rule.
 <p class="lead">
   <ul>
     <li>Name: {{ event_definition.name }}</li>
-    <li>Clauses
+    <li>Conditions
       <ul>
         {% for event_clause in event_definition.event_clauses.all %}
         <li>{{ event_clause.entity_state.name }} = {{ event_clause.value }} ({{ event_clause.entity_state.entity_state_type.label }})</li>
