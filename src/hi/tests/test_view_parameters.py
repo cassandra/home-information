@@ -7,6 +7,7 @@ rest of ViewParameters (view/collection resolution) is covered elsewhere.
 import logging
 
 from hi.apps.common.svg_models import SvgViewBox
+from hi.apps.event.enums import EventHistoryFilter
 from hi.apps.location.tests.synthetic_data import LocationSyntheticData
 from hi.testing.base_test_case import BaseTestCase, MockRequest
 from hi.view_parameters import ViewParameters
@@ -117,3 +118,27 @@ class TestViewParametersSnapGrid(BaseTestCase):
         self.assertEqual(
             restored.svg_snap_grid_pixels,
             ViewParameters.DEFAULT_SVG_SNAP_GRID_PIXELS )
+
+
+class TestViewParametersEventHistoryFilter(BaseTestCase):
+    """The Activity History filter preference round-trips through the
+    session and falls back to ALL when missing or unrecognized."""
+
+    def test_round_trip_preserves_value(self):
+        view_parameters = ViewParameters()
+        view_parameters.event_history_filter = EventHistoryFilter.MAINTENANCE
+        request = MockRequest()
+        view_parameters.to_session( request )
+        self.assertEqual(
+            ViewParameters.from_session( request ).event_history_filter,
+            EventHistoryFilter.MAINTENANCE )
+
+    def test_missing_or_unknown_falls_back_to_all(self):
+        self.assertEqual(
+            ViewParameters.from_session( MockRequest() ).event_history_filter,
+            EventHistoryFilter.ALL )
+        request = MockRequest()
+        request.session['event_history_filter'] = 'bogus'
+        self.assertEqual(
+            ViewParameters.from_session( request ).event_history_filter,
+            EventHistoryFilter.ALL )

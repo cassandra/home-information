@@ -4,6 +4,7 @@ from django.http import HttpRequest
 
 from hi.apps.collection.models import Collection
 from hi.apps.common.svg_models import SvgViewBox
+from hi.apps.event.enums import EventHistoryFilter
 from hi.apps.location.models import Location, LocationView
 
 from .enums import ViewMode, ViewType
@@ -45,12 +46,18 @@ class ViewParameters:
     # Serialized to/from the session as its SVG attribute string.
     last_svg_view_box           : SvgViewBox = None
     last_svg_rotate             : str        = None
-    
+
+    # User preference: which rule types the Activity History modal shows,
+    # remembered for the session.
+    event_history_filter        : EventHistoryFilter = None
+
     def __post_init__(self):
         if self.view_type is None:
             self.view_type = ViewType.default()
         if self.view_mode is None:
             self.view_mode = ViewMode.default()
+        if self.event_history_filter is None:
+            self.event_history_filter = EventHistoryFilter.default()
         self._location = None  # Lazy loaded
         self._location_view = None  # Lazy loaded
         self._collection = None  # Lazy loaded
@@ -176,6 +183,7 @@ class ViewParameters:
         )
         request.session['last_svg_rotate'] = self.last_svg_rotate
         request.session['svg_snap_grid_pixels'] = self.svg_snap_grid_pixels
+        request.session['event_history_filter'] = str(self.event_history_filter)
         return
 
     @staticmethod
@@ -225,5 +233,7 @@ class ViewParameters:
             last_svg_view_box = last_svg_view_box,
             last_svg_rotate = request.session.get( 'last_svg_rotate' ),
             svg_snap_grid_pixels = svg_snap_grid_pixels,
+            event_history_filter = EventHistoryFilter.from_name_or_default(
+                request.session.get( 'event_history_filter' )),
         )
     
