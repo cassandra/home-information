@@ -847,21 +847,27 @@ a.clickable-card:active {
 }
 
 
-/* While an override (Away, Snooze, Disable) is active, RESUME covers the
-   schedule buttons, which stay rendered but invisible so the control keeps
-   the same footprint. The insets match the buttons' .my-1 margins. */
+/* While an override (Away, Snooze, Disable) is active, a "schedule paused"
+   panel with RESUME covers the schedule buttons, which stay rendered but
+   invisible so the control keeps the same footprint. The insets match the
+   buttons' .my-1 margins. */
 .hi-security-schedule-group {
     position: relative;
 }
-.hi-security-schedule-group .hi-security-resume {
+.hi-security-schedule-group .hi-security-resume-panel {
     position: absolute;
     top: 0.25rem;
     bottom: 0.25rem;
     left: 0;
     right: 0;
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: stretch;
     justify-content: center;
+    padding: 0 0.5rem;
+    background-color: var(--light);
+    border: 1px solid #dee2e6;
+    border-radius: 0.25rem;
 }
 
 .btn-control {

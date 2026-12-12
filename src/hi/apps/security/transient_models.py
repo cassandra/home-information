@@ -1,7 +1,27 @@
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 from .enums import SecurityLevel, SecurityState, SecurityStateAction
+
+
+@dataclass( frozen = True )
+class SecurityActionButton:
+    """ One button of the security control. """
+
+    # The override actions and RESUME get icons, as a second cue (beyond
+    # styling) that sets them apart from the schedule-driven states.
+    ICON_NAME_MAP = {
+        SecurityStateAction.SET_AWAY : 'exit',
+        SecurityStateAction.SNOOZE   : 'clock',
+        SecurityStateAction.DISABLE  : 'disabled',
+        SecurityStateAction.RESUME   : 'play',
+    }
+
+    action  : SecurityStateAction
+
+    @property
+    def icon_name(self) -> Optional[ str ]:
+        return self.ICON_NAME_MAP.get( self.action )
 
 
 @dataclass
@@ -24,16 +44,16 @@ class SecurityStatusData:
         return
 
     @property
-    def schedule_actions(self) -> List[ SecurityStateAction ]:
-        return SecurityStateAction.schedule_actions()
+    def schedule_buttons(self) -> List[ SecurityActionButton ]:
+        return [ SecurityActionButton( action ) for action in SecurityStateAction.schedule_actions() ]
 
     @property
-    def override_actions(self) -> List[ SecurityStateAction ]:
-        return SecurityStateAction.override_actions()
+    def override_buttons(self) -> List[ SecurityActionButton ]:
+        return [ SecurityActionButton( action ) for action in SecurityStateAction.override_actions() ]
 
     @property
-    def resume_action(self) -> SecurityStateAction:
-        return SecurityStateAction.RESUME
+    def resume_button(self) -> SecurityActionButton:
+        return SecurityActionButton( SecurityStateAction.RESUME )
 
     @property
     def is_schedule_overridden(self) -> bool:
