@@ -490,7 +490,7 @@ class TestSecurityManager(BaseTestCase):
         self.assertIsInstance(status, SecurityStatusData)
         self.assertEqual(status.current_security_level, SecurityLevel.LOW)
         self.assertEqual(status.current_security_state, SecurityState.DAY)
-        self.assertEqual(status.current_action_value, str(SecurityStateAction.SET_DAY))
+        self.assertEqual(status.current_action, SecurityStateAction.SET_DAY)
         self.assertEqual(status.current_action_label, 'Day')
 
     def test_get_security_status_data_delayed_away_state(self):
@@ -502,7 +502,7 @@ class TestSecurityManager(BaseTestCase):
         status = manager.get_security_status_data()
         
         self.assertEqual(status.current_action_label, SecurityManager.SECURITY_STATE_LABEL_DELAYED_AWAY)
-        self.assertEqual(status.current_action_value, str(SecurityStateAction.SET_AWAY))
+        self.assertEqual(status.current_action, SecurityStateAction.SET_AWAY)
 
     def test_get_security_status_data_snoozed_state(self):
         """Test security status data with snoozed state."""
@@ -513,7 +513,7 @@ class TestSecurityManager(BaseTestCase):
         status = manager.get_security_status_data()
         
         self.assertEqual(status.current_action_label, SecurityManager.SECURITY_STATE_LABEL_SNOOZED)
-        self.assertEqual(status.current_action_value, str(SecurityStateAction.SNOOZE))
+        self.assertEqual(status.current_action, SecurityStateAction.SNOOZE)
 
     @patch('hi.apps.security.security_manager.get_template')
     def test_get_status_id_replace_map_template_rendering(self, mock_get_template):

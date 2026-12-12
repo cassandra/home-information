@@ -85,20 +85,20 @@ class SecurityManager( Singleton, SettingsMixin ):
     def get_security_status_data(self) -> SecurityStatusData:
         with self._security_status_lock:
             current_action_label = self._security_state.label
-            current_action_value = str( self._security_state.action )
+            current_action = self._security_state.action
 
             if self._delayed_security_state:
                 if self._delayed_security_state == SecurityState.AWAY:
                     current_action_label = self.SECURITY_STATE_LABEL_DELAYED_AWAY
-                    current_action_value = str(SecurityStateAction.SET_AWAY)
+                    current_action = SecurityStateAction.SET_AWAY
                 else:
                     current_action_label = self.SECURITY_STATE_LABEL_SNOOZED
-                    current_action_value = str(SecurityStateAction.SNOOZE)
+                    current_action = SecurityStateAction.SNOOZE
                     
             return SecurityStatusData(
                 current_security_level = self._security_level,
                 current_security_state = self._security_state,
-                current_action_value = current_action_value,
+                current_action = current_action,
                 current_action_label = current_action_label,
             )
         return
