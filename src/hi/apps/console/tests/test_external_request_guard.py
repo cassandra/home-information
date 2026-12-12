@@ -1,6 +1,6 @@
 import datetime
 import socket
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import requests
 
@@ -62,18 +62,27 @@ class TestExternalRequestGuardWithVirtualClock( SimpleTestCase ):
 
     def setUp( self ):
         super().setUp()
+        # Stands in for the real send so nothing reaches the network even if
+        # the guard regresses. Cleanups run last-in-first-out, so the reset
+        # (which restores this stand-in) runs before the patch is undone.
+        self.mock_send = Mock( return_value = Mock() )
+        send_patcher = patch.object( requests.Session, 'send', self.mock_send )
+        send_patcher.start()
+        self.addCleanup( send_patcher.stop )
         self.addCleanup( VirtualClock().reset )
         return
 
     def test_virtual_clock_installs_and_reset_removes_the_guard(self):
-        original_send = requests.Session.send
         VirtualClock().step( datetime.timedelta( hours = 1 ))
         self.assertTrue( ExternalRequestGuard.is_installed() )
 
-        # Blocked before anything goes out on the network.
         with self.assertRaises( ExternalRequestBlocked ):
             requests.get( 'https://8.8.8.8/', timeout = 1 )
+        self.mock_send.assert_not_called()
+
+        requests.get( 'http://127.0.0.1/', timeout = 1 )
+        self.mock_send.assert_called_once()
 
         VirtualClock().reset()
         self.assertFalse( ExternalRequestGuard.is_installed() )
-        self.assertIs( requests.Session.send, original_send )
+        self.assertIs( requests.Session.send, self.mock_send )

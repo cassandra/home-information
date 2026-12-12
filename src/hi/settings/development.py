@@ -169,6 +169,7 @@ DEBUG_FORCE_SENSOR_RESPONSE_CUTOFF = True
 # LAN hosts are always allowed). List hostnames here whose calls are neither
 # time-driven nor rate-limited, to let them through anyway.
 VIRTUAL_CLOCK_ALLOWED_EXTERNAL_HOSTS = []
+
 # Shared cache key holding the "Clear States" cutoff epoch: the independent
 # simulator process writes it; the main app reads it (DevInjectionManager
 # .apply_sensor_response_cutoff). The *only* contract between the two processes

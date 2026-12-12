@@ -53,6 +53,13 @@
         <li>Weather data is not fetched (except from a localhost simulator); it stays as it was when the clock moved.</li>
       </ul>
 
+      <h4 class="h6">Before testing with data you care about</h4>
+      <ul class="small">
+        <li>Anything recorded while the clock is ahead (events, sensor history, alerts, edits) keeps its
+          future time after a reset, so "latest" and "recent" displays can look wrong until real time catches up.
+          Back up the database first if the data matters (e.g., a staging sync).</li>
+      </ul>
+
       {% comment %}
       The gaps are inherent to moving the clock inside this one server process.
       {% endcomment %}
