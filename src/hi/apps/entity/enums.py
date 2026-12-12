@@ -376,6 +376,9 @@ class EntityStateRole(LabeledEnum):
     # CONTINUOUS CPU load per CPU thread (1.0 = fully busy).
     CPU_LOAD                           = ( 'CPU Load'            , '' )
 
+    # CONTINUOUS percent of a disk's (filesystem's) space in use.
+    DISK_SPACE_USED                    = ( 'Disk Space Used'     , '' )
+
     @classmethod
     def default(cls):
         return cls.DISCRETE

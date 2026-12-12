@@ -242,3 +242,35 @@ class TestCpuLoadRole( TestCase ):
         self.assertEqual( ratio_load.units, '×' )
         self.assertEqual( ratio_load.entity_state_role, EntityStateRole.CPU_LOAD )
         self.assertEqual( raw_load.entity_state_role, EntityStateRole.CONTINUOUS )
+
+
+class TestDiskSpaceUsedRole( TestCase ):
+    """A numeric percentage gets the DISK_SPACE_USED role only when its
+    name says it is a disk's space in use; other percentages, and a
+    disk-space number in another unit, keep the default."""
+
+    def test_import_assigns_disk_space_used_role_only_to_disk_use_percentages( self ):
+        percent = { HassApi.STATE_CLASS_ATTR: 'measurement',
+                    HassApi.UNIT_OF_MEASUREMENT_ATTR: '%' }
+        entity = HassConverter.create_models_for_hass_device(
+            hass_device = _device(
+                _numeric_state( 'sensor.cart_disk_space_used', 'cart Disk space used', **percent ),
+                _numeric_state( 'sensor.system_monitor_disk_usage', 'System Monitor Disk usage /',
+                                **percent ),
+                _numeric_state( 'sensor.cart_cpu_usage', 'cart CPU usage', **percent ),
+                _numeric_state( 'sensor.cart_disk_busy', 'cart Disk busy', **percent ),
+                _numeric_state( 'sensor.cart_disk_used_gb', 'cart Disk used (GB)',
+                                **{ HassApi.STATE_CLASS_ATTR: 'measurement',
+                                    HassApi.UNIT_OF_MEASUREMENT_ATTR: 'GB' } ),
+            ),
+            add_alarm_events = False,
+        )
+
+        roles = { x.name: x.entity_state_role for x in EntityState.objects.filter( entity = entity ) }
+        self.assertEqual( roles, {
+            'cart Disk space used': EntityStateRole.DISK_SPACE_USED,
+            'System Monitor Disk usage /': EntityStateRole.DISK_SPACE_USED,
+            'cart CPU usage': EntityStateRole.CONTINUOUS,
+            'cart Disk busy': EntityStateRole.CONTINUOUS,
+            'cart Disk used (GB)': EntityStateRole.CONTINUOUS,
+        })

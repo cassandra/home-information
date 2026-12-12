@@ -1218,7 +1218,7 @@ class TestEquipmentTemperatureStatusStyle(BaseTestCase):
 
 class TestContinuousStatusStyle(BaseTestCase):
     """A plain number is colored only when its role has health limits
-    (CPU load per thread); otherwise it shows as its value."""
+    (CPU load per thread, disk space used); otherwise it shows as its value."""
 
     def setUp(self):
         super().setUp()
