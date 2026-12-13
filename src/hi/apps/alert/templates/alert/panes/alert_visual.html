@@ -15,12 +15,12 @@ Parameters:
 {% sensor_response_video_stream visual.sensor_response as video_stream %}
 {% endif %}
 {% if video_stream and video_stream.source_url %}
-<div class="hi-video-clip">
+<div class="{{ DIVID.VIDEO_CLIP_CLASS }}">
   {% if video_stream.stream_type.is_mp4 %}
-  <video class="img-fluid" data-video-clip controls {% if autoplay %}autoplay{% endif %} muted playsinline
+  <video class="img-fluid" {{ DIVID.VIDEO_CLIP_ATTR }} controls {% if autoplay %}autoplay{% endif %} muted playsinline
          src="{{ video_stream.source_url }}" aria-label="{% if source_number %}Source {{ source_number }}{% else %}{{ visual.alarm.title }}{% endif %}"></video>
   {% else %}
-  <img class="img-fluid" data-video-clip src="{{ video_stream.source_url }}" alt="{% if source_number %}Source {{ source_number }}{% else %}{{ visual.alarm.title }}{% endif %}">
+  <img class="img-fluid" {{ DIVID.VIDEO_CLIP_ATTR }} src="{{ video_stream.source_url }}" alt="{% if source_number %}Source {{ source_number }}{% else %}{{ visual.alarm.title }}{% endif %}">
   {% endif %}
   {% include "console/panes/video_clip_replay_button.html" %}
 </div>

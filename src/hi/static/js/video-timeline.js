@@ -17,7 +17,7 @@
     // The replay click handler at the bottom of this file applies
     // only to the clip case.
     const LONG_LIVED_VIDEO_SELECTOR =
-        'img[data-video-stream], img[data-video-clip]';
+        `img[${Hi.VIDEO_STREAM_ATTR}], img[${Hi.VIDEO_CLIP_ATTR}]`;
 
     // Tracks every long-lived video connection currently attached to
     // the document.
@@ -104,7 +104,7 @@
     // which are continuous MJPEG fetches managed by VideoConnectionManager.
     const SnapshotStreamManager = {
 
-        SELECTOR: 'img[data-video-snapshot]',
+        SELECTOR: `img[${Hi.VIDEO_SNAPSHOT_ATTR}]`,
         SNAPSHOT_BASE_ATTR: 'snapshotBaseUrl',
         // Defensive cap: faster than 1 fps would risk overlapping
         // preloaders on slow endpoints (a stale older preload could
@@ -116,7 +116,7 @@
         register: function( element ) {
             if ( ! element ) return;
             if ( this.pollers.has( element )) return;
-            const declared = parseFloat( element.dataset.streamFps );
+            const declared = parseFloat( element.getAttribute( Hi.VIDEO_STREAM_FPS_ATTR ));
             if ( ! declared || declared <= 0 ) return;
             const fps = Math.min( declared, this.MAX_FPS );
             const intervalMs = Math.round( 1000 / fps );
@@ -212,7 +212,7 @@
     // URI, but we also explicitly skip ``data:`` URLs as defense.
     const VideoErrorHandler = {
 
-        SELECTOR: 'img[data-video-stream], img[data-video-clip], img[data-video-snapshot]',
+        SELECTOR: `img[${Hi.VIDEO_STREAM_ATTR}], img[${Hi.VIDEO_CLIP_ATTR}], img[${Hi.VIDEO_SNAPSHOT_ATTR}]`,
         PLACEHOLDER_CLASS: 'video-load-error-placeholder',
         registeredElements: new WeakSet(),
 
@@ -230,15 +230,15 @@
         // ``.video-placeholder`` markup for the no-source case, so the
         // failed-to-load and no-data cases look visually identical.
         MESSAGES: {
-            'data-video-stream': {
+            [Hi.VIDEO_STREAM_ATTR]: {
                 heading: 'Live View Unavailable',
                 subtitle: 'The integration may be offline or the camera unreachable',
             },
-            'data-video-clip': {
+            [Hi.VIDEO_CLIP_ATTR]: {
                 heading: 'Video No Longer Available',
                 subtitle: 'This clip could not be loaded',
             },
-            'data-video-snapshot': {
+            [Hi.VIDEO_SNAPSHOT_ATTR]: {
                 heading: 'Snapshot Unavailable',
                 subtitle: 'The integration may be offline or unable to provide a snapshot',
             },
@@ -543,16 +543,16 @@
         return baseUrl + sep + '_replay=' + Date.now();
     }
     jQuery(function($) {
-        $( 'body' ).on( 'click', '.hi-video-clip-replay', function( ev ) {
+        $( 'body' ).on( 'click', `.${Hi.VIDEO_CLIP_REPLAY_CLASS}`, function( ev ) {
             ev.preventDefault();
             ev.stopPropagation();
-            const wrapper = this.closest( '.hi-video-clip' );
+            const wrapper = this.closest( `.${Hi.VIDEO_CLIP_CLASS}` );
             if ( ! wrapper ) return;
 
             // <video> path (native MP4 clip): seek-to-zero +
             // play. The native element has its own seek/playhead so
             // we don't need the cache-bust trick that <img> uses.
-            const video = wrapper.querySelector( 'video[data-video-clip]' );
+            const video = wrapper.querySelector( `video[${Hi.VIDEO_CLIP_ATTR}]` );
             if ( video ) {
                 try { video.currentTime = 0; } catch ( e ) {}
                 const playPromise = video.play();
@@ -566,7 +566,7 @@
             // original URL on first click; subsequent clicks always
             // rebuild from this cached base so the ``_replay``
             // parameter doesn't stack.
-            const img = wrapper.querySelector( 'img[data-video-clip]' );
+            const img = wrapper.querySelector( `img[${Hi.VIDEO_CLIP_ATTR}]` );
             if ( ! img ) return;
             if ( ! img.dataset.videoClipSrc ) {
                 img.dataset.videoClipSrc = img.src;

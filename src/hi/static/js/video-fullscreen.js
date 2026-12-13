@@ -28,10 +28,10 @@
 
     window.Hi = window.Hi || {};
 
-    const CONTAINER_ATTR = 'data-video-fullscreen';
-    const STATE_ATTR = 'data-video-fullscreen-state';
-    const TOGGLE_ATTR = 'data-video-fullscreen-toggle';
-    const OPEN_ROOT_CLASS = 'hi-video-fullscreen-open';
+    const CONTAINER_ATTR = Hi.VIDEO_FULLSCREEN_ATTR;
+    const STATE_ATTR = Hi.VIDEO_FULLSCREEN_STATE_ATTR;
+    const TOGGLE_ATTR = Hi.VIDEO_FULLSCREEN_TOGGLE_ATTR;
+    const OPEN_ROOT_CLASS = Hi.VIDEO_FULLSCREEN_OPEN_CLASS;
 
     const MODE = {
         NATIVE   : 'native',

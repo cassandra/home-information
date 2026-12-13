@@ -114,11 +114,11 @@
                 <!-- Video display area -->
                 {% sensor_response_video_stream sensor_history_data.current_sensor_response as video_stream %}
                 {% sensor_response_event_snapshot_url sensor_history_data.current_sensor_response as event_snapshot_url %}
-                <div class="video-container mb-3"{% if video_stream.source_url or event_snapshot_url %} data-video-fullscreen{% endif %} role="img" aria-label="Event video playback">
+                <div class="video-container mb-3"{% if video_stream.source_url or event_snapshot_url %} {{ DIVID.VIDEO_FULLSCREEN_ATTR }}{% endif %} role="img" aria-label="Event video playback">
                     {% if video_stream and video_stream.source_url %}
                     {% if video_stream.stream_type.is_mp4 %}
-                    <div class="hi-video-clip hi-video-clip--mp4">
-                      <video class="img-fluid" data-video-clip controls autoplay muted playsinline
+                    <div class="{{ DIVID.VIDEO_CLIP_CLASS }} hi-video-clip--mp4">
+                      <video class="img-fluid" {{ DIVID.VIDEO_CLIP_ATTR }} controls autoplay muted playsinline
                              src="{{ video_stream.source_url }}"
                              aria-label="Video clip from {{ sensor_history_data.current_sensor_response.timestamp|localtime|date:'F j, Y g:i A' }}"
                              data-event-id="{{ sensor_history_data.current_sensor_response.sensor_history_id }}">
@@ -126,19 +126,19 @@
                       {% include "console/panes/video_clip_replay_button.html" %}
                     </div>
                     {% else %}
-                    <div class="hi-video-clip">
-                      <img class="img-fluid" data-video-clip
+                    <div class="{{ DIVID.VIDEO_CLIP_CLASS }}">
+                      <img class="img-fluid" {{ DIVID.VIDEO_CLIP_ATTR }}
                            src="{{ video_stream.source_url }}"
                            alt="Video clip from {{ sensor_history_data.current_sensor_response.timestamp|localtime|date:'F j, Y g:i A' }}"
                            data-event-id="{{ sensor_history_data.current_sensor_response.sensor_history_id }}">
                       {% include "console/panes/video_clip_replay_button.html" %}
                     </div>
                     {% endif %}
-                    {% include "console/panes/video_fullscreen_button.html" only %}
+                    {% include "console/panes/video_fullscreen_button.html" with DIVID=DIVID only %}
                     {% elif event_snapshot_url %}
                     <!-- Snapshot-only: event carries a captured frame but no playable clip -->
                     <img class="img-fluid" src="{{ event_snapshot_url }}" alt="Image from {{ sensor_history_data.current_sensor_response.timestamp|localtime|date:'F j, Y g:i A' }}" data-event-id="{{ sensor_history_data.current_sensor_response.sensor_history_id }}">
-                    {% include "console/panes/video_fullscreen_button.html" only %}
+                    {% include "console/panes/video_fullscreen_button.html" with DIVID=DIVID only %}
                     {% else %}
                     {% include "console/panes/video_unavailable_placeholder.html" with heading="Video Stream Unavailable" subtitle="Video clip may not be available for this event" %}
                     {% endif %}

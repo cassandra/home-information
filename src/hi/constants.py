@@ -60,6 +60,24 @@ DIVID = {
     'WEATHER_OVERVIEW': 'hi-weather-overview',
     
     'CONSOLE_LOCK_BUTTON': 'hi-console-lock-button',
+
+    # Video (live player, streams, clips, full screen)
+    'VIDEO_LIVE_ATTR': 'data-video-live',
+    'VIDEO_STREAM_ATTR': 'data-video-stream',
+    'VIDEO_CLIP_ATTR': 'data-video-clip',
+    'VIDEO_SNAPSHOT_ATTR': 'data-video-snapshot',
+    'VIDEO_STREAM_TYPE_ATTR': 'data-stream-type',
+    'VIDEO_STREAM_FPS_ATTR': 'data-stream-fps',
+    'VIDEO_SOURCE_URL_ATTR': 'data-source-url',
+    'VIDEO_PLAYER_STATE_ATTR': 'data-state',
+    'VIDEO_FALLBACK_REASON_ATTR': 'data-fallback-reason',
+    'VIDEO_FULLSCREEN_ATTR': 'data-video-fullscreen',
+    'VIDEO_FULLSCREEN_STATE_ATTR': 'data-video-fullscreen-state',
+    'VIDEO_FULLSCREEN_TOGGLE_ATTR': 'data-video-fullscreen-toggle',
+    'VIDEO_FULLSCREEN_OPEN_CLASS': 'hi-video-fullscreen-open',
+    'VIDEO_LIVE_SNAPSHOT_CLASS': 'hi-live-player-snapshot',
+    'VIDEO_CLIP_CLASS': 'hi-video-clip',
+    'VIDEO_CLIP_REPLAY_CLASS': 'hi-video-clip-replay',
     
     # Attribute Editing
     'ATTR_V2_CONTAINER_ID': 'attr-v2-container',
