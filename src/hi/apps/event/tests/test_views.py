@@ -32,6 +32,21 @@ class TestEventDefinitionsView(SyncViewTestCase):
             dedupe_window_secs=600
         )
 
+    def test_event_definitions_sorted_case_insensitively(self):
+        EventDefinition.objects.all().delete()
+        for name in ( 'beta', 'Alpha', 'gamma', 'Delta' ):
+            EventDefinition.objects.create(
+                name = name,
+                event_type_str = 'TEST',
+                event_window_secs = 60,
+                dedupe_window_secs = 300,
+            )
+            continue
+        response = self.client.get( reverse( 'event_definitions' ))
+
+        names = [ x.name for x in response.context['event_definition_list'] ]
+        self.assertEqual( names, [ 'Alpha', 'beta', 'Delta', 'gamma' ] )
+
     def test_get_event_definitions_page(self):
         """Test getting event definitions configuration page."""
         url = reverse('event_definitions')

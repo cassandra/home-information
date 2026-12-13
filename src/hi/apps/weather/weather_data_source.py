@@ -9,6 +9,7 @@ from django.conf import settings
 
 import hi.apps.common.datetimeproxy as datetimeproxy
 from hi.apps.common.redis_client import get_redis_client
+from hi.apps.common.virtual_clock_status import VirtualClockStatus
 from hi.apps.console.console_helper import ConsoleSettingsHelper
 from hi.apps.system.api_health_status_provider import ApiHealthStatusProvider
 from hi.apps.system.provider_info import ProviderInfo
@@ -226,6 +227,16 @@ class WeatherDataSource( ApiHealthStatusProvider ):
         )
 
     async def fetch(self):
+        # A moved DEBUG virtual clock would make the wall-clock rate limit
+        # misfire: bursts on forward jumps, and a "last poll" time left in
+        # the future (it persists in Redis) that blocks fetching after a
+        # reset or restart. Localhost simulators are not rate limited, so
+        # they keep working, but without recording a poll time.
+        is_virtual_clock_active = VirtualClockStatus.is_active()
+        if is_virtual_clock_active and not self._is_localhost_target():
+            logger.debug( f'Virtual clock active. Skipping weather data fetch for: {self.label}' )
+            return
+
         can_fetch = self.can_fetch()
 
         # Need to deal with a server restart where we have recently cached
@@ -242,7 +253,8 @@ class WeatherDataSource( ApiHealthStatusProvider ):
             return
 
         logger.debug( f'Fetching weather data for: {self.label}' )
-        self.set_last_poll_time()
+        if not is_virtual_clock_active:
+            self.set_last_poll_time()
         try:
             await self.get_data()
         except Exception as e:

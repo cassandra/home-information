@@ -3057,6 +3057,23 @@ g[hover] {
     transform: scale(0.92);
 }
 
+/* ===== Virtual clock (DEBUG devtools) marker in the sidebar date/time ===== */
+
+.datetime-header-virtual {
+    background-color: var(--warning-bg-light);
+}
+.datetime-header-virtual-badge {
+    display: inline-block;
+    margin-bottom: 0.4rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 0.25rem;
+    background-color: var(--warning-color);
+    color: var(--on-warning-color);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+}
+
 /* ===== Event definition (trigger rule) edit modal ===== */
 
 .event-edit-field {
@@ -3075,6 +3092,41 @@ g[hover] {
     display: block;
     margin-top: 0.15rem;
     padding-left: 0.25rem;
+}
+
+/* The two timing fields share one row ("Conditions within N sec, then
+   wait N sec before repeating"); it wraps only on narrow screens. */
+.event-edit-timing-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+.event-edit-timing-group {
+    width: auto;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+}
+.event-edit-field .event-edit-timing-group .input-group-text {
+    min-width: 0;
+}
+.event-edit-field .event-edit-timing-group .form-control {
+    flex: 0 0 4rem;
+    width: 4rem;
+}
+.event-edit-timing-help-toggle {
+    padding: 0 0.25rem;
+}
+.event-edit-timing-help {
+    margin-top: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    background-color: #f5f5f5;
+    border: 1px solid var(--line-color);
+    border-radius: 0.25rem;
+}
+.event-edit-timing-help p:last-child {
+    margin-bottom: 0;
 }
 
 .event-edit-toggle {

@@ -1,3 +1,4 @@
+from django.db.models.functions import Lower
 from django.urls import reverse
 from django.utils import timezone
 
@@ -28,7 +29,7 @@ class EventDefinitionsView( ConfigPageView ):
                 'event_clauses__entity_state',
                 'alarm_actions',
                 'control_actions',
-            ).all().order_by('name')
+            ).all().order_by( Lower('name') )
         )
         return {
             'event_definition_list': event_definition_list,

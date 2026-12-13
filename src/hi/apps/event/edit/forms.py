@@ -17,6 +17,10 @@ logger = logging.getLogger(__name__)
 
 class EventDefinitionForm( forms.ModelForm ):
 
+    # Starting values for a new rule; an existing rule shows its own values.
+    DEFAULT_EVENT_WINDOW_SECS = 30
+    DEFAULT_DEDUPE_WINDOW_SECS = 300
+
     class Meta:
         model = models.EventDefinition
         fields = (
@@ -26,6 +30,12 @@ class EventDefinitionForm( forms.ModelForm ):
             'dedupe_window_secs',
             'enabled',
         )
+        # Read as one sentence in the form: "Conditions within N sec,
+        # then wait N sec before repeating".
+        labels = {
+            'event_window_secs': 'Conditions within',
+            'dedupe_window_secs': 'Then wait',
+        }
 
     event_type_str = forms.ChoiceField(
         label = 'Match Type',
@@ -39,6 +49,9 @@ class EventDefinitionForm( forms.ModelForm ):
         super().__init__(*args, **kwargs)
         for field_name in ( 'name', 'event_window_secs', 'dedupe_window_secs' ):
             self.fields[field_name].widget.attrs.setdefault( 'class', 'form-control' )
+            continue
+        self.fields['event_window_secs'].initial = self.DEFAULT_EVENT_WINDOW_SECS
+        self.fields['dedupe_window_secs'].initial = self.DEFAULT_DEDUPE_WINDOW_SECS
         return
 
         

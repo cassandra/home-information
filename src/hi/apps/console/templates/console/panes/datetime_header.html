@@ -1,6 +1,8 @@
 {% load tz %}
+{% load virtual_clock_tags %}
+{% is_virtual_clock_active as virtual_time %}
 {% timezone USER_TIMEZONE %}
-<div class="datetime-header text-center my-2 border-bottom">
+<div class="datetime-header text-center my-2 border-bottom{% if virtual_time %} datetime-header-virtual{% endif %}">
   <a class="plain text-black" href="{% url 'config_settings' %}">
     <div class="">
       {% now "l, F jS" %}
@@ -9,5 +11,8 @@
       {% now "g:i a" %}
     </div>
   </a>
+  {% if virtual_time %}
+  <div class="datetime-header-virtual-badge">VIRTUAL TIME</div>
+  {% endif %}
 </div>
 {% endtimezone %}

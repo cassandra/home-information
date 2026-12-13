@@ -86,7 +86,7 @@ class EventDefinitionEditView( HiModalView, EventViewMixin, EventMixin ):
         if not event_clause_formset.has_at_least_one:
             all_forms_valid = False
             event_definition_form.add_error(
-                None, 'Must have at least one event clause.'
+                None, 'Must have at least one condition.'
             )
                 
         if ( not alarm_action_formset.has_at_least_one 

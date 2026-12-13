@@ -257,7 +257,7 @@ class TestEventDefinitionEditView(DualModeViewTestCase):
         
         # Should have error about missing event clauses
         form = response.context['event_definition_form']
-        self.assertIn('Must have at least one event clause.', form.non_field_errors())
+        self.assertIn('Must have at least one condition.', form.non_field_errors())
         
         # Verify EventDefinition was not updated
         self.event_definition.refresh_from_db()

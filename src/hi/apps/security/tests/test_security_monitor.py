@@ -402,3 +402,14 @@ class TestSecurityMonitorDisabledReminder(AsyncTaskFastTestCase):
         self.mock_alert_manager.clear_alarms.assert_called_once_with(
             signature = SecurityDisabledReminder.signature(),
         )
+
+    async def test_backward_clock_jump_is_not_a_schedule_start(self):
+        # Polled just after the start, then the clock went back to just before it.
+        backward_across_start = ( self.ACROSS_START[1], self.ACROSS_START[0] )
+
+        await self._poll_disabled( backward_across_start )
+        self.mock_alert_manager.upsert_alarm_async.assert_not_awaited()
+
+        result = await self._poll( backward_across_start, SecurityState.NIGHT,
+                                   auto_change_allowed = True, is_disabled = False )
+        self.assertTrue( result.startswith( 'No change needed' ), result )
