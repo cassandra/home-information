@@ -23,10 +23,14 @@ before/after maintenance shot to the relevant HI item or location.
 
 ## Obtaining credentials
 
-1. Sign in to Immich as the user whose photo visibility you want to
-   expose through HI. The API key inherits that user's visibility —
-   shared and partner-shared assets are included, anything outside
-   the user's view is not.
+1. Sign in to Immich as the user whose photos you want to expose
+   through HI. Search through the API key covers only that user's
+   own library (plus any partner libraries that user has chosen to
+   show in their timeline). For a shared household HI install, use
+   the shared household Immich account that holds the photos. An
+   Immich admin account is usually the wrong choice: admins
+   manage users but cannot see other users' libraries, so searches
+   return nothing.
 2. Click your profile picture (top-right) and choose **Account
    Settings**.
 3. Open the **API Keys** section and click **New API Key**.
@@ -99,7 +103,13 @@ Confirm the query against Immich's own web search bar as the same
 user whose key you configured. If Immich's search returns nothing
 for the same query, the key's user lacks visibility into the assets
 you expect — try the same query while signed into Immich as that
-user. Smart search is semantic, so try simpler or more concrete
+user. If the key was created under an admin account rather than the
+account that owns the photos, this is the likely cause: recreate the
+key under the photo-owning account (see
+[Obtaining credentials](#obtaining-credentials)). When comparing,
+make sure Immich's search bar is in Smart (context) mode; filename
+or description matches in the web UI do not reflect what HI's Smart
+Search sees. Smart search is semantic, so try simpler or more concrete
 terms ("blue car", "kitchen sink") rather than long descriptions.
 
 ### Picker shows a red error banner

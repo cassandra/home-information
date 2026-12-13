@@ -55,6 +55,7 @@ class ImmichClient:
             ImmichApi.REQUEST_QUERY: query,
             ImmichApi.REQUEST_SIZE: size,
         }
+        logger.debug( f'Immich Search: URL = {url}\n    BODY = {body}' )
         response = self._session.post(
             url, json = body, timeout = self._timeout_secs,
         )
