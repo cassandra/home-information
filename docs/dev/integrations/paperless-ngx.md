@@ -37,10 +37,25 @@ rows. Per-search HTTP happens inline; there is no cached client.
 ## Upstream surfaces touched
 
 Wire-format strings live in `pl_models.py`; the integration touches
-three paperless endpoints — the documents-search API, the per-document
-thumbnail API (streamed through HI's proxy view), and the per-document
-web URL (persisted unchanged as `source_url`). Auth is
+these paperless endpoints — the documents-search API, the per-document
+thumbnail API (streamed through HI's proxy view), the per-document
+preview and download APIs (below), and the per-document web URL
+(persisted unchanged as `source_url`). Auth is
 `Authorization: Token <value>` on every upstream call.
+
+Attached documents open in HI's file viewer through the framework's
+`ExternalReferenceContentView`. Which version is served depends on
+the stored original MIME type:
+
+- Images the browser can show, and text files → the original, via
+  `download/?original=true`.
+- Everything else (PDFs, TIFF scans, office and mail documents) →
+  `preview/`, which serves paperless's archived PDF (or the original
+  when there is no archived version).
+
+`download/` without `original=true` serves the archived PDF when one
+exists, so the thumbnail fallback (`download_original`) also passes
+`original=true`.
 
 ## Testing
 

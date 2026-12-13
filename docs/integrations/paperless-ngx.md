@@ -60,10 +60,14 @@ page:
 2. Type a query, tick the documents you want, and click **Add
    Links** (the button shows the running count, e.g. "Add 3 Links").
 
-Each selection becomes a new attribute on the item — the attribute's
-name is the document title and its value is the per-document URL on
-your paperless server. Clicking the saved link later takes you to
-paperless directly (you authenticate with paperless's own session).
+Each selection becomes a card on the item showing the document's
+thumbnail and title. Tap the thumbnail to view the document in HI's
+file viewer — this works on every device, including console kiosks
+without browser navigation. Photos and text files show as they are;
+other documents (PDFs, scans, office and mail documents) show as the
+archived PDF paperless made for them. The paperless logo button
+below the thumbnail opens the document on your paperless server
+instead (you authenticate with paperless's own session).
 
 ## Troubleshooting
 
@@ -95,10 +99,17 @@ for `Paperless thumb proxy` warnings — the upstream URL or token
 is likely misconfigured. The picker still works without thumbnails;
 the fallback icon is used.
 
+### A document shows "Couldn't load this file" in HI's viewer
+
+HI fetches the document from paperless with the configured token.
+Check the HI logs for `External reference content` warnings —
+paperless is likely unreachable or the token was revoked. If the
+document was deleted in paperless, unlink it from the item.
+
 ### Saved links open paperless's login page
 
-The saved link points to paperless's per-document URL; clicking it
-takes you to paperless directly, not through HI. You authenticate
+The paperless logo button points to paperless's per-document URL;
+it takes you to paperless directly, not through HI. You authenticate
 with paperless's own session. If you are not signed in to paperless
 when you click, paperless will prompt you.
 

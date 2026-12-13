@@ -40,6 +40,13 @@ Endpoints touched at runtime:
   for every picker search.
 - `GET /api/assets/<id>/thumbnail?size=thumbnail` — streamed through
   `ImmichThumbnailProxyView`.
+- `GET /api/assets/<id>/thumbnail?size=preview` — the large,
+  browser-safe rendition of an image asset (any original format,
+  e.g. HEIC). Streamed through the framework's
+  `ExternalReferenceContentView` when an attached photo is opened in
+  HI's file viewer. Videos have no in-app rendition yet
+  (`viewer_mime_type` returns `None`), so their cards open the
+  Immich page instead.
 - `<base>/photos/<id>` — Immich's per-asset web URL. Persisted
   unchanged as `source_url`; the picker links to it.
 
