@@ -40,6 +40,9 @@ class PaperlessClient:
     # bytes, not the whole transfer, so large files are not cut off.
     STREAM_CONNECT_TIMEOUT_SECS = 5.0
     STREAM_READ_TIMEOUT_SECS    = 30.0
+    # Uncompressed, so the upstream Content-Length matches the bytes
+    # streamed (``requests`` decompresses streamed bodies).
+    _STREAM_HEADERS = { 'Accept-Encoding': 'identity' }
 
     def __init__(
             self,
@@ -144,6 +147,7 @@ class PaperlessClient:
             params = params,
             timeout = ( self.STREAM_CONNECT_TIMEOUT_SECS, self.STREAM_READ_TIMEOUT_SECS ),
             stream = True,
+            headers = self._STREAM_HEADERS,
         )
         try:
             response.raise_for_status()

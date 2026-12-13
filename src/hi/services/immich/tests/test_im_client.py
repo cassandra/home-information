@@ -100,6 +100,7 @@ class TestImmichClient(TestCase):
         self.assertEqual(args[0], 'https://im.example.com/api/assets/abc-uuid/thumbnail')
         self.assertEqual(kwargs['params']['size'], 'preview')
         self.assertTrue(kwargs['stream'])
+        self.assertEqual(kwargs['headers'], {'Accept-Encoding': 'identity'})
         response.close.assert_not_called()
 
     def test_open_preview_stream_closes_response_on_http_error(self):

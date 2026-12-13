@@ -190,7 +190,10 @@ class IntegrationExternalReferencer( CapabilityGateway ):
     def open_viewer_content( self, reference ) -> requests.Response:
         """Open the upstream rendition described by
         ``viewer_mime_type`` as a streamed (``stream=True``) response
-        that has already passed ``raise_for_status``. The caller
+        that has already passed ``raise_for_status``. Request it
+        uncompressed (``Accept-Encoding: identity``): ``requests``
+        decompresses streamed bodies, so a compressed response's
+        Content-Length would not match the bytes served. The caller
         reads and closes it. Called only for references whose
         ``viewer_mime_type`` is not None.
 

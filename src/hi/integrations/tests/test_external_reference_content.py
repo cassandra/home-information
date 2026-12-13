@@ -1,27 +1,35 @@
 """Tests for in-app viewing of external references: which references
-``ExternalReferenceViewer`` reports as viewable, and how
-``ExternalReferenceContentView`` streams or rejects them."""
+``ExternalReferenceViewer`` reports as viewable and what it serves
+for them, how ``ExternalReferenceContentView`` streams or rejects
+them, and which open action the card renders."""
 import logging
 from unittest.mock import Mock, patch
 
+from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 from requests import ConnectionError as RequestsConnectionError
 from requests import HTTPError
 
+from hi.apps.common.file_viewer import FileViewerItem
 from hi.apps.entity.enums import EntityType
 from hi.apps.entity.models import Entity
+from hi.constants import DIVID
 from hi.integrations.exceptions import IntegrationAttributeError
 from hi.integrations.models import EntityExternalReference
-from hi.integrations.referencer.external_reference_viewer import ExternalReferenceViewer
+from hi.integrations.referencer.external_reference_viewer import (
+    ExternalReferenceViewer,
+    ViewableReference,
+)
 from hi.testing.view_test_base import ViewTestBase
 
 
 logging.disable(logging.CRITICAL)
 
 MANAGER_PATH = 'hi.integrations.referencer.external_reference_viewer.IntegrationManager'
-VIEWABLE_REFERENCER_PATH = (
-    'hi.integrations.views.ExternalReferenceViewer.viewable_referencer'
+VIEWABLE_PATH = 'hi.integrations.views.ExternalReferenceViewer.viewable'
+CARD_VIEWER_ITEM_PATH = (
+    'hi.integrations.templatetags.integration_tags.ExternalReferenceViewer.file_viewer_item'
 )
 
 
@@ -61,28 +69,28 @@ class TestExternalReferenceViewer(TestCase):
     @patch(MANAGER_PATH)
     def test_unknown_integration_is_not_viewable(self, mock_manager):
         mock_manager.return_value.get_integration_data.side_effect = KeyError('ref')
-        self.assertIsNone(ExternalReferenceViewer.viewable_referencer(self.reference))
+        self.assertIsNone(ExternalReferenceViewer.viewable(self.reference))
 
     @patch(MANAGER_PATH)
     def test_disabled_integration_is_not_viewable(self, mock_manager):
         mock_manager.return_value.get_integration_data.return_value = _integration_data(
             is_enabled = False, referencer = _referencer(),
         )
-        self.assertIsNone(ExternalReferenceViewer.viewable_referencer(self.reference))
+        self.assertIsNone(ExternalReferenceViewer.viewable(self.reference))
 
     @patch(MANAGER_PATH)
     def test_integration_without_referencer_is_not_viewable(self, mock_manager):
         mock_manager.return_value.get_integration_data.return_value = _integration_data(
             referencer = None,
         )
-        self.assertIsNone(ExternalReferenceViewer.viewable_referencer(self.reference))
+        self.assertIsNone(ExternalReferenceViewer.viewable(self.reference))
 
     @patch(MANAGER_PATH)
     def test_reference_without_rendition_is_not_viewable(self, mock_manager):
         mock_manager.return_value.get_integration_data.return_value = _integration_data(
             referencer = _referencer(viewer_mime_type = None),
         )
-        self.assertIsNone(ExternalReferenceViewer.viewable_referencer(self.reference))
+        self.assertIsNone(ExternalReferenceViewer.viewable(self.reference))
         self.assertIsNone(ExternalReferenceViewer.file_viewer_item(self.reference, 'entity'))
 
     @patch(MANAGER_PATH)
@@ -101,11 +109,41 @@ class TestExternalReferenceViewer(TestCase):
         self.assertEqual(item.title, 'Manual')
 
 
+class TestServedContentType(TestCase):
+
+    def test_served_content_type_by_declared_and_upstream_type(self):
+        cases = [
+            # (declared, upstream, served)
+            ('image/jpeg', 'image/webp', 'image/webp'),
+            ('application/pdf', 'application/pdf', 'application/pdf'),
+            ('image/jpeg', None, 'image/jpeg'),
+            # Upstream sent another kind of file than declared.
+            ('application/pdf',
+             'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+             None),
+            ('image/png', 'text/html', None),
+            # Text is always served as plain text.
+            ('text/plain', 'text/plain; charset=utf-8', 'text/plain'),
+            ('text/html', 'text/html', 'text/plain'),
+            ('application/xml', 'application/xml', 'text/plain'),
+        ]
+        for declared, upstream, served in cases:
+            with self.subTest(declared = declared, upstream = upstream):
+                self.assertEqual(
+                    ExternalReferenceViewer.served_content_type(
+                        declared_mime_type = declared,
+                        upstream_mime_type = upstream,
+                    ),
+                    served,
+                )
+
+
 class TestExternalReferenceContentView(ViewTestBase):
 
     def setUp(self):
         super().setUp()
         self.reference = _make_entity_ref()
+        self.referencer = Mock()
 
     def _url(self, owner_type = 'entity', reference_id = None):
         return reverse(
@@ -115,6 +153,9 @@ class TestExternalReferenceContentView(ViewTestBase):
                 'reference_id': reference_id or self.reference.id,
             },
         )
+
+    def _viewable(self, mime_type = 'image/jpeg'):
+        return ViewableReference(referencer = self.referencer, mime_type = mime_type)
 
     @staticmethod
     def _upstream(chunks = (b'ab', b'cd'), headers = None):
@@ -140,15 +181,20 @@ class TestExternalReferenceContentView(ViewTestBase):
         response = self.client.get(self._url(reference_id = 999999))
         self.assertEqual(response.status_code, 404)
 
-    @patch(VIEWABLE_REFERENCER_PATH, return_value = None)
+    def test_head_is_not_allowed(self):
+        response = self.client.head(self._url())
+        self.assertEqual(response.status_code, 405)
+
+    @patch(VIEWABLE_PATH, return_value = None)
     def test_not_viewable_returns_404(self, _mock_viewable):
         response = self.client.get(self._url())
         self.assertEqual(response.status_code, 404)
 
-    @patch(VIEWABLE_REFERENCER_PATH)
-    def test_streams_upstream_body_and_headers_then_closes(self, mock_viewable):
+    @patch(VIEWABLE_PATH)
+    def test_streams_upstream_body_with_headers_and_script_blocking_policy(self, mock_viewable):
+        mock_viewable.return_value = self._viewable()
         upstream = self._upstream()
-        mock_viewable.return_value.open_viewer_content.return_value = upstream
+        self.referencer.open_viewer_content.return_value = upstream
 
         response = self.client.get(self._url())
 
@@ -156,43 +202,101 @@ class TestExternalReferenceContentView(ViewTestBase):
         self.assertEqual(b''.join(response.streaming_content), b'abcd')
         self.assertEqual(response['Content-Type'], 'image/webp')
         self.assertEqual(response['Content-Length'], '4')
+        self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
+
+    @patch(VIEWABLE_PATH)
+    def test_closing_response_before_reading_releases_upstream(self, mock_viewable):
+        mock_viewable.return_value = self._viewable()
+        upstream = self._upstream()
+        self.referencer.open_viewer_content.return_value = upstream
+
+        response = self.client.get(self._url())
+        response.close()
+
         upstream.close.assert_called_once()
 
-    @patch(VIEWABLE_REFERENCER_PATH)
-    def test_missing_upstream_content_type_falls_back_to_rendition_type(self, mock_viewable):
-        referencer = mock_viewable.return_value
-        referencer.open_viewer_content.return_value = self._upstream(headers = {})
-        referencer.viewer_mime_type.return_value = 'image/jpeg'
+    @patch(VIEWABLE_PATH)
+    def test_missing_upstream_headers_fall_back_to_declared_type(self, mock_viewable):
+        mock_viewable.return_value = self._viewable(mime_type = 'image/jpeg')
+        self.referencer.open_viewer_content.return_value = self._upstream(headers = {})
 
         response = self.client.get(self._url())
 
         self.assertEqual(response['Content-Type'], 'image/jpeg')
         self.assertFalse(response.has_header('Content-Length'))
 
-    @patch(VIEWABLE_REFERENCER_PATH)
+    @patch(VIEWABLE_PATH)
+    def test_upstream_kind_mismatch_returns_502_and_releases_upstream(self, mock_viewable):
+        mock_viewable.return_value = self._viewable(mime_type = 'application/pdf')
+        upstream = self._upstream(headers = {'Content-Type': 'application/msword'})
+        self.referencer.open_viewer_content.return_value = upstream
+
+        response = self.client.get(self._url())
+
+        self.assertEqual(response.status_code, 502)
+        upstream.close.assert_called_once()
+
+    @patch(VIEWABLE_PATH)
     def test_unconfigured_integration_returns_404(self, mock_viewable):
-        mock_viewable.return_value.open_viewer_content.side_effect = (
-            IntegrationAttributeError('missing key')
-        )
+        mock_viewable.return_value = self._viewable()
+        self.referencer.open_viewer_content.side_effect = IntegrationAttributeError('missing key')
         response = self.client.get(self._url())
         self.assertEqual(response.status_code, 404)
 
-    @patch(VIEWABLE_REFERENCER_PATH)
+    @patch(VIEWABLE_PATH)
     def test_upstream_404_returns_404(self, mock_viewable):
-        mock_viewable.return_value.open_viewer_content.side_effect = self._http_error(404)
+        mock_viewable.return_value = self._viewable()
+        self.referencer.open_viewer_content.side_effect = self._http_error(404)
         response = self.client.get(self._url())
         self.assertEqual(response.status_code, 404)
 
-    @patch(VIEWABLE_REFERENCER_PATH)
+    @patch(VIEWABLE_PATH)
     def test_upstream_http_error_returns_502(self, mock_viewable):
-        mock_viewable.return_value.open_viewer_content.side_effect = self._http_error(401)
+        mock_viewable.return_value = self._viewable()
+        self.referencer.open_viewer_content.side_effect = self._http_error(401)
         response = self.client.get(self._url())
         self.assertEqual(response.status_code, 502)
 
-    @patch(VIEWABLE_REFERENCER_PATH)
+    @patch(VIEWABLE_PATH)
     def test_upstream_unreachable_returns_502(self, mock_viewable):
-        mock_viewable.return_value.open_viewer_content.side_effect = (
-            RequestsConnectionError('refused')
-        )
+        mock_viewable.return_value = self._viewable()
+        self.referencer.open_viewer_content.side_effect = RequestsConnectionError('refused')
         response = self.client.get(self._url())
         self.assertEqual(response.status_code, 502)
+
+
+class TestExternalReferenceCardOpenAction(TestCase):
+    """The thumbnail opens the in-app viewer (on any device) when the
+    reference is viewable; otherwise it opens the upstream page, which
+    needs browser navigation."""
+
+    def setUp(self):
+        self.reference = _make_entity_ref()
+
+    def _render_thumbnail(self):
+        # The thumbnail precedes the info block; the logo deep link in
+        # the info block always needs browser navigation.
+        html = render_to_string(
+            'integrations/panes/external_reference_card.html',
+            {'reference': self.reference, 'owner_type': 'entity', 'DIVID': DIVID},
+        )
+        return html.split('attr-v2-file-info', 1)[0]
+
+    @patch(CARD_VIEWER_ITEM_PATH)
+    def test_viewable_reference_opens_viewer_without_browser_nav(self, mock_item):
+        mock_item.return_value = FileViewerItem(url = '/content/1/', mime_type = 'image/jpeg')
+        html = self._render_thumbnail()
+
+        self.assertIn(f'{DIVID["FILE_VIEWER_URL_ATTR"]}="/content/1/"', html)
+        self.assertNotIn(DIVID['EXT_REF_SOURCE_URL_ATTR'], html)
+        self.assertNotIn(DIVID['DEVICE_REQUIRES_ATTR'], html)
+
+    @patch(CARD_VIEWER_ITEM_PATH, return_value = None)
+    def test_unviewable_reference_opens_upstream_with_browser_nav(self, _mock_item):
+        html = self._render_thumbnail()
+
+        self.assertNotIn(DIVID['FILE_VIEWER_URL_ATTR'], html)
+        self.assertIn(
+            f'{DIVID["EXT_REF_SOURCE_URL_ATTR"]}="{self.reference.source_url}"', html,
+        )
+        self.assertIn(f'{DIVID["DEVICE_REQUIRES_ATTR"]}="browser_nav"', html)

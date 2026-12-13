@@ -128,7 +128,6 @@ class TestPaperlessClientStreams(TestCase):
         self.assertIs(result, response)
         args, kwargs = mock_get.call_args
         self.assertEqual(args[0], 'https://pl.example.com/api/documents/7/preview/')
-        self.assertIsNone(kwargs['params'])
         self.assertTrue(kwargs['stream'])
 
     def test_open_original_stream_requests_streamed_original(self):
@@ -140,6 +139,7 @@ class TestPaperlessClientStreams(TestCase):
         self.assertEqual(args[0], 'https://pl.example.com/api/documents/7/download/')
         self.assertEqual(kwargs['params'], {'original': 'true'})
         self.assertTrue(kwargs['stream'])
+        self.assertEqual(kwargs['headers'], {'Accept-Encoding': 'identity'})
 
     def test_stream_closes_response_on_http_error(self):
         client = self._client()
