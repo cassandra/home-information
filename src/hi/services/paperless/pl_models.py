@@ -22,6 +22,10 @@ class PaperlessApi:
     # the original. Only fetched for mime types the generator
     # supports (image + PDF); other document types skip the fetch.
     DOCUMENT_DOWNLOAD_PATH = 'api/documents/{id}/download/'
+    # In-app viewing rendition: the archived PDF that paperless makes
+    # for PDFs, scanned images and office / mail documents, or the
+    # original when a document has no archived version.
+    DOCUMENT_PREVIEW_PATH = 'api/documents/{id}/preview/'
     # Per-document web UI route. Used unchanged as the persisted
     # attribute value; operators clicking the saved link land on
     # paperless's own page (authenticated by their paperless session,
@@ -32,6 +36,10 @@ class PaperlessApi:
 
     QUERY_PARAM     = 'query'
     PAGE_SIZE_PARAM = 'page_size'
+    # ``download/`` serves the archived version when there is one;
+    # this asks for the uploaded original instead.
+    ORIGINAL_PARAM  = 'original'
+    ORIGINAL_VALUE  = 'true'
 
     # ---- Authorization ----
 
