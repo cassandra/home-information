@@ -125,6 +125,11 @@ LOGGING = {
             'level': 'INFO',
             'propagate': False,
         },
+        'hi.services.immich': {
+            'handlers': ['console' ],
+            'level': 'INFO',
+            'propagate': False,
+        },
         'hi': {
             'handlers': ['console' ],
             'level': 'INFO',
