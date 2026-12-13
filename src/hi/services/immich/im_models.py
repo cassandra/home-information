@@ -27,6 +27,14 @@ class ImmichApi:
 
     THUMBNAIL_SIZE_PARAM = 'size'
     THUMBNAIL_SIZE_VALUE = 'thumbnail'
+    # Large browser-safe rendition of an image asset (any original
+    # format, e.g. HEIC), served by the same thumbnail endpoint. Shown
+    # in HI's in-app file viewer.
+    PREVIEW_SIZE_VALUE   = 'preview'
+    # Immich encodes previews as JPEG by default; servers can be set
+    # to WebP. Only the viewer's kind (image) depends on this, and
+    # the proxy passes the upstream Content-Type through.
+    PREVIEW_MIME_TYPE    = 'image/jpeg'
 
     # ---- Search request body keys ----
 

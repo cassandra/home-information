@@ -25,6 +25,9 @@ urlpatterns = [
           views.IntegrationAttributeRestoreInlineView.as_view(),
           name='integration_attribute_restore_inline' ),
 
+    path( 'external-references/<str:owner_type>/<int:reference_id>/content/',
+          views.ExternalReferenceContentView.as_view(),
+          name='external_reference_content' ),
     path( 'external-references/<str:owner_type>/<int:reference_id>/rename/',
           views.ExternalReferenceRenameView.as_view(),
           name='external_reference_rename' ),

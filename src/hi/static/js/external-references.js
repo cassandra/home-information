@@ -171,7 +171,9 @@
 
     // ---- Open upstream (thumbnail click) -----------------------
 
-    // The thumbnail click is wired here (rather than inline on the
+    // Only for references with no in-app viewable rendition; the
+    // others open in the file viewer (file-viewer.js). The
+    // thumbnail click is wired here (rather than inline on the
     // template) because ``source_url`` is upstream-supplied; an
     // inline ``onclick="window.open('{{ url }}', ...)"`` lets a
     // crafted URL break out of the JS string literal even after

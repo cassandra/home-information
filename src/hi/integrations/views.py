@@ -5,10 +5,11 @@ import logging
 
 from django.core.exceptions import BadRequest
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import View
+from requests import HTTPError
 
 from hi.apps.attribute.view_mixins import AttributeEditViewMixin
 from hi.apps.entity.entity_placement import EntityPlacementService
@@ -20,12 +21,14 @@ from hi.views import page_not_found_response
 
 from hi.integrations.connector.sync_result import IntegrationSyncResult
 from hi.integrations.enums import IntegrationCapability
+from hi.integrations.exceptions import IntegrationAttributeError
 from hi.integrations.integration_attribute_edit_context import (
     IntegrationAttributeItemEditContext,
 )
 from hi.integrations.integration_manager import IntegrationManager
 from hi.integrations.models import IntegrationAttribute
 from hi.integrations.placement_request import PlacementFormParser, PlacementUrlParams
+from hi.integrations.referencer.external_reference_viewer import ExternalReferenceViewer
 from hi.integrations.view_mixins import (
     CapabilityBlockViewMixin,
     ExternalReferenceCardViewMixin,
@@ -35,6 +38,64 @@ from hi.integrations.view_mixins import (
 
 
 logger = logging.getLogger(__name__)
+
+
+class ExternalReferenceContentView( View, ExternalReferenceCardViewMixin ):
+    """GET endpoint: stream an attached reference's viewable rendition
+    from its upstream, so the in-app file viewer can show it without
+    the upstream's credentials. Serves only references that
+    ``ExternalReferenceViewer`` reports as viewable."""
+
+    CHUNK_SIZE_BYTES = 64 * 1024
+
+    def get( self, request, owner_type, reference_id, *args, **kwargs ):
+        reference = self.get_external_reference_or_404(
+            owner_type = owner_type, reference_id = reference_id,
+        )
+        referencer = ExternalReferenceViewer.viewable_referencer( reference )
+        if referencer is None:
+            raise Http404( 'Reference has no viewable content.' )
+
+        try:
+            upstream = referencer.open_viewer_content( reference )
+        except IntegrationAttributeError:
+            raise Http404( 'Integration not configured.' )
+        except HTTPError as e:
+            status = getattr( e.response, 'status_code', None )
+            if status == 404:
+                raise Http404( 'Upstream content not found.' )
+            logger.warning(
+                f'External reference content HTTP {status} for '
+                f'{owner_type} reference {reference_id}: {e}'
+            )
+            return HttpResponse( status = 502, content = 'Upstream error.' )
+        except Exception as e:
+            # Connectivity, timeout, or other upstream failure: 502 so
+            # the viewer shows its load error rather than "missing".
+            logger.warning(
+                f'External reference content failed for '
+                f'{owner_type} reference {reference_id}: {e}'
+            )
+            return HttpResponse( status = 502, content = 'Upstream error.' )
+
+        response = StreamingHttpResponse(
+            self._stream( upstream ),
+            content_type = ( upstream.headers.get( 'Content-Type' )
+                             or referencer.viewer_mime_type( reference ) ),
+        )
+        content_length = upstream.headers.get( 'Content-Length' )
+        if content_length:
+            response[ 'Content-Length' ] = content_length
+        return response
+
+    def _stream( self, upstream ):
+        # Django closes the streamed iterator when the response ends,
+        # including on client disconnect, so the upstream connection
+        # is released either way.
+        try:
+            yield from upstream.iter_content( chunk_size = self.CHUNK_SIZE_BYTES )
+        finally:
+            upstream.close()
 
 
 class ExternalReferenceRenameView( View, ExternalReferenceCardViewMixin ):

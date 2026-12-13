@@ -1,9 +1,13 @@
 import logging
+from typing import Optional
+
 from django import template
 
+from hi.apps.common.file_viewer import FileViewerItem
 from hi.integrations.enums import IntegrationCapability
 from hi.integrations.models import IntegrationDetailsModel
 from hi.integrations.integration_manager import IntegrationManager
+from hi.integrations.referencer.external_reference_viewer import ExternalReferenceViewer
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +68,16 @@ def previous_integration_logo_path( model : IntegrationDetailsModel ) -> str:
     alongside the same logo the integration uses when active."""
     metadata = _get_previous_integration_metadata( model )
     return metadata.logo_static_path if metadata else ''
+
+
+@register.simple_tag
+def external_reference_viewer_item( reference, owner_type : str ) -> Optional[FileViewerItem]:
+    """Usage: {% external_reference_viewer_item reference owner_type as viewer_item %}.
+    The reference's in-app file viewer item, or None when it cannot
+    be viewed in the app."""
+    return ExternalReferenceViewer.file_viewer_item(
+        reference = reference, owner_type = owner_type,
+    )
 
 
 @register.simple_tag
