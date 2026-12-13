@@ -25,6 +25,7 @@ Translates each paperless documents-search hit into a single
 import logging
 from typing import Optional
 
+import requests
 from django.urls import reverse
 from requests import HTTPError
 
@@ -37,6 +38,7 @@ from hi.integrations.referencer.transient_models import (
     ExternalReferenceSearchResult,
 )
 from hi.apps.attribute.thumbnail import ThumbnailHelpers
+from hi.apps.common.file_viewer import FileViewerKind
 from hi.integrations.transient_models import (
     IntegrationKey,
     IntegrationMetaData,
@@ -62,6 +64,11 @@ class PaperlessExternalReferencer( IntegrationExternalReferencer ):
     # context. The trailing context fills the remainder up to
     # ``SNIPPET_WINDOW``.
     SNIPPET_LEAD = 40
+    # Originals the viewer shows as they are. Every other document
+    # type paperless ingests is archived as a PDF, so it views as the
+    # preview PDF (unsupported images such as TIFF included).
+    VIEWER_ORIGINAL_KINDS = frozenset({ FileViewerKind.IMAGE, FileViewerKind.TEXT })
+    PREVIEW_MIME_TYPE = 'application/pdf'
 
     def get_metadata( self ) -> IntegrationMetaData:
         return PaperlessMetaData
@@ -124,6 +131,26 @@ class PaperlessExternalReferencer( IntegrationExternalReferencer ):
                 for doc in documents
             ],
         )
+
+    def viewer_mime_type( self, reference ) -> Optional[str]:
+        if not reference.mime_type:
+            return None
+        if self._views_original( reference.mime_type ):
+            return reference.mime_type
+        return self.PREVIEW_MIME_TYPE
+
+    def open_viewer_content( self, reference ) -> requests.Response:
+        # Paperless document ids are integers on the wire but are
+        # carried as strings through the IntegrationKey.
+        document_id = int( reference.integration_name )
+        client = self.build_client()
+        if self._views_original( reference.mime_type ):
+            return client.open_original_stream( document_id = document_id )
+        return client.open_preview_stream( document_id = document_id )
+
+    @classmethod
+    def _views_original( cls, mime_type : str ) -> bool:
+        return FileViewerKind.from_mime_type( mime_type ) in cls.VIEWER_ORIGINAL_KINDS
 
     # The module-level client factory satisfies the base's
     # ``build_client`` interface directly -- no wrapper method.

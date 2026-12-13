@@ -16,6 +16,8 @@ upstream as part of attach.
 import logging
 from typing import List, Optional
 
+import requests
+
 from hi.integrations.capability_gateway import CapabilityGateway
 from hi.integrations.enums import IntegrationCapability
 from hi.integrations.exceptions import IntegrationAttributeError
@@ -172,6 +174,33 @@ class IntegrationExternalReferencer( CapabilityGateway ):
             mime_type       = mime_type,
             thumbnail_bytes = thumbnail_bytes,
         )
+
+    def viewer_mime_type( self, reference ) -> Optional[str]:
+        """MIME type of the rendition ``open_viewer_content`` serves
+        for an attached reference (an ``EntityExternalReference`` or
+        ``LocationExternalReference``), or None when the reference
+        cannot be shown in the in-app file viewer. The rendition may
+        differ from the original (e.g. a browser-safe image preview
+        of a HEIC photo). Decides the viewer's presentation when the
+        card renders, so it must NOT perform network operations.
+
+        The default is None: integrations opt in to in-app viewing."""
+        return None
+
+    def open_viewer_content( self, reference ) -> requests.Response:
+        """Open the upstream rendition described by
+        ``viewer_mime_type`` as a streamed (``stream=True``) response
+        that has already passed ``raise_for_status``. Request it
+        uncompressed (``Accept-Encoding: identity``): ``requests``
+        decompresses streamed bodies, so a compressed response's
+        Content-Length would not match the bytes served. The caller
+        reads and closes it. Called only for references whose
+        ``viewer_mime_type`` is not None.
+
+        May raise ``IntegrationAttributeError`` for configuration
+        problems, ``requests.HTTPError`` for upstream HTTP failures,
+        or other ``requests`` exceptions for connectivity failures."""
+        raise NotImplementedError('Subclasses that view content must override this method')
 
     def build_client(self):
         """Build and return the integration's upstream client. The

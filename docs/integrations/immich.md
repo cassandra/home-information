@@ -66,10 +66,15 @@ page:
    sunset"), tick the assets you want, and click **Add Links** (the
    button shows the running count, e.g. "Add 3 Links").
 
-Each selection becomes a new attribute on the item — the attribute's
-name is the asset's filename and its value is the per-asset URL on
-your Immich server. Clicking the saved link later takes you to
-Immich directly (you authenticate with Immich's own session).
+Each selection becomes a card on the item showing the asset's
+thumbnail and filename. Tap the thumbnail of a photo to view it in
+HI's file viewer — this works on every device, including console
+kiosks without browser navigation. HI shows Immich's preview
+rendition, so HEIC and other camera formats display too. The Immich
+logo button below the thumbnail opens the asset on your Immich
+server instead (you authenticate with Immich's own session). Videos
+are not viewed in HI yet: tapping a video's thumbnail opens it in
+Immich.
 
 Search is powered by Immich's **Smart Search** (CLIP semantic
 search), the same engine that drives Immich's own web UI search bar.
@@ -128,10 +133,18 @@ Immich session. If thumbnails appear broken, check the HI logs for
 misconfigured. The picker still works without thumbnails; the
 fallback icon is used.
 
+### A photo shows "Couldn't load this file" in HI's viewer
+
+HI fetches the photo from Immich with the configured API key. Check
+the HI logs for `External reference content` warnings — Immich is
+likely unreachable or the key was revoked. If the photo was deleted
+in Immich, unlink it from the item.
+
 ### Saved links open Immich's login page
 
-The saved link points to Immich's per-asset URL; clicking it takes
-you to Immich directly, not through HI. You authenticate with
+The Immich logo button (and tapping a video's thumbnail) points to
+Immich's per-asset URL; it takes you to Immich directly, not through
+HI. You authenticate with
 Immich's own session. If you are not signed in to Immich when you
 click, Immich will prompt you.
 
@@ -142,8 +155,9 @@ click, Immich will prompt you.
   `/api/search/metadata` endpoint has no free-text query field, so
   there is no second mode that would meaningfully behave differently
   for typed queries.
-- Videos and images both appear in results. HI only stores the
-  resulting link, so the linked asset's type is Immich's concern.
+- Videos and images both appear in results, but only photos open in
+  HI's file viewer. Videos open in Immich, which needs browser
+  navigation, so they cannot be played on a console kiosk.
 - No album browsing or album-scoped search. The picker queries
   Immich's whole searchable corpus for the configured key.
 - A single thumbnail size is used. The picker's responsive layout

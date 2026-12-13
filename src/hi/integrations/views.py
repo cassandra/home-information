@@ -5,10 +5,11 @@ import logging
 
 from django.core.exceptions import BadRequest
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.generic import View
+from requests import HTTPError, RequestException
 
 from hi.apps.attribute.view_mixins import AttributeEditViewMixin
 from hi.apps.entity.entity_placement import EntityPlacementService
@@ -20,12 +21,14 @@ from hi.views import page_not_found_response
 
 from hi.integrations.connector.sync_result import IntegrationSyncResult
 from hi.integrations.enums import IntegrationCapability
+from hi.integrations.exceptions import IntegrationAttributeError
 from hi.integrations.integration_attribute_edit_context import (
     IntegrationAttributeItemEditContext,
 )
 from hi.integrations.integration_manager import IntegrationManager
-from hi.integrations.models import IntegrationAttribute
+from hi.integrations.models import Integration, IntegrationAttribute
 from hi.integrations.placement_request import PlacementFormParser, PlacementUrlParams
+from hi.integrations.referencer.external_reference_viewer import ExternalReferenceViewer
 from hi.integrations.view_mixins import (
     CapabilityBlockViewMixin,
     ExternalReferenceCardViewMixin,
@@ -35,6 +38,94 @@ from hi.integrations.view_mixins import (
 
 
 logger = logging.getLogger(__name__)
+
+
+class _UpstreamContent:
+    """A streamed upstream body for ``StreamingHttpResponse``. Django
+    calls ``close`` when it closes the response, whether or not the
+    body was read (client disconnect, HEAD, a middleware replacing the
+    response), so the upstream connection is always released."""
+
+    def __init__( self, upstream, chunk_size : int ):
+        self._upstream = upstream
+        self._chunk_size = chunk_size
+
+    def __iter__( self ):
+        return self._upstream.iter_content( chunk_size = self._chunk_size )
+
+    def close( self ):
+        self._upstream.close()
+
+
+class ExternalReferenceContentView( View, ExternalReferenceCardViewMixin ):
+    """GET endpoint: stream an attached reference's viewable rendition
+    from its upstream, so the in-app file viewer can show it without
+    the upstream's credentials. Serves only references that
+    ``ExternalReferenceViewer`` reports as viewable, and only the kind
+    of file their referencer declares."""
+
+    http_method_names = [ 'get' ]
+    CHUNK_SIZE_BYTES = 64 * 1024
+    # The bytes come from the upstream but are served on HI's origin.
+    # A browser may open them as a page (the viewer's "Open in new
+    # tab"), so no script may run there. Replaces the site policy,
+    # which allows inline script. ("sandbox" would be stricter, but
+    # browsers then refuse to show PDFs.)
+    CONTENT_SECURITY_POLICY = "script-src 'none'"
+
+    def get( self, request, owner_type, reference_id, *args, **kwargs ):
+        reference = self.get_external_reference_or_404(
+            owner_type = owner_type, reference_id = reference_id,
+        )
+        viewable = ExternalReferenceViewer.viewable( reference )
+        if viewable is None:
+            raise Http404( 'Reference has no viewable content.' )
+
+        log_name = f'{owner_type} reference {reference_id}'
+        try:
+            upstream = viewable.referencer.open_viewer_content( reference )
+        except ( IntegrationAttributeError, Integration.DoesNotExist ):
+            raise Http404( 'Integration not configured.' )
+        except HTTPError as e:
+            status = getattr( e.response, 'status_code', None )
+            if status == 404:
+                raise Http404( 'Upstream content not found.' )
+            logger.warning( f'External reference content HTTP {status} for {log_name}: {e}' )
+            return self._upstream_error_response()
+        except RequestException as e:
+            # Connectivity or timeout: 502 so the viewer shows its load
+            # error rather than "missing".
+            logger.warning( f'External reference content failed for {log_name}: {e}' )
+            return self._upstream_error_response()
+
+        content_type = ExternalReferenceViewer.served_content_type(
+            declared_mime_type = viewable.mime_type,
+            upstream_mime_type = upstream.headers.get( 'Content-Type' ),
+        )
+        if content_type is None:
+            logger.warning(
+                f'External reference content for {log_name}: upstream sent '
+                f'{upstream.headers.get( "Content-Type" )!r}, expected '
+                f'{viewable.mime_type!r}'
+            )
+            upstream.close()
+            return self._upstream_error_response()
+
+        response = StreamingHttpResponse(
+            _UpstreamContent( upstream, chunk_size = self.CHUNK_SIZE_BYTES ),
+            content_type = content_type,
+        )
+        # Clients request uncompressed bytes, so the upstream length is
+        # the length of what is streamed.
+        content_length = upstream.headers.get( 'Content-Length' )
+        if content_length:
+            response[ 'Content-Length' ] = content_length
+        response[ 'Content-Security-Policy' ] = self.CONTENT_SECURITY_POLICY
+        return response
+
+    @staticmethod
+    def _upstream_error_response() -> HttpResponse:
+        return HttpResponse( status = 502, content = 'Upstream error.' )
 
 
 class ExternalReferenceRenameView( View, ExternalReferenceCardViewMixin ):

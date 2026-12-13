@@ -9,6 +9,7 @@ missing-attribute paths that should refuse to hand back a client.
 import logging
 from unittest.mock import Mock, patch
 
+import requests
 from django.test import TestCase
 
 from hi.apps.attribute.enums import AttributeValueType
@@ -102,6 +103,52 @@ class TestPaperlessClient(TestCase):
             client.build_document_details_url(document_id = 7),
             'https://p.example.com/documents/7/details/',
         )
+
+
+class TestPaperlessClientStreams(TestCase):
+
+    def _client(self):
+        return PaperlessClient(api_url = 'https://pl.example.com/', token = 't')
+
+    def test_download_original_asks_for_original_not_archive(self):
+        client = self._client()
+        response = Mock()
+        response.content = b'bytes'
+        response.headers = {'Content-Type': 'image/png'}
+        with patch.object(client._session, 'get', return_value = response) as mock_get:
+            client.download_original(document_id = 7)
+        self.assertEqual(mock_get.call_args.kwargs['params'], {'original': 'true'})
+
+    def test_open_preview_stream_requests_streamed_preview(self):
+        client = self._client()
+        response = Mock()
+        with patch.object(client._session, 'get', return_value = response) as mock_get:
+            result = client.open_preview_stream(document_id = 7)
+
+        self.assertIs(result, response)
+        args, kwargs = mock_get.call_args
+        self.assertEqual(args[0], 'https://pl.example.com/api/documents/7/preview/')
+        self.assertTrue(kwargs['stream'])
+
+    def test_open_original_stream_requests_streamed_original(self):
+        client = self._client()
+        with patch.object(client._session, 'get', return_value = Mock()) as mock_get:
+            client.open_original_stream(document_id = 7)
+
+        args, kwargs = mock_get.call_args
+        self.assertEqual(args[0], 'https://pl.example.com/api/documents/7/download/')
+        self.assertEqual(kwargs['params'], {'original': 'true'})
+        self.assertTrue(kwargs['stream'])
+        self.assertEqual(kwargs['headers'], {'Accept-Encoding': 'identity'})
+
+    def test_stream_closes_response_on_http_error(self):
+        client = self._client()
+        response = Mock()
+        response.raise_for_status.side_effect = requests.HTTPError('404')
+        with patch.object(client._session, 'get', return_value = response):
+            with self.assertRaises(requests.HTTPError):
+                client.open_preview_stream(document_id = 7)
+        response.close.assert_called_once()
 
 
 class TestBuildClient(TestCase):

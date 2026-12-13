@@ -438,3 +438,28 @@ class TestAttachReferences(TestCase):
             EntityExternalReference.objects.filter(entity=self.entity).count(),
             0,
         )
+
+
+class TestViewerMimeType(TestCase):
+    """Image assets view as the preview rendition; others (videos,
+    unknown) have no in-app rendition."""
+
+    def _reference(self, mime_type):
+        reference = Mock()
+        reference.mime_type = mime_type
+        return reference
+
+    def test_image_views_as_preview_rendition(self):
+        referencer = ImmichExternalReferencer()
+        self.assertEqual(
+            referencer.viewer_mime_type(self._reference('image/heic')),
+            'image/jpeg',
+        )
+
+    def test_video_is_not_viewable(self):
+        referencer = ImmichExternalReferencer()
+        self.assertIsNone(referencer.viewer_mime_type(self._reference('video/quicktime')))
+
+    def test_blank_mime_type_is_not_viewable(self):
+        referencer = ImmichExternalReferencer()
+        self.assertIsNone(referencer.viewer_mime_type(self._reference('')))

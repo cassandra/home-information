@@ -1,6 +1,7 @@
 import logging
 from typing import Optional
 
+import requests
 from django.urls import reverse
 from requests import HTTPError
 
@@ -29,6 +30,8 @@ logger = logging.getLogger(__name__)
 
 
 class ImmichExternalReferencer( IntegrationExternalReferencer ):
+
+    IMAGE_MIME_TYPE_PREFIX = 'image/'
 
     def get_metadata( self ) -> IntegrationMetaData:
         return ImmichMetaData
@@ -108,6 +111,18 @@ class ImmichExternalReferencer( IntegrationExternalReferencer ):
                 error_message = self._http_error_message( None ),
             )
         return ExternalReferenceSearchResult( results = results )
+
+    def viewer_mime_type( self, reference ) -> Optional[str]:
+        """Image assets view as Immich's preview rendition. Videos
+        have no in-app rendition yet."""
+        if ( reference.mime_type or '' ).startswith( self.IMAGE_MIME_TYPE_PREFIX ):
+            return ImmichApi.PREVIEW_MIME_TYPE
+        return None
+
+    def open_viewer_content( self, reference ) -> requests.Response:
+        return self.build_client().open_preview_stream(
+            asset_id = reference.integration_name,
+        )
 
     # The module-level client factory satisfies the base's
     # ``build_client`` interface directly -- no wrapper method.

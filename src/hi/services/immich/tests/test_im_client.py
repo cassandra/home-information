@@ -89,6 +89,29 @@ class TestImmichClient(TestCase):
             result = client.download_thumbnail(asset_id = 'abc')
         self.assertEqual(result['mime_type'], 'application/octet-stream')
 
+    def test_open_preview_stream_requests_streamed_preview(self):
+        client = ImmichClient(api_url = 'https://im.example.com/', api_key = 'k')
+        response = Mock()
+        with patch.object(client._session, 'get', return_value = response) as mock_get:
+            result = client.open_preview_stream(asset_id = 'abc-uuid')
+
+        self.assertIs(result, response)
+        args, kwargs = mock_get.call_args
+        self.assertEqual(args[0], 'https://im.example.com/api/assets/abc-uuid/thumbnail')
+        self.assertEqual(kwargs['params']['size'], 'preview')
+        self.assertTrue(kwargs['stream'])
+        self.assertEqual(kwargs['headers'], {'Accept-Encoding': 'identity'})
+        response.close.assert_not_called()
+
+    def test_open_preview_stream_closes_response_on_http_error(self):
+        client = ImmichClient(api_url = 'https://im.example.com/', api_key = 'k')
+        response = Mock()
+        response.raise_for_status.side_effect = requests.HTTPError('404')
+        with patch.object(client._session, 'get', return_value = response):
+            with self.assertRaises(requests.HTTPError):
+                client.open_preview_stream(asset_id = 'abc')
+        response.close.assert_called_once()
+
     def test_build_asset_web_url(self):
         client = ImmichClient(api_url = 'https://im.example.com/', api_key = 'k')
         self.assertEqual(

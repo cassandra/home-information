@@ -17,6 +17,12 @@ urlpatterns = [
           views.DownloadView.as_view(),
           name = 'paperless_document_download' ),
 
+    # Archived-PDF preview (HI's in-app viewer). Same placeholder PDF
+    # as the download.
+    path( 'api/documents/<int:document_id>/preview/',
+          views.DownloadView.as_view(),
+          name = 'paperless_document_archive_preview' ),
+
     path( 'documents/<int:document_id>/details/',
           views.PreviewView.as_view(),
           name = 'paperless_document_preview' ),

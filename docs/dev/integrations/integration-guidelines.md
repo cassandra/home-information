@@ -86,6 +86,13 @@ Each integration is a self-contained Django app under `hi/services/<integration_
 
 EXTERNAL_REFERENCE-only integrations (paperless-ngx and Immich today) don't need all the role-files above — they have no monitors, no sync, no converter, and no manager singleton (the capability has no live state to own). They still ship `integration.py`, `<prefix>_metadata.py`, `<prefix>_client.py`, plus a `<prefix>_referencer.py` for the `IntegrationExternalReferencer` subclass and `<prefix>_models.py` (or `_constants.py`) for the wire-format strings.
 
+**In-app viewing of attached references.** A referencer can let attached references open in HI's file viewer (needed on console kiosks, which have no browser navigation to open the upstream page). Override two hooks on `IntegrationExternalReferencer`:
+
+- `viewer_mime_type(reference)` — the MIME type of the browser-viewable version the integration serves for this reference, or `None` when it has none. It may differ from the stored original (Immich serves a JPEG preview of a HEIC photo; paperless serves its archived PDF of an office document). It runs while the card renders, so it must not make network calls. The default `None` keeps the card's thumbnail opening the upstream page.
+- `open_viewer_content(reference)` — open that version as a streamed (`stream=True`) `requests.Response` that has passed `raise_for_status`. Use a `(connect, read)` timeout pair, not a total timeout, so large files are not cut off, and request it uncompressed (`Accept-Encoding: identity`) so its Content-Length matches the bytes streamed.
+
+The framework owns the rest: `ExternalReferenceViewer` (`hi/integrations/referencer/external_reference_viewer.py`) decides whether a reference is viewable (integration enabled, and the hook returns a type) and builds its `FileViewerItem`. `ExternalReferenceContentView` (`external-references/<owner_type>/<id>/content/`) streams the upstream response to the browser and maps failures to 404 or 502. It serves only the kind of file the hook declared (502 otherwise), serves text as `text/plain`, and blocks script on the response, since upstream bytes are served on HI's origin. The card's thumbnail opens the viewer when the reference is viewable. The integration-logo button always deep-links to the upstream page.
+
 ### Centralize wire-format strings
 Every integration centralizes its wire-format strings — domain/endpoint names, attribute keys, device-class names, service names, special-state sentinels — in a single class per integration. The exemplar is `HassApi` in `hi/services/hass/hass_models.py`; ZoneMinder's equivalent is `hi/services/zoneminder/constants.py`. The converter, sync, controller, and service composer all import their wire strings from this single source.
 
@@ -198,7 +205,8 @@ Custom exception hierarchy (`hi/integrations/exceptions.py`):
 - `hi.integrations.capability_gateway.CapabilityGateway` — shared base of the three per-capability classes; carries `capability`, `get_metadata`, `get_description`, `get_attribute_actions_template_name`.
 - `hi.integrations.connector.integration_connector.IntegrationConnector` — CONNECT capability surface (sync, monitor, controller, health).
 - `hi.integrations.importer.integration_importer.IntegrationImporter` — IMPORT capability surface (candidate list, run, discard).
-- `hi.integrations.referencer.integration_referencer.IntegrationExternalReferencer` — EXTERNAL_REFERENCE capability surface (search).
+- `hi.integrations.referencer.integration_referencer.IntegrationExternalReferencer` — EXTERNAL_REFERENCE capability surface (search, attach, in-app viewing hooks).
+- `hi.integrations.referencer.external_reference_viewer.ExternalReferenceViewer` — decides which attached references open in the in-app file viewer.
 - `hi.integrations.integration_manager.IntegrationManager` — discovery and lifecycle singleton.
 - `hi.apps.common.singleton.Singleton` — singleton base used by `IntegrationManager` and many per-integration managers.
 

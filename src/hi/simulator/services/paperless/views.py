@@ -222,8 +222,9 @@ def _download_pdf( document_id : int ) -> bytes:
 
 
 class DownloadView( View ):
-    """``GET /api/documents/<id>/download/`` -- always-on PDF
-    placeholder. HI's referencer hits this as the defensive
+    """``GET /api/documents/<id>/download/`` and ``.../preview/`` --
+    always-on PDF placeholder. HI's in-app viewer streams it as the
+    document preview. HI's referencer hits it as the defensive
     fallback when the thumbnail endpoint is unavailable; serving
     real PDF bytes lets the operator exercise the HI-generated
     thumbnail path (turn ``thumbnails`` off, attach a PDF

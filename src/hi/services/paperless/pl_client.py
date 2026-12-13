@@ -35,6 +35,14 @@ class PaperlessClient:
     """
 
     DEFAULT_TIMEOUT_SECS = 5.0
+    _ORIGINAL_PARAMS = { PaperlessApi.ORIGINAL_PARAM: PaperlessApi.ORIGINAL_VALUE }
+    # Streamed transfers: the read timeout bounds each wait for more
+    # bytes, not the whole transfer, so large files are not cut off.
+    STREAM_CONNECT_TIMEOUT_SECS = 5.0
+    STREAM_READ_TIMEOUT_SECS    = 30.0
+    # Uncompressed, so the upstream Content-Length matches the bytes
+    # streamed (``requests`` decompresses streamed bodies).
+    _STREAM_HEADERS = { 'Accept-Encoding': 'identity' }
 
     def __init__(
             self,
@@ -99,7 +107,11 @@ class PaperlessClient:
         thumbnail generator can't handle."""
         path = PaperlessApi.DOCUMENT_DOWNLOAD_PATH.format( id = document_id )
         url = urljoin( self.api_url, path )
-        response = self._session.get( url, timeout = self._timeout_secs )
+        response = self._session.get(
+            url,
+            params = self._ORIGINAL_PARAMS,
+            timeout = self._timeout_secs,
+        )
         response.raise_for_status()
         return {
             'content': response.content,
@@ -107,6 +119,42 @@ class PaperlessClient:
                 'Content-Type', 'application/octet-stream',
             ),
         }
+
+    def open_preview_stream( self, document_id : int ) -> requests.Response:
+        """Open the per-document preview (archived PDF, else the
+        original) as a streamed response that has passed
+        ``raise_for_status``. The caller reads and closes it."""
+        return self._open_stream(
+            path = PaperlessApi.DOCUMENT_PREVIEW_PATH.format( id = document_id ),
+        )
+
+    def open_original_stream( self, document_id : int ) -> requests.Response:
+        """Open the per-document original as a streamed response
+        that has passed ``raise_for_status``. The caller reads and
+        closes it."""
+        return self._open_stream(
+            path = PaperlessApi.DOCUMENT_DOWNLOAD_PATH.format( id = document_id ),
+            params = self._ORIGINAL_PARAMS,
+        )
+
+    def _open_stream(
+            self,
+            path   : str,
+            params : Optional[Dict[str, str]] = None,
+    ) -> requests.Response:
+        response = self._session.get(
+            urljoin( self.api_url, path ),
+            params = params,
+            timeout = ( self.STREAM_CONNECT_TIMEOUT_SECS, self.STREAM_READ_TIMEOUT_SECS ),
+            stream = True,
+            headers = self._STREAM_HEADERS,
+        )
+        try:
+            response.raise_for_status()
+        except requests.HTTPError:
+            response.close()
+            raise
+        return response
 
     def build_document_details_url( self, document_id : int ) -> str:
         """Per-document web UI URL on the configured paperless server.

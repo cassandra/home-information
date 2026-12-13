@@ -446,3 +446,44 @@ class TestAttachReferences(TestCase):
             EntityExternalReference.objects.filter(entity=self.entity).count(),
             2,
         )
+
+
+class TestViewerRendition(TestCase):
+    """Browser-viewable images and text view as the original; other
+    document types view as paperless's archived-PDF preview."""
+
+    def _reference(self, mime_type):
+        reference = Mock()
+        reference.mime_type = mime_type
+        reference.integration_name = '42'
+        return reference
+
+    def test_viewer_mime_type_by_original_type(self):
+        referencer = PaperlessExternalReferencer()
+        cases = [
+            ('application/pdf', 'application/pdf'),
+            ('image/jpeg', 'image/jpeg'),
+            ('text/plain', 'text/plain'),
+            ('image/tiff', 'application/pdf'),
+            ('application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+             'application/pdf'),
+            ('', None),
+        ]
+        for original, expected in cases:
+            with self.subTest(original = original):
+                self.assertEqual(
+                    referencer.viewer_mime_type(self._reference(original)),
+                    expected,
+                )
+
+    @patch.object(PaperlessExternalReferencer, 'build_client')
+    def test_image_opens_original_stream(self, mock_build):
+        PaperlessExternalReferencer().open_viewer_content(self._reference('image/png'))
+        mock_build.return_value.open_original_stream.assert_called_once_with(document_id = 42)
+        mock_build.return_value.open_preview_stream.assert_not_called()
+
+    @patch.object(PaperlessExternalReferencer, 'build_client')
+    def test_document_opens_preview_stream(self, mock_build):
+        PaperlessExternalReferencer().open_viewer_content(self._reference('application/msword'))
+        mock_build.return_value.open_preview_stream.assert_called_once_with(document_id = 42)
+        mock_build.return_value.open_original_stream.assert_not_called()
