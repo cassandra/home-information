@@ -15,6 +15,7 @@ from requests import HTTPError
 
 from hi.integrations.exceptions import IntegrationAttributeError
 from hi.integrations.models import Integration
+from hi.integrations.proxy_response import proxied_file_response
 
 from .pl_client import build_client
 
@@ -56,7 +57,7 @@ class ThumbnailProxyView( View ):
                 status = 502, content = 'Paperless upstream error.',
             )
 
-        return HttpResponse(
+        return proxied_file_response(
             content = downloaded['content'],
-            content_type = downloaded['mime_type'],
+            mime_type = downloaded.get('mime_type'),
         )

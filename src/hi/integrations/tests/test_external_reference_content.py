@@ -202,7 +202,19 @@ class TestExternalReferenceContentView(ViewTestBase):
         self.assertEqual(b''.join(response.streaming_content), b'abcd')
         self.assertEqual(response['Content-Type'], 'image/webp')
         self.assertEqual(response['Content-Length'], '4')
-        self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
+        self.assertEqual(response['Content-Security-Policy'], 'sandbox')
+
+    @patch(VIEWABLE_PATH)
+    def test_pdf_stream_is_not_sandboxed(self, mock_viewable):
+        mock_viewable.return_value = self._viewable(mime_type = 'application/pdf')
+        upstream = self._upstream(headers = {'Content-Type': 'application/pdf'})
+        self.referencer.open_viewer_content.return_value = upstream
+
+        response = self.client.get(self._url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertNotEqual(response.get('Content-Security-Policy'), 'sandbox')
 
     @patch(VIEWABLE_PATH)
     def test_closing_response_before_reading_releases_upstream(self, mock_viewable):

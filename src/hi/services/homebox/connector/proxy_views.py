@@ -9,6 +9,7 @@ from django.http import Http404, HttpResponse
 from django.views import View
 
 from hi.apps.entity.models import Entity
+from hi.integrations.proxy_response import proxied_file_response
 from hi.services.homebox.hb_metadata import HbMetaData
 from hi.services.homebox.hb_manager import HomeBoxManager
 
@@ -55,8 +56,10 @@ class HomeBoxAttachmentProxyView(View):
             raise Http404('Attachment not returned by HomeBox.')
 
         content = downloaded.get('content')
-        mime_type = downloaded.get('mime_type') or 'application/octet-stream'
         if content is None:
             raise Http404('Attachment empty.')
 
-        return HttpResponse(content=content, content_type=mime_type)
+        return proxied_file_response(
+            content=content,
+            mime_type=downloaded.get('mime_type'),
+        )
