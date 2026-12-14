@@ -16,7 +16,7 @@
 
     window.Hi = window.Hi || {};
 
-    const PLAYER_SELECTOR = '[data-video-live]';
+    const PLAYER_SELECTOR = `[${Hi.VIDEO_LIVE_ATTR}]`;
 
     const PlayerState = {
         SUSPENDED    : 'suspended',
@@ -294,7 +294,7 @@
             this.element = element;
             this.TransportClass = TransportClass;
             this.video = element.querySelector( 'video' );
-            this.snapshotImage = element.querySelector( '.hi-live-player-snapshot' );
+            this.snapshotImage = element.querySelector( `.${Hi.VIDEO_LIVE_SNAPSHOT_CLASS}` );
             this.snapshotStream = options.snapshotStream ?? window.Hi.snapshotStream;
             this.timing = Object.assign( {}, PlayerTiming, options.timing );
             this.isLiveVideoAvailable = options.isLiveVideoAvailable
@@ -312,7 +312,7 @@
             // Always start suspended with no stale fallback reason, even when
             // constructed from markup that carries serialized attributes.
             this._setState( PlayerState.SUSPENDED );
-            delete this.element.dataset.fallbackReason;
+            this.element.removeAttribute( Hi.VIDEO_FALLBACK_REASON_ATTR );
             this._handleTimeUpdate = () => {
                 if ( this.transport ) this._restartProgressTimer();
             };
@@ -322,7 +322,7 @@
         }
 
         get state() {
-            return this.element.dataset.state;
+            return this.element.getAttribute( Hi.VIDEO_PLAYER_STATE_ATTR );
         }
 
         setPageVisible( isPageVisible ) {
@@ -374,7 +374,7 @@
         }
 
         _connect() {
-            this.transport = new this.TransportClass( this.video, this.element.dataset.sourceUrl, {
+            this.transport = new this.TransportClass( this.video, this.element.getAttribute( Hi.VIDEO_SOURCE_URL_ATTR ), {
                 onLive: () => this._handleLive(),
                 onUnsupported: () => this._handleUnsupported(),
                 onFailure: ( message ) => this._handleFailure( message ),
@@ -387,7 +387,7 @@
             this.failureCount = 0;
             this.unreachableSinceMs = null;
             this._stopSnapshotStream();
-            delete this.element.dataset.fallbackReason;
+            this.element.removeAttribute( Hi.VIDEO_FALLBACK_REASON_ATTR );
             this._restartProgressTimer();
             this._setState( PlayerState.LIVE );
         }
@@ -400,7 +400,7 @@
         }
 
         _handleFailure( message ) {
-            console.warn( 'Live video failed:', this.element.dataset.sourceUrl, message );
+            console.warn( 'Live video failed:', this.element.getAttribute( Hi.VIDEO_SOURCE_URL_ATTR ), message );
             this._closeTransport();
             if ( this.unreachableSinceMs === null ) {
                 this.unreachableSinceMs = Date.now();
@@ -431,7 +431,7 @@
                 this._setState( PlayerState.OFFLINE );
                 return;
             }
-            this.element.dataset.fallbackReason = reason;
+            this.element.setAttribute( Hi.VIDEO_FALLBACK_REASON_ATTR, reason );
             this._setState( PlayerState.SNAPSHOT );
             this._startSnapshotStream();
         }
@@ -484,7 +484,7 @@
         }
 
         _setState( state ) {
-            this.element.dataset.state = state;
+            this.element.setAttribute( Hi.VIDEO_PLAYER_STATE_ATTR, state );
         }
     }
 
@@ -512,10 +512,11 @@
 
         mount: function( element ) {
             if ( this.players.has( element )) return;
-            const TransportClass = this.transportsByStreamType[ element.dataset.streamType ];
+            const TransportClass = this.transportsByStreamType[ element.getAttribute( Hi.VIDEO_STREAM_TYPE_ATTR ) ];
             if ( ! TransportClass ) {
-                console.warn( 'No live video transport for stream type:', element.dataset.streamType );
-                element.dataset.state = PlayerState.OFFLINE;
+                console.warn( 'No live video transport for stream type:',
+                              element.getAttribute( Hi.VIDEO_STREAM_TYPE_ATTR ));
+                element.setAttribute( Hi.VIDEO_PLAYER_STATE_ATTR, PlayerState.OFFLINE );
                 return;
             }
             const player = new LivePlayer( element, TransportClass );

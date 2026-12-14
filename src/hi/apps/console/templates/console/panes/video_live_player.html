@@ -14,15 +14,15 @@ Parameters:
 {% endcomment %}
 {% entity_video_snapshot entity video_quality as video_snapshot %}
 {% if video_snapshot and video_snapshot.source_url %}{% cache_bust_url video_snapshot.source_url as snapshot_url %}{% endif %}
-<div class="video-container hi-live-player" data-video-live
-     data-stream-type="{{ video_stream.stream_type }}"
-     data-source-url="{{ video_stream.source_url }}"
-     data-state="suspended"{% if allow_fullscreen %}
-     data-video-fullscreen{% endif %}>
+<div class="video-container hi-live-player" {{ DIVID.VIDEO_LIVE_ATTR }}
+     {{ DIVID.VIDEO_STREAM_TYPE_ATTR }}="{{ video_stream.stream_type }}"
+     {{ DIVID.VIDEO_SOURCE_URL_ATTR }}="{{ video_stream.source_url }}"
+     {{ DIVID.VIDEO_PLAYER_STATE_ATTR }}="suspended"{% if allow_fullscreen %}
+     {{ DIVID.VIDEO_FULLSCREEN_ATTR }}{% endif %}>
   <video muted playsinline autoplay aria-label="{{ entity.name }} Live View"{% if snapshot_url %} poster="{{ snapshot_url }}"{% endif %}></video>
   {% if snapshot_url %}
-  <img class="hi-live-player-snapshot" src="{{ snapshot_url }}"
-       data-stream-fps="{{ entity.video_snapshot_stream_fps }}" alt="{{ entity.name }} Snapshot">
+  <img class="{{ DIVID.VIDEO_LIVE_SNAPSHOT_CLASS }}" src="{{ snapshot_url }}"
+       {{ DIVID.VIDEO_STREAM_FPS_ATTR }}="{{ entity.video_snapshot_stream_fps }}" alt="{{ entity.name }} Snapshot">
   {% endif %}
   {% include "console/panes/video_live_player_badge.html" only %}
   <div class="hi-live-player-reason" data-for-reason="codec">This camera's video format isn't playable in this browser.</div>
@@ -36,6 +36,6 @@ Parameters:
     {% include "console/panes/video_unavailable_placeholder.html" with heading="Live View Unavailable" subtitle="The integration may be offline or the camera unreachable" %}
   </div>
   {% if allow_fullscreen %}
-  {% include "console/panes/video_fullscreen_button.html" only %}
+  {% include "console/panes/video_fullscreen_button.html" with DIVID=DIVID only %}
   {% endif %}
 </div>
