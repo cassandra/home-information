@@ -139,7 +139,11 @@ class PaperlessExternalReferencer( IntegrationExternalReferencer ):
             return reference.mime_type
         return self.PREVIEW_MIME_TYPE
 
-    def open_viewer_content( self, reference ) -> requests.Response:
+    def open_viewer_content(
+            self,
+            reference,
+            range_header : Optional[str] = None,
+    ) -> requests.Response:
         # Paperless document ids are integers on the wire but are
         # carried as strings through the IntegrationKey.
         document_id = int( reference.integration_name )

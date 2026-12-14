@@ -440,13 +440,14 @@ class TestAttachReferences(TestCase):
         )
 
 
-class TestViewerMimeType(TestCase):
-    """Image assets view as the preview rendition; others (videos,
-    unknown) have no in-app rendition."""
+class TestViewerRendition(TestCase):
+    """Image assets view as the preview rendition; video assets view
+    as the video playback rendition; other types have none."""
 
     def _reference(self, mime_type):
         reference = Mock()
         reference.mime_type = mime_type
+        reference.integration_name = 'abc-uuid'
         return reference
 
     def test_image_views_as_preview_rendition(self):
@@ -456,10 +457,37 @@ class TestViewerMimeType(TestCase):
             'image/jpeg',
         )
 
-    def test_video_is_not_viewable(self):
+    def test_video_views_as_playback_rendition(self):
         referencer = ImmichExternalReferencer()
-        self.assertIsNone(referencer.viewer_mime_type(self._reference('video/quicktime')))
+        for mime_type in ('video/mp4', 'video/quicktime', ' VIDEO/WEBM '):
+            with self.subTest(mime_type = mime_type):
+                self.assertEqual(
+                    referencer.viewer_mime_type(self._reference(mime_type)),
+                    'video/mp4',
+                )
 
-    def test_blank_mime_type_is_not_viewable(self):
+    def test_non_media_and_blank_mime_types_are_not_viewable(self):
         referencer = ImmichExternalReferencer()
-        self.assertIsNone(referencer.viewer_mime_type(self._reference('')))
+        for mime_type in ('application/pdf', '', None):
+            with self.subTest(mime_type = mime_type):
+                self.assertIsNone(referencer.viewer_mime_type(self._reference(mime_type)))
+
+    @patch.object(ImmichExternalReferencer, 'build_client')
+    def test_image_opens_preview_stream(self, mock_build):
+        ImmichExternalReferencer().open_viewer_content(self._reference('image/heic'))
+        mock_build.return_value.open_preview_stream.assert_called_once_with(
+            asset_id = 'abc-uuid',
+        )
+        mock_build.return_value.open_video_playback_stream.assert_not_called()
+
+    @patch.object(ImmichExternalReferencer, 'build_client')
+    def test_video_opens_playback_stream_and_forwards_range(self, mock_build):
+        ImmichExternalReferencer().open_viewer_content(
+            self._reference('video/quicktime'),
+            range_header = 'bytes=100-200',
+        )
+        mock_build.return_value.open_video_playback_stream.assert_called_once_with(
+            asset_id = 'abc-uuid',
+            range_header = 'bytes=100-200',
+        )
+        mock_build.return_value.open_preview_stream.assert_not_called()

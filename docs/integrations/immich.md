@@ -67,14 +67,23 @@ page:
    button shows the running count, e.g. "Add 3 Links").
 
 Each selection becomes a card on the item showing the asset's
-thumbnail and filename. Tap the thumbnail of a photo to view it in
-HI's file viewer — this works on every device, including console
-kiosks without browser navigation. HI shows Immich's preview
-rendition, so HEIC and other camera formats display too. The Immich
-logo button below the thumbnail opens the asset on your Immich
-server instead (you authenticate with Immich's own session). Videos
-are not viewed in HI yet: tapping a video's thumbnail opens it in
-Immich.
+thumbnail and filename. Tap the thumbnail of a photo or video to view
+it in HI's file viewer — this works on every device, including console
+kiosks without browser navigation. For photos, HI shows Immich's
+preview rendition so HEIC and other camera formats display too; for
+videos, HI streams Immich's playback rendition and passes HTTP byte
+ranges through so you can seek. The Immich logo button below the
+thumbnail opens the asset on your Immich server instead (you
+authenticate with Immich's own session).
+
+For reliable video playback across browsers and console kiosks, check
+Immich's **Video Transcoding Settings** (under Immich Administration →
+Settings): Immich's playback endpoint serves the transcoded MP4 when a
+transcoded copy exists, or falls back to the original file otherwise.
+Setting Immich's **Transcode Policy** to transcode videos that are not
+already browser-compatible (or `All videos` with H.264/MP4 output)
+ensures camera formats like `.mov` / HEVC play smoothly in HI's
+viewer.
 
 Search is powered by Immich's **Smart Search** (CLIP semantic
 search), the same engine that drives Immich's own web UI search bar.
@@ -133,16 +142,19 @@ Immich session. If thumbnails appear broken, check the HI logs for
 misconfigured. The picker still works without thumbnails; the
 fallback icon is used.
 
-### A photo shows "Couldn't load this file" in HI's viewer
+### A photo or video shows "Couldn't load this file" in HI's viewer
 
-HI fetches the photo from Immich with the configured API key. Check
-the HI logs for `External reference content` warnings — Immich is
-likely unreachable or the key was revoked. If the photo was deleted
-in Immich, unlink it from the item.
+HI fetches photos and videos from Immich with the configured API key.
+Check the HI logs for `External reference content` warnings — Immich
+is likely unreachable or the key was revoked. For videos, this can also
+mean Immich served an untranscoded container (such as `video/quicktime`
+for an iPhone `.mov`) that browsers cannot play directly; check Immich's
+video transcoding policy and re-transcode the asset if needed. If the
+asset was deleted in Immich, unlink it from the item.
 
 ### Saved links open Immich's login page
 
-The Immich logo button (and tapping a video's thumbnail) points to
+The Immich logo button points to
 Immich's per-asset URL; it takes you to Immich directly, not through
 HI. You authenticate with
 Immich's own session. If you are not signed in to Immich when you
@@ -155,9 +167,15 @@ click, Immich will prompt you.
   `/api/search/metadata` endpoint has no free-text query field, so
   there is no second mode that would meaningfully behave differently
   for typed queries.
-- Videos and images both appear in results, but only photos open in
-  HI's file viewer. Videos open in Immich, which needs browser
-  navigation, so they cannot be played on a console kiosk.
+- Video playback relies on Immich's `/video/playback` rendition being
+  a browser-playable format (MP4, WebM, or Ogg). If Immich skips
+  transcoding an incompatible container such as `.mov` (QuickTime),
+  the video will not play in HI's viewer and must be transcoded in
+  Immich or opened directly in Immich via the logo button.
+- Streaming large videos through HI holds an app-server worker while
+  chunks or byte ranges are being transferred. This is normal for
+  on-demand playback, though many simultaneous video viewers or heavy
+  scrubbing will occupy more server workers than still-image previews.
 - No album browsing or album-scoped search. The picker queries
   Immich's whole searchable corpus for the configured key.
 - A single thumbnail size is used. The picker's responsive layout

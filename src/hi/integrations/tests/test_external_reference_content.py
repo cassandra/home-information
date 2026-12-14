@@ -126,6 +126,13 @@ class TestServedContentType(TestCase):
             ('text/plain', 'text/plain; charset=utf-8', 'text/plain'),
             ('text/html', 'text/html', 'text/plain'),
             ('application/xml', 'application/xml', 'text/plain'),
+            # Video formats: browser-playable video types pass through;
+            # untranscoded formats like QuickTime do not match declared kind.
+            ('video/mp4', 'video/mp4', 'video/mp4'),
+            ('video/mp4', 'video/webm', 'video/webm'),
+            ('video/mp4', 'video/mp4; codecs="avc1.42E01E"', 'video/mp4; codecs="avc1.42E01E"'),
+            ('video/mp4', 'video/quicktime', None),
+            ('video/mp4', 'text/html', None),
         ]
         for declared, upstream, served in cases:
             with self.subTest(declared = declared, upstream = upstream):
@@ -158,8 +165,9 @@ class TestExternalReferenceContentView(ViewTestBase):
         return ViewableReference(referencer = self.referencer, mime_type = mime_type)
 
     @staticmethod
-    def _upstream(chunks = (b'ab', b'cd'), headers = None):
+    def _upstream(chunks = (b'ab', b'cd'), headers = None, status_code = 200):
         upstream = Mock()
+        upstream.status_code = status_code
         upstream.headers = headers if headers is not None else {
             'Content-Type': 'image/webp',
             'Content-Length': '4',
@@ -168,9 +176,10 @@ class TestExternalReferenceContentView(ViewTestBase):
         return upstream
 
     @staticmethod
-    def _http_error(status):
+    def _http_error(status, headers = None):
         response = Mock()
         response.status_code = status
+        response.headers = headers or {}
         return HTTPError(str(status), response = response)
 
     def test_unknown_owner_type_returns_404(self):
@@ -263,6 +272,72 @@ class TestExternalReferenceContentView(ViewTestBase):
         self.referencer.open_viewer_content.side_effect = RequestsConnectionError('refused')
         response = self.client.get(self._url())
         self.assertEqual(response.status_code, 502)
+
+    @patch(VIEWABLE_PATH)
+    def test_forwards_range_header_and_streams_partial_content(self, mock_viewable):
+        mock_viewable.return_value = self._viewable(mime_type = 'video/mp4')
+        upstream = self._upstream(
+            chunks = (b'ab',),
+            headers = {
+                'Content-Type': 'video/mp4',
+                'Content-Length': '2',
+                'Content-Range': 'bytes 0-1/4',
+                'Accept-Ranges': 'bytes',
+            },
+            status_code = 206,
+        )
+        self.referencer.open_viewer_content.return_value = upstream
+
+        response = self.client.get(self._url(), HTTP_RANGE = 'bytes=0-1')
+
+        self.referencer.open_viewer_content.assert_called_once_with(
+            self.reference,
+            range_header = 'bytes=0-1',
+        )
+        self.assertEqual(response.status_code, 206)
+        self.assertEqual(b''.join(response.streaming_content), b'ab')
+        self.assertEqual(response['Content-Type'], 'video/mp4')
+        self.assertEqual(response['Content-Length'], '2')
+        self.assertEqual(response['Content-Range'], 'bytes 0-1/4')
+        self.assertEqual(response['Accept-Ranges'], 'bytes')
+        self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
+
+    @patch(VIEWABLE_PATH)
+    def test_200_passes_accept_ranges_and_none_range_header(self, mock_viewable):
+        mock_viewable.return_value = self._viewable(mime_type = 'video/mp4')
+        upstream = self._upstream(
+            headers = {
+                'Content-Type': 'video/mp4',
+                'Content-Length': '4',
+                'Accept-Ranges': 'bytes',
+            },
+            status_code = 200,
+        )
+        self.referencer.open_viewer_content.return_value = upstream
+
+        response = self.client.get(self._url())
+
+        self.referencer.open_viewer_content.assert_called_once_with(
+            self.reference,
+            range_header = None,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Accept-Ranges'], 'bytes')
+        self.assertFalse(response.has_header('Content-Range'))
+
+    @patch(VIEWABLE_PATH)
+    def test_upstream_416_returns_416_with_content_range(self, mock_viewable):
+        mock_viewable.return_value = self._viewable(mime_type = 'video/mp4')
+        self.referencer.open_viewer_content.side_effect = self._http_error(
+            416,
+            headers = {'Content-Range': 'bytes */100'},
+        )
+
+        response = self.client.get(self._url(), HTTP_RANGE = 'bytes=200-300')
+
+        self.assertEqual(response.status_code, 416)
+        self.assertEqual(response['Content-Range'], 'bytes */100')
+        self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
 
 
 class TestExternalReferenceCardOpenAction(TestCase):

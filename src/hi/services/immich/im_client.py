@@ -91,14 +91,41 @@ class ImmichClient:
         """Open the per-asset preview rendition as a streamed response
         that has passed ``raise_for_status``. The caller reads and
         closes it."""
-        path = ImmichApi.ASSET_THUMBNAIL_PATH.format( id = asset_id )
+        return self._open_stream(
+            path = ImmichApi.ASSET_THUMBNAIL_PATH.format( id = asset_id ),
+            params = { ImmichApi.THUMBNAIL_SIZE_PARAM: ImmichApi.PREVIEW_SIZE_VALUE },
+        )
+
+    def open_video_playback_stream(
+            self,
+            asset_id     : str,
+            range_header : Optional[str] = None,
+    ) -> requests.Response:
+        """Open the per-asset playable video rendition as a streamed
+        response that has passed ``raise_for_status``, forwarding
+        ``range_header`` when provided for seeking. The caller reads
+        and closes it."""
+        return self._open_stream(
+            path = ImmichApi.ASSET_VIDEO_PLAYBACK_PATH.format( id = asset_id ),
+            range_header = range_header,
+        )
+
+    def _open_stream(
+            self,
+            path         : str,
+            params       : Optional[Dict[str, str]] = None,
+            range_header : Optional[str] = None,
+    ) -> requests.Response:
         url = urljoin( self.api_url, path )
+        headers = dict( self._STREAM_HEADERS )
+        if range_header:
+            headers[ 'Range' ] = range_header
         response = self._session.get(
             url,
-            params = { ImmichApi.THUMBNAIL_SIZE_PARAM: ImmichApi.PREVIEW_SIZE_VALUE },
+            params = params,
             timeout = ( self.STREAM_CONNECT_TIMEOUT_SECS, self.STREAM_READ_TIMEOUT_SECS ),
             stream = True,
-            headers = self._STREAM_HEADERS,
+            headers = headers,
         )
         try:
             response.raise_for_status()

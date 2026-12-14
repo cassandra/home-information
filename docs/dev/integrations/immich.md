@@ -27,7 +27,8 @@ documented under [Implementation notes](#implementation-notes).
 - `src/hi/services/immich/im_validation.py` — schema-only attribute
   validation shared by gateway + referencer.
 - `src/hi/simulator/services/immich/` — Immich API simulator (smart
-  search, metadata-probe stub, thumbnail, photo preview).
+  search, metadata-probe stub, thumbnail, photo preview; no video
+  playback endpoint yet).
 
 ## API patterns
 
@@ -44,9 +45,13 @@ Endpoints touched at runtime:
   browser-safe rendition of an image asset (any original format,
   e.g. HEIC). Streamed through the framework's
   `ExternalReferenceContentView` when an attached photo is opened in
-  HI's file viewer. Videos have no in-app rendition yet
-  (`viewer_mime_type` returns `None`), so their cards open the
-  Immich page instead.
+  HI's file viewer.
+- `GET /api/assets/<id>/video/playback` — the playable video rendition
+  (transcoded MP4 when transcoded by Immich, or the original stream
+  otherwise). Streamed through `ExternalReferenceContentView` with
+  HTTP `Range` pass-through (`206 Partial Content`, `Content-Range`,
+  `Accept-Ranges`, and `416` handling) so `<video>` seeking works in
+  HI's file viewer.
 - `<base>/photos/<id>` — Immich's per-asset web URL. Persisted
   unchanged as `source_url`; the picker links to it.
 
@@ -101,16 +106,32 @@ makes one search call per picker query, no background loop.
   point to refactor through if a reason to cache emerges.
 - **Single deployment.** One Immich integration per app directory.
   Multiple Immich instances are not supported.
+- **Video playback relies on Immich transcoding + Range pass-through.**
+  `ImmichExternalReferencer.viewer_mime_type` declares `video/mp4` for
+  all `video/*` references so non-web source containers (e.g. MOV)
+  get attempted via `/video/playback`, and `ExternalReferenceViewer.served_content_type`
+  still verifies that upstream actually responds with a browser-playable
+  `FileViewerKind.VIDEO` type (`video/mp4`, `video/webm`, `video/ogg`).
+  If Immich returns an untranscoded non-web MIME type (such as
+  `video/quicktime`), the proxy logs and returns 502 so the viewer
+  shows a load error rather than handing the browser an unplayable
+  stream. Sync WSGI workers stay occupied while streaming chunks, so
+  video playback trades worker capacity for keeping Immich API keys
+  server-side.
 
 ## Testing approach
 
 Tests live in `src/hi/services/immich/tests/` and mock all upstream
-HTTP. Coverage spans client (URL/body/header shape, factory
+HTTP. Coverage spans client (URL/body/header shape including preview
+and video playback streams with `Range` forwarding, factory
 disabled/missing/empty paths), gateway (`validate_access` 200 / 401
 / 403 / 5xx / connectivity / schema-invalid short-circuit), referencer
 (search dispatch, asset translation, `_build_secondary_text` variants,
-error-message paths for each failure mode), and the thumbnail proxy
-view (success / upstream 404 / upstream 401 / connectivity).
+`viewer_mime_type`, `open_viewer_content`, error-message paths for
+each failure mode), and the thumbnail proxy view (success / upstream
+404 / upstream 401 / connectivity). Range pass-through and video
+content-type enforcement are covered in
+`src/hi/integrations/tests/test_external_reference_content.py`.
 
 For end-to-end exercise without a real Immich install, use the
 simulator at `src/hi/simulator/services/immich/`. It supports

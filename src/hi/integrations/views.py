@@ -82,14 +82,20 @@ class ExternalReferenceContentView( View, ExternalReferenceCardViewMixin ):
             raise Http404( 'Reference has no viewable content.' )
 
         log_name = f'{owner_type} reference {reference_id}'
+        range_header = ( request.headers.get( 'Range' ) or '' ).strip() or None
         try:
-            upstream = viewable.referencer.open_viewer_content( reference )
+            upstream = viewable.referencer.open_viewer_content(
+                reference,
+                range_header = range_header,
+            )
         except ( IntegrationAttributeError, Integration.DoesNotExist ):
             raise Http404( 'Integration not configured.' )
         except HTTPError as e:
             status = getattr( e.response, 'status_code', None )
             if status == 404:
                 raise Http404( 'Upstream content not found.' )
+            if status == 416:
+                return self._range_not_satisfiable_response( e.response )
             logger.warning( f'External reference content HTTP {status} for {log_name}: {e}' )
             return self._upstream_error_response()
         except RequestException as e:
@@ -111,21 +117,35 @@ class ExternalReferenceContentView( View, ExternalReferenceCardViewMixin ):
             upstream.close()
             return self._upstream_error_response()
 
+        upstream_status = getattr( upstream, 'status_code', None )
+        response_status = 206 if upstream_status == 206 else 200
         response = StreamingHttpResponse(
             _UpstreamContent( upstream, chunk_size = self.CHUNK_SIZE_BYTES ),
+            status = response_status,
             content_type = content_type,
         )
-        # Clients request uncompressed bytes, so the upstream length is
-        # the length of what is streamed.
-        content_length = upstream.headers.get( 'Content-Length' )
-        if content_length:
-            response[ 'Content-Length' ] = content_length
+        # Clients request uncompressed bytes, so the upstream length and
+        # byte-range metadata match what is streamed.
+        for header_name in ( 'Content-Length', 'Content-Range', 'Accept-Ranges' ):
+            header_value = upstream.headers.get( header_name )
+            if header_value:
+                response[ header_name ] = header_value
+            continue
         response[ 'Content-Security-Policy' ] = self.CONTENT_SECURITY_POLICY
         return response
 
     @staticmethod
     def _upstream_error_response() -> HttpResponse:
         return HttpResponse( status = 502, content = 'Upstream error.' )
+
+    def _range_not_satisfiable_response( self, upstream_response ) -> HttpResponse:
+        response = HttpResponse( status = 416 )
+        headers = getattr( upstream_response, 'headers', None ) or {}
+        content_range = headers.get( 'Content-Range' )
+        if content_range:
+            response[ 'Content-Range' ] = content_range
+        response[ 'Content-Security-Policy' ] = self.CONTENT_SECURITY_POLICY
+        return response
 
 
 class ExternalReferenceRenameView( View, ExternalReferenceCardViewMixin ):

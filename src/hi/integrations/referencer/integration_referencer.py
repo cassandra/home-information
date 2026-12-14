@@ -187,15 +187,22 @@ class IntegrationExternalReferencer( CapabilityGateway ):
         The default is None: integrations opt in to in-app viewing."""
         return None
 
-    def open_viewer_content( self, reference ) -> requests.Response:
+    def open_viewer_content(
+            self,
+            reference,
+            range_header : Optional[str] = None,
+    ) -> requests.Response:
         """Open the upstream rendition described by
         ``viewer_mime_type`` as a streamed (``stream=True``) response
         that has already passed ``raise_for_status``. Request it
         uncompressed (``Accept-Encoding: identity``): ``requests``
         decompresses streamed bodies, so a compressed response's
-        Content-Length would not match the bytes served. The caller
-        reads and closes it. Called only for references whose
-        ``viewer_mime_type`` is not None.
+        Content-Length would not match the bytes served. ``range_header``
+        carries the browser's HTTP ``Range`` header when present (for
+        example when seeking a video); referencers whose upstream does
+        not stream byte ranges may ignore it. The caller reads and
+        closes it. Called only for references whose ``viewer_mime_type``
+        is not None.
 
         May raise ``IntegrationAttributeError`` for configuration
         problems, ``requests.HTTPError`` for upstream HTTP failures,

@@ -112,6 +112,47 @@ class TestImmichClient(TestCase):
                 client.open_preview_stream(asset_id = 'abc')
         response.close.assert_called_once()
 
+    def test_open_video_playback_stream_requests_streamed_video(self):
+        client = ImmichClient(api_url = 'https://im.example.com/', api_key = 'k')
+        response = Mock()
+        with patch.object(client._session, 'get', return_value = response) as mock_get:
+            result = client.open_video_playback_stream(asset_id = 'abc-uuid')
+
+        self.assertIs(result, response)
+        args, kwargs = mock_get.call_args
+        self.assertEqual(args[0], 'https://im.example.com/api/assets/abc-uuid/video/playback')
+        self.assertIsNone(kwargs['params'])
+        self.assertTrue(kwargs['stream'])
+        self.assertEqual(kwargs['headers'], {'Accept-Encoding': 'identity'})
+        response.close.assert_not_called()
+
+    def test_open_video_playback_stream_forwards_range_header(self):
+        client = ImmichClient(api_url = 'https://im.example.com/', api_key = 'k')
+        response = Mock()
+        with patch.object(client._session, 'get', return_value = response) as mock_get:
+            client.open_video_playback_stream(
+                asset_id = 'abc-uuid',
+                range_header = 'bytes=0-1023',
+            )
+
+        _, kwargs = mock_get.call_args
+        self.assertEqual(
+            kwargs['headers'],
+            {
+                'Accept-Encoding': 'identity',
+                'Range': 'bytes=0-1023',
+            },
+        )
+
+    def test_open_video_playback_stream_closes_response_on_http_error(self):
+        client = ImmichClient(api_url = 'https://im.example.com/', api_key = 'k')
+        response = Mock()
+        response.raise_for_status.side_effect = requests.HTTPError('416')
+        with patch.object(client._session, 'get', return_value = response):
+            with self.assertRaises(requests.HTTPError):
+                client.open_video_playback_stream(asset_id = 'abc', range_header = 'bytes=999-')
+        response.close.assert_called_once()
+
     def test_build_asset_web_url(self):
         client = ImmichClient(api_url = 'https://im.example.com/', api_key = 'k')
         self.assertEqual(

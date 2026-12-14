@@ -32,6 +32,11 @@ logger = logging.getLogger(__name__)
 class ImmichExternalReferencer( IntegrationExternalReferencer ):
 
     IMAGE_MIME_TYPE_PREFIX = 'image/'
+    VIDEO_MIME_TYPE_PREFIX = 'video/'
+    _VIEWER_MIME_TYPE_BY_PREFIX = (
+        ( IMAGE_MIME_TYPE_PREFIX, ImmichApi.PREVIEW_MIME_TYPE ),
+        ( VIDEO_MIME_TYPE_PREFIX, ImmichApi.VIDEO_PLAYBACK_MIME_TYPE ),
+    )
 
     def get_metadata( self ) -> IntegrationMetaData:
         return ImmichMetaData
@@ -113,16 +118,29 @@ class ImmichExternalReferencer( IntegrationExternalReferencer ):
         return ExternalReferenceSearchResult( results = results )
 
     def viewer_mime_type( self, reference ) -> Optional[str]:
-        """Image assets view as Immich's preview rendition. Videos
-        have no in-app rendition yet."""
-        if ( reference.mime_type or '' ).startswith( self.IMAGE_MIME_TYPE_PREFIX ):
-            return ImmichApi.PREVIEW_MIME_TYPE
+        """Image assets view as Immich's preview rendition and video
+        assets view as Immich's video playback rendition."""
+        mime_type = ( reference.mime_type or '' ).strip().lower()
+        for prefix, viewer_mime_type in self._VIEWER_MIME_TYPE_BY_PREFIX:
+            if mime_type.startswith( prefix ):
+                return viewer_mime_type
+            continue
         return None
 
-    def open_viewer_content( self, reference ) -> requests.Response:
-        return self.build_client().open_preview_stream(
-            asset_id = reference.integration_name,
-        )
+    def open_viewer_content(
+            self,
+            reference,
+            range_header : Optional[str] = None,
+    ) -> requests.Response:
+        client = self.build_client()
+        asset_id = reference.integration_name
+        mime_type = ( reference.mime_type or '' ).strip().lower()
+        if mime_type.startswith( self.VIDEO_MIME_TYPE_PREFIX ):
+            return client.open_video_playback_stream(
+                asset_id = asset_id,
+                range_header = range_header,
+            )
+        return client.open_preview_stream( asset_id = asset_id )
 
     # The module-level client factory satisfies the base's
     # ``build_client`` interface directly -- no wrapper method.

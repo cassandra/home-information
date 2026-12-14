@@ -13,6 +13,9 @@ class ImmichApi:
     # has no free-text query field.
     SEARCH_METADATA_PROBE_PATH = 'api/search/metadata'
     ASSET_THUMBNAIL_PATH = 'api/assets/{id}/thumbnail'
+    # Playable video rendition (transcoded or original depending on
+    # Immich's transcode policy). Supports HTTP byte-range requests.
+    ASSET_VIDEO_PLAYBACK_PATH = 'api/assets/{id}/video/playback'
     # Original-bytes endpoint -- used by the referencer's defensive
     # thumbnail fallback (HI-side generator from original) when the
     # upstream thumbnail endpoint is unavailable. Gated upstream on
@@ -35,6 +38,10 @@ class ImmichApi:
     # to WebP. Only the viewer's kind (image) depends on this, and
     # the proxy passes the upstream Content-Type through.
     PREVIEW_MIME_TYPE    = 'image/jpeg'
+    # Immich transcodes playback videos to MP4 by default; only the
+    # viewer's kind (video) depends on this, and the proxy passes the
+    # upstream Content-Type through when it is browser-playable.
+    VIDEO_PLAYBACK_MIME_TYPE = 'video/mp4'
 
     # ---- Search request body keys ----
 
