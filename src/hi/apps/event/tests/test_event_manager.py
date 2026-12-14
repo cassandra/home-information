@@ -1,8 +1,10 @@
 import logging
+import threading
 from datetime import timedelta
 from unittest.mock import patch, AsyncMock, MagicMock
 from asgiref.sync import sync_to_async
 
+from django.db import connections
 from django.utils import timezone
 
 from hi.apps.alert.alert_manager import AlertManager
@@ -1407,4 +1409,81 @@ class TestEventManagerRuleReloadOnModelChange(AsyncEventManagerTestCase):
         self.run_async(async_test_logic())
         return
 
+    def test_worker_thread_model_change_reloads_other_thread_manager(self):
+        """Signals commit on the mutating thread, while EventManager is a
+        process-wide Singleton shared across threads: a delete committed
+        in another thread must still invalidate this manager's cache."""
+        async def async_test_logic():
+            entity_state, event_def, _ = await self._setup_rule_async()
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 1)
 
+            errors = []
+
+            def delete_in_worker_thread():
+                try:
+                    EventDefinition.objects.filter(id=event_def.id).delete()
+                except BaseException as exc:
+                    errors.append(exc)
+                finally:
+                    connections.close_all()
+
+            def run_thread():
+                worker = threading.Thread(target=delete_in_worker_thread)
+                worker.start()
+                worker.join(timeout=5)
+                self.assertFalse(worker.is_alive())
+
+            await sync_to_async(run_thread, thread_sensitive=True)()
+            self.assertEqual(errors, [])
+            self.assertTrue(self.manager._event_definition_reload_needed)
+
+            events = await self._add_and_collect_events(
+                [self._make_transition(entity_state, 'on')])
+            self.assertEqual(len(events), 0)
+            return
+
+        self.run_async(async_test_logic())
+        return
+
+    def test_concurrent_reload_preserves_reload_needed_flag(self):
+        """A commit signal from another thread while reload() is in
+        flight must not be cleared by reload() finishing and writing
+        _event_definition_reload_needed = False."""
+        manager = EventManager()
+        manager.reload()
+        self.assertFalse(manager._event_definition_reload_needed)
+
+        reload_in_progress = threading.Event()
+        setter_finished = threading.Event()
+        errors = []
+        original_prefetch = EventDefinition.objects.prefetch_related
+
+        def slow_prefetch(*args, **kwargs):
+            reload_in_progress.set()
+            setter_finished.wait(timeout=0.05)
+            return original_prefetch(*args, **kwargs)
+
+        def commit_from_other_thread():
+            try:
+                reload_in_progress.wait(timeout=5)
+                manager.set_event_definition_reload_needed()
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                setter_finished.set()
+
+        worker = threading.Thread(target=commit_from_other_thread)
+        worker.start()
+        try:
+            with patch.object(EventDefinition.objects, 'prefetch_related', side_effect=slow_prefetch):
+                manager.reload()
+            worker.join(timeout=5)
+        finally:
+            setter_finished.set()
+            worker.join(timeout=1)
+
+        self.assertEqual(errors, [])
+        self.assertTrue(manager._event_definition_reload_needed)
+        return

@@ -85,31 +85,42 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         self._was_initialized = True
         return
 
+    def _reload_locked(self):
+        logger.debug( 'Reloading event definitions' )
+        self._event_definitions = list( EventDefinition.objects.prefetch_related(
+            'event_clauses',
+            'event_clauses__entity_state',
+            'alarm_actions',
+            'control_actions',
+        ).filter( enabled = True ))
+        # Transitions and dedupe entries recorded under the
+        # previous rule set must not carry over: a match may only
+        # be built from transitions received after this reload,
+        # and a pre-edit firing must not suppress the edited rule
+        # for the rest of its dedupe window. Mirrors
+        # _reset_dedupe_if_security_level_changed.
+        self._recent_transitions.clear()
+        self._recent_events.clear()
+        self._event_definition_reload_needed = False
+        return
+
     def reload(self):
         """ Called when integration models are changed (via signals below). """
-        logger.debug( 'Reloading event definitions' )
         with self._event_definitions_lock:
-            self._event_definitions = list( EventDefinition.objects.prefetch_related(
-                'event_clauses',
-                'event_clauses__entity_state',
-                'alarm_actions',
-                'control_actions',
-            ).filter( enabled = True ))
-            # Transitions and dedupe entries recorded under the
-            # previous rule set must not carry over: a match may only
-            # be built from transitions received after this reload,
-            # and a pre-edit firing must not suppress the edited rule
-            # for the rest of its dedupe window. Mirrors
-            # _reset_dedupe_if_security_level_changed.
-            self._recent_transitions.clear()
-            self._recent_events.clear()
-            self._event_definition_reload_needed = False
+            self._reload_locked()
+        return
+
+    def reload_if_needed(self):
+        with self._event_definitions_lock:
+            if self._event_definition_reload_needed:
+                self._reload_locked()
         return
 
     def set_event_definition_reload_needed(self):
-        self._event_definition_reload_needed = True
+        with self._event_definitions_lock:
+            self._event_definition_reload_needed = True
         return
-    
+
     async def add_entity_state_transitions( self,
                                             entity_state_transition_list : List[ EntityStateTransition ] ):
         if not entity_state_transition_list:
@@ -126,8 +137,7 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         # Reload before queueing this batch, so the reload discarding
         # pre-change transitions cannot drop transitions that have
         # only just arrived.
-        if self._event_definition_reload_needed:
-            await sync_to_async(self.reload, thread_sensitive=True)()
+        await sync_to_async(self.reload_if_needed, thread_sensitive=True)()
 
         self._recent_transitions.extend( entity_state_transition_list )
         self._purge_old_transitions()
@@ -161,10 +171,9 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         return
                                       
     def _get_new_events( self ):
-        if self._event_definition_reload_needed:
-            self.reload()
-
         with self._event_definitions_lock:
+            if self._event_definition_reload_needed:
+                self._reload_locked()
             new_event_list = list()
             for event_definition in self._event_definitions:
                 if self._has_recent_event( event_definition ):
@@ -358,8 +367,8 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
                 )
                 continue
 
-            self._event_definition_reload_needed = True
-            return event_definition
+        self.set_event_definition_reload_needed()
+        return event_definition
 
 
 def _event_definition_reload_needed_on_commit():
