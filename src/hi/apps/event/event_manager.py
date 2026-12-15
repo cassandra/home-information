@@ -78,7 +78,7 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         return
 
     def reload(self):
-        """ Called when integration models are changed (via signals below). """
+        """ Re-read the enabled rules from the database. """
         logger.debug( 'Reloading event definitions' )
         with self._event_definitions_lock:
             self._event_definitions = list( EventDefinition.objects.prefetch_related(
@@ -91,7 +91,9 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         return
 
     def set_event_definition_reload_needed(self):
-        self._event_definition_reload_needed = True
+        # Under the lock so it cannot land mid-reload and be cleared by it.
+        with self._event_definitions_lock:
+            self._event_definition_reload_needed = True
         return
     
     async def add_entity_state_transitions( self,
@@ -164,13 +166,18 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         return bool( recent_event_timedelta.total_seconds() <= event_definition.dedupe_window_secs )
     
     def _create_event_if_detected( self, event_definition : EventDefinition ) -> bool:
-        if not event_definition.event_clauses.exists():
+        # Read the clauses from the database rather than the prefetched
+        # cache: a definition deleted since the last reload() has lost its
+        # clauses (cascade), but its prefetched cache still lists them.
+        # Checking the fresh list for emptiness keeps such a rule from
+        # matching vacuously (no clauses means every clause matched).
+        event_clauses = list(event_definition.event_clauses.select_related('entity_state').all())
+        if not event_clauses:
             return False
 
         current_timestamp = datetimeproxy.now()
         sensor_response_list = list()
 
-        event_clauses = list(event_definition.event_clauses.select_related('entity_state').all())
         for event_clause in event_clauses:
             matches = False
             for transition in self._recent_transitions:
@@ -331,6 +338,5 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
                 )
                 continue
 
-            self._event_definition_reload_needed = True
             return event_definition
 
