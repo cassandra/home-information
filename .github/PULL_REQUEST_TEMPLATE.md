@@ -12,7 +12,6 @@ Closes #ISSUE_NUMBER
 - [ ] **Bugfix** (Fixes an issue)
 - [ ] **Docs** (Documentation updates)
 - [ ] **Ops** (Infrastructure, CI/CD, build tools)
-
 - [ ] **Tests** (Adding/improving tests)
 - [ ] **Refactor** (Code/Style improvements without changing functionality)
 - [ ] **Tweak** (Minor UI or code improvements)
@@ -27,11 +26,15 @@ Closes #ISSUE_NUMBER
 
 ---
 
-## How to Test
+## Manual Testing
 
-1. Step 1
-2. Step 2
-3. Step 3
+Describe how you ran the change in the app itself. Passing unit tests is
+covered by the checklist below and does not count here.
+
+- **Environment:** browser(s) and device(s); integration(s) and their versions; simulator or a real install
+- **What you exercised:** the steps you performed and what you observed
+- **Evidence:** screenshots, recordings, or command output, where they help
+- **Not tested:** anything you could not test, and why
 
 ---
 
@@ -39,18 +42,7 @@ Closes #ISSUE_NUMBER
 
 - [ ] Code follows the project's style guidelines.
 - [ ] Unit tests added or updated if necessary.
-- [ ] All tests pass (`./manage.py test`).
+- [ ] All tests pass (`make test`).
+- [ ] Lint is clean (`make lint`).
 - [ ] Docs updated if applicable.
 - [ ] No breaking changes introduced.
-
----
-
-### **Ready for Review?**
-- [ ] This PR is ready for review and merge.
-- [ ] This PR requires more work before approval.
-
----
-
-### **Reviewer(s)**
-
-@cassandra

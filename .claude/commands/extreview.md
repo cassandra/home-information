@@ -39,7 +39,22 @@ git branch --list pr-$0
 - Merged: go to Cleanup.
 - Maintainer feedback already given (commits pushed or a review posted), and the contributor has since replied, pushed or marked the PR ready for review: go to Follow-up round.
 - Maintainer feedback already given and the PR is still a draft with no new activity: it is waiting on the contributor. Report how long it has waited and stop, unless the maintainer wants to proceed (see Wait window).
-- Otherwise: run the Priority check, then start at Phase 1.
+- Otherwise: run the Template check and the Priority check, then start at Phase 1.
+
+### Template check (new reviews only)
+
+CONTRIBUTING.md asks contributors to use the pull request template (`.github/PULL_REQUEST_TEMPLATE.md`) and to describe their manual testing in it. GitHub fills the template in only for pull requests opened in the web UI, so it is often missing. Check this first, so the maintainer does not spend review effort on a pull request that will go back anyway.
+
+Judge substance, not headings. A missing section matters only when its content is missing too:
+
+- **Matters:** what changed and why (the summary), the linked issue, and above all **manual testing**: how the change was run in the app itself, in what environment (browser and device, integration and version, simulator or real install), what was observed, and what was not tested. "Unit tests pass" is not manual testing.
+- **Minor:** the category checkboxes, the checklist, or a section that does not apply (a docs-only change has little to test by hand). Mention these in passing, if at all.
+
+Content that covers the same ground under different headings counts. Weigh the manual testing against what the change touches: a UI, browser or integration change needs more than a refactor covered by unit tests.
+
+If the contributor opened the linked issue, also note whether it follows an issue template (`.github/ISSUE_TEMPLATE/`). Report only; this is never a reason to send a pull request back.
+
+Report what is present and what is missing. When something that matters is missing, recommend the Template kick-back outcome and draft its comment (see Writing for the contributor). The maintainer decides whether to send it back or review anyway; do not judge this alone.
 
 ### Priority check (new reviews only)
 
@@ -153,6 +168,7 @@ The maintainer does the UI checks. Problems found there go back through this loo
 | Hybrid | Small changes plus larger items better owned by the contributor | Push the small ones; review comments for the rest; convert to draft |
 | Review only | Design problems or extensive changes | "Request changes" review with detailed feedback; convert to draft |
 | Deferred | Lower priority than the maintainer's current work | Short queued comment and `review-queued` label; no review yet |
+| Template kick-back | The description lacks something that matters, above all manual testing (see Template check) | Short comment; convert to draft; no review yet |
 
 **What the maintainer does directly:** changes that do not alter the contributor's design, that a reasonable contributor would not dispute, and that would take longer to describe than to make. Purely mechanical refactors count, even large ones, when nothing else needs to go back to the contributor. Gaps in the original issue's requirements, discovered during review, are also the maintainer's to fill.
 
@@ -193,11 +209,14 @@ Draft the text; the maintainer edits and posts it.
 - Mention follow-up issues last, as optional reading.
 - When the PR goes to draft, end with how to hand it back: click "Ready for review" when done, no rush.
 - A queued comment (Deferred) is short: thanks, reviews follow the issues' roadmap priority, and this one is queued. Promise no date. If the author was not assigned to the issue, point gently to the contributing guide's ask-to-be-assigned step.
+- A template kick-back comment is short: thanks, then what is missing, in a sentence or two (for example, no description of how the change was run in the app). Link the template and the contributing guide's pull request section; let them carry the explanation. Ask the contributor to edit the pull request description (not to open a new pull request) and click "Ready for review" when done. Do not review the code in the same comment.
 - Tense follows the posting order: a comment posted before approval says "I will approve and merge". A fast-track message goes in the approving review body (`gh pr review $0 --approve --body-file <file>`) and can say "I'm approving and merging". Tweak and wait uses a regular comment or a "Comment" review; review only uses "Request changes".
 
 ## Follow-up round
 
-When the contributor has replied or pushed: read their reply and any new commits, review the new commits as in Phase 2 (in proportion to their size), and recommend: merge, another small round of changes, or a reply. Draft any reply. If the next step is the contributor's again, the PR goes back to draft (see Waiting on the contributor).
+If the last maintainer feedback was a template kick-back, run the Template check again on the updated description; when it passes, continue as a new review (Priority check, then Phase 1).
+
+Otherwise, when the contributor has replied or pushed: read their reply and any new commits, review the new commits as in Phase 2 (in proportion to their size), and recommend: merge, another small round of changes, or a reply. Draft any reply. If the next step is the contributor's again, the PR goes back to draft (see Waiting on the contributor).
 
 ## Cleanup (after merge)
 

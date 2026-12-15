@@ -43,7 +43,7 @@ No contribution is too small! Even fixing typos or clarifying confusing document
 1. Install and set up Home Information for your home
 2. Use it for at least a week to organize some real information
 3. Document what works, what doesn't, and what's missing
-4. Create GitHub issues with your feedback
+4. Create GitHub issues with your feedback, using the matching issue template
 
 ### Software Development
 *For those who want to build the future of home information management*
@@ -71,7 +71,8 @@ No contribution is too small! Even fixing typos or clarifying confusing document
 - Fork the repository
 - Create feature branches for your changes
 - Follow the testing and code quality guidelines  
-- Submit pull requests with clear descriptions, targeting the `staging` branch and linking the issue (e.g., `Closes #123`)
+- Submit pull requests targeting the `staging` branch, using the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) and linking the issue (e.g., `Closes #123`). GitHub fills in the template only when you open the pull request in the web UI; if you use `gh pr create` or another tool, paste it in yourself.
+- Describe your manual testing in the template's Manual Testing section: how you ran the change in the app itself, not just the unit tests. A pull request that does not use the template, or does not describe any manual testing, is returned before it is reviewed.
 - Leave "Allow edits by maintainers" enabled on your pull request (why? see below)
 - Participate in code review discussions
 
@@ -132,7 +133,7 @@ Understanding our goals will help you contribute more effectively:
 - **[Coding Standards](docs/dev/shared/coding-standards.md)** - Code organization and style guide
 
 ### Community Support
-- **GitHub Issues** - Bug reports, feature requests, and technical questions
+- **GitHub Issues** - Bug reports, feature requests, and technical questions (please use the issue templates)
 - **GitHub Discussions** - General questions and community discussion
 - **Pull Request Reviews** - Get feedback on your contributions
 
