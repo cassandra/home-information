@@ -10,5 +10,5 @@ class EventConfig(AppConfig):
         # management commands), whatever else gets imported. Inside
         # ready() because models must be loaded first.
         import hi.apps.event.entity_state_removal  # noqa: F401
-        import hi.apps.event.rule_change_signals  # noqa: F401
+        import hi.apps.event.signals  # noqa: F401
         return
