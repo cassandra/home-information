@@ -45,6 +45,8 @@ class TestThumbnailProxyView(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b'PNG-BYTES')
         self.assertEqual(response['Content-Type'], 'image/png')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(response['Content-Security-Policy'], 'sandbox')
         client.download_thumbnail.assert_called_once_with(document_id = 42)
 
     @patch('hi.services.paperless.views.build_client')
