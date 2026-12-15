@@ -17,7 +17,6 @@ from django.dispatch import receiver
 
 from hi.apps.entity.models import EntityState
 
-from .event_manager import EventManager
 from .models import EventDefinition
 
 logger = logging.getLogger(__name__)
@@ -49,7 +48,6 @@ class EventRuleStateRemoval:
         # queryset across a joined relation is not reliable.
         EventDefinition.objects.filter( id__in = event_definition_ids ).delete()
         logger.debug( f'Removed {len( event_definition_ids )} rules using deleted state {entity_state}' )
-        EventManager().set_event_definition_reload_needed()
         return len( event_definition_ids )
 
 

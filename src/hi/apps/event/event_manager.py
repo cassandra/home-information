@@ -338,6 +338,5 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
                 )
                 continue
 
-            self._event_definition_reload_needed = True
             return event_definition
 
