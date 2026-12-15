@@ -4,6 +4,8 @@
 
 We welcome all kinds of contributions! Whether you want to use the software and share feedback, improve the code, or help with design and documentation, there's a place for you in this project.
 
+Home Information is built by people who use it in their own homes, and the most valuable contributions come from that use: a problem you ran into, an idea for something you wish it did, or a check of a change on your own setup. Code is most welcome when it fixes or improves something you ran into yourself.
+
 ## Quick Start for New Contributors
 
 **Want to jump in quickly?** Here's the fastest path to making your first contribution:
@@ -19,12 +21,11 @@ We welcome all kinds of contributions! Whether you want to use the software and 
 - Check out our [Roadmap](https://github.com/users/cassandra/projects/1/views/3?visibleFields=%5B%22Title%22%2C168603197%2C168748500%2C%22Assignees%22%2C%22Labels%22%2C%22Status%22%5D) to see where we're heading
 
 ### 3. Make Your First Contribution
-Choose what appeals to you:
-- **Easy:** Submit feedback or bug reports about your user experience
-- **Medium:** Improve documentation based on your setup experience  
-- **Advanced:** Pick up an issue labelled [`open-to-contributors`](https://github.com/cassandra/home-information/issues?q=is%3Aissue+is%3Aopen+label%3Aopen-to-contributors)
-
-No contribution is too small! Even fixing typos or clarifying confusing documentation helps the project.
+Start from your own use of the software:
+- Report a bug, a rough edge, or an idea from using it at home
+- Help test changes on your real setup (see [Testers wanted](#testers-wanted))
+- Improve the documentation where your setup didn't match it
+- Fix something you ran into, or pick up an issue labelled [`open-to-contributors`](https://github.com/cassandra/home-information/issues?q=is%3Aissue+is%3Aopen+label%3Aopen-to-contributors)
 
 ## Ways to Contribute
 
@@ -45,8 +46,14 @@ No contribution is too small! Even fixing typos or clarifying confusing document
 3. Document what works, what doesn't, and what's missing
 4. Create GitHub issues with your feedback, using the matching issue template
 
+#### Testers wanted
+
+Many changes can only be checked properly on a real install: a particular Home Assistant, Frigate, Immich or Paperless version, a camera, or an older iPad used as a console. The simulators used in development can't stand in for these and no one can check every permutation of all the variables. If you run Home Information with any of them, describe your setup in [GitHub Discussions](https://github.com/cassandra/home-information/discussions). You may be asked to try a change on your setup before it is merged. No coding is needed.
+
 ### Software Development
 *For those who want to build the future of home information management*
+
+Code contributions are most valuable when they come from your own use of Home Information: a problem you hit, or a feature you need. You will know how the change should behave, and you can test it on a real setup.
 
 **What we need:**
 - Bug fixes and performance improvements
@@ -67,7 +74,7 @@ No contribution is too small! Even fixing typos or clarifying confusing document
 4. Start with small improvements to get familiar with the codebase
 
 **Development workflow:**
-- Only issues labelled `open-to-contributors` are open to outside contributors; please do not ask to be assigned any other issue. Comment on the issue you would like to work on and wait to be assigned before starting. This avoids two people working on the same thing, and your comment is what lets the maintainer assign the issue to you. Please work on one assigned issue at a time.
+- Only issues labelled `open-to-contributors` are open to outside contributors; please do not ask to be assigned any other issue. The exception is an issue you filed yourself from your own use of the software: say in it that you'd like to work on it. Comment on the issue you would like to work on and wait to be assigned before starting. This avoids two people working on the same thing, and your comment is what lets the maintainer assign the issue to you. Please work on one assigned issue at a time.
 - Fork the repository
 - Create feature branches for your changes
 - Follow the testing and code quality guidelines  
