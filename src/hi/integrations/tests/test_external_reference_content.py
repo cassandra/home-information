@@ -214,7 +214,7 @@ class TestExternalReferenceContentView(ViewTestBase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'application/pdf')
-        self.assertNotEqual(response.get('Content-Security-Policy'), 'sandbox')
+        self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
 
     @patch(VIEWABLE_PATH)
     def test_closing_response_before_reading_releases_upstream(self, mock_viewable):

@@ -25,12 +25,19 @@ class TestProxiedFileResponse(SimpleTestCase):
         self.assertEqual(response['Content-Type'], 'application/octet-stream')
         self.assertEqual(response['Content-Security-Policy'], 'sandbox')
 
-    def test_pdf_is_exempt_from_sandbox(self):
+    def test_pdf_uses_script_none_csp(self):
         for mime in ('application/pdf', 'Application/PDF; name="doc.pdf"'):
             with self.subTest(mime=mime):
                 response = proxied_file_response(b'%PDF-1.4', mime)
                 self.assertEqual(response['Content-Type'], mime)
-                self.assertNotIn('Content-Security-Policy', response)
+                self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
+
+    def test_video_uses_script_none_csp(self):
+        for mime in ('video/mp4', 'Video/WebM; codecs="vp9"'):
+            with self.subTest(mime=mime):
+                response = proxied_file_response(b'\x00\x00\x00', mime)
+                self.assertEqual(response['Content-Type'], mime)
+                self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
 
     def test_missing_mime_defaults_to_octet_stream(self):
         for mime in (None, '', '   '):
@@ -46,5 +53,6 @@ class TestProxiedFileResponse(SimpleTestCase):
 
         pdf_resp = StreamingHttpResponse(iter([b'%PDF']), content_type='application/pdf')
         apply_proxied_file_csp(pdf_resp, 'application/pdf')
-        self.assertNotIn('Content-Security-Policy', pdf_resp)
-        self.assertIsNone(proxied_file_csp('application/pdf'))
+        self.assertEqual(pdf_resp['Content-Security-Policy'], "script-src 'none'")
+        self.assertEqual(proxied_file_csp('application/pdf'), "script-src 'none'")
+        self.assertEqual(proxied_file_csp('video/mp4'), "script-src 'none'")

@@ -5,19 +5,22 @@ from django.http import HttpResponse, HttpResponseBase
 
 DEFAULT_MIME_TYPE = 'application/octet-stream'
 SANDBOX_CSP = 'sandbox'
+SCRIPT_NONE_CSP = "script-src 'none'"
 
 
-def proxied_file_csp( mime_type: Optional[str] = None ) -> Optional[str]:
+def proxied_file_csp( mime_type: Optional[str] = None ) -> str:
     """Return the Content-Security-Policy value for a proxied upstream file.
 
     Returns ``'sandbox'`` so active content (HTML, SVG) opened directly in a
     browser tab cannot execute scripts in the application's origin. Returns
-    ``None`` for ``application/pdf`` because Chromium's built-in PDF viewer
-    refuses to render sandboxed responses.
+    ``"script-src 'none'"`` for ``application/pdf`` and ``video/*`` because
+    Chromium's built-in PDF viewer refuses sandboxed PDFs and its top-level
+    video player fails Range fetches from a sandboxed opaque ``'null'`` origin
+    under CORS.
     """
     base_mime = ( mime_type or '' ).split( ';', 1 )[0].strip().lower()
-    if base_mime == 'application/pdf':
-        return None
+    if base_mime == 'application/pdf' or base_mime.startswith( 'video/' ):
+        return SCRIPT_NONE_CSP
     return SANDBOX_CSP
 
 
@@ -25,10 +28,8 @@ def apply_proxied_file_csp(
     response: HttpResponseBase,
     mime_type: Optional[str] = None,
 ) -> HttpResponseBase:
-    """Attach the shared proxied-file CSP header to a response when applicable."""
-    csp = proxied_file_csp( mime_type )
-    if csp is not None:
-        response['Content-Security-Policy'] = csp
+    """Attach the shared proxied-file CSP header to a response."""
+    response['Content-Security-Policy'] = proxied_file_csp( mime_type )
     return response
 
 
