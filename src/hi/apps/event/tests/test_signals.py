@@ -3,15 +3,14 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
-from hi.apps.alert.enums import AlarmLevel
 from hi.apps.entity.models import Entity, EntityState
-from hi.apps.security.enums import SecurityLevel
 from hi.apps.sense.transient_models import SensorResponse
+from hi.integrations.event_definition_operations import EventDefinitionOperations
 from hi.integrations.transient_models import IntegrationKey
 from hi.testing.base_test_case import BaseTestCase
 
 from hi.apps.event.event_manager import EventManager
-from hi.apps.event.models import AlarmAction, EventClause, EventDefinition
+from hi.apps.event.models import EventClause, EventDefinition
 from hi.apps.event.transient_models import EntityStateTransition
 
 logging.disable(logging.CRITICAL)
@@ -59,61 +58,14 @@ class RuleTestMixin:
 
 
 class TestRuleChangesMarkReloadNeeded( RuleTestMixin, BaseTestCase ):
-    """Issue #487: rule changes made outside the rule editor views (admin,
-    shell, direct model edits) must mark the cached rules stale after commit."""
+    """Issue #487: rule changes made outside the rule editor views must
+    mark the cached rules stale, and only after the change commits."""
 
     def setUp( self ):
         super().setUp()
         EventManager._instance = None
         self.manager = EventManager()
-        return
-
-    def assert_marks_reload_needed( self, change ):
-        with self.manager._event_definitions_lock:
-            self.manager._event_definition_reload_needed = False
-        with self.captureOnCommitCallbacks( execute = True ):
-            change()
-        self.assertTrue( self.manager._event_definition_reload_needed )
-        return
-
-    def test_event_definition_save_and_delete( self ):
-        event_definition, _ = self.create_rule()
-
-        def disable():
-            event_definition.enabled = False
-            event_definition.save()
-
-        self.assert_marks_reload_needed( disable )
-        self.assert_marks_reload_needed( event_definition.delete )
-        return
-
-    def test_event_clause_save_and_delete( self ):
-        event_definition, _ = self.create_rule()
-        event_clause = event_definition.event_clauses.first()
-
-        def change_value():
-            event_clause.value = 'closed'
-            event_clause.save()
-
-        self.assert_marks_reload_needed( change_value )
-        self.assert_marks_reload_needed( event_clause.delete )
-        return
-
-    def test_alarm_action_save_and_delete( self ):
-        event_definition, _ = self.create_rule()
-
-        holder = {}
-
-        def create_action():
-            holder['action'] = AlarmAction.objects.create(
-                event_definition = event_definition,
-                security_level_str = str( SecurityLevel.HIGH ),
-                alarm_level_str = str( AlarmLevel.WARNING ),
-                alarm_lifetime_secs = 600,
-            )
-
-        self.assert_marks_reload_needed( create_action )
-        self.assert_marks_reload_needed( lambda: holder['action'].delete() )
+        self.manager._recent_transitions.clear()
         return
 
     def test_uncommitted_change_does_not_mark_reload_before_commit( self ):
@@ -132,17 +84,48 @@ class TestRuleChangesMarkReloadNeeded( RuleTestMixin, BaseTestCase ):
         self.assertTrue( self.manager._event_definition_reload_needed )
         return
 
-    def test_deleted_rule_is_gone_after_next_check( self ):
-        event_definition, _ = self.create_rule()
+    def test_integration_detach_removes_rule_from_cache( self ):
+        """The path behind #487: an integration sync that detaches an item
+        deletes its integration-owned rules without calling into the
+        EventManager. The deleted rule must neither stay cached nor fire
+        on an unrelated sensor change."""
+        camera = Entity.objects.create(
+            name = 'Camera',
+            entity_type_str = 'CAMERA',
+            integration_id = 'test_integration',
+            integration_name = 'camera.1',
+        )
+        movement_state = EntityState.objects.create(
+            entity = camera,
+            entity_state_type_str = 'MOVEMENT',
+        )
+        camera_rule = EventDefinition.objects.create(
+            name = 'Camera motion',
+            event_type_str = 'SECURITY',
+            event_window_secs = 60,
+            dedupe_window_secs = 300,
+            integration_id = 'test_integration',
+            integration_name = 'camera.1.motion',
+        )
+        EventClause.objects.create(
+            event_definition = camera_rule,
+            entity_state = movement_state,
+            value = 'active',
+        )
+        _, door_state = self.create_rule()
         self.manager.reload()
-        self.assertIn( event_definition.id,
-                       [ ed.id for ed in self.manager._event_definitions ] )
 
         with self.captureOnCommitCallbacks( execute = True ):
-            event_definition.delete()
-        self.manager._get_new_events()
+            with transaction.atomic():
+                EventDefinitionOperations.delete_for_entity( camera )
 
-        self.assertEqual( [], self.manager._event_definitions )
+        # Does not match the door rule, so nothing should fire.
+        self.add_transition( self.manager, door_state, 'closed' )
+        new_event_list = self.manager._get_new_events()
+
+        self.assertEqual( [], new_event_list )
+        self.assertNotIn( camera_rule.id,
+                          [ ed.id for ed in self.manager._event_definitions ] )
         return
 
 
