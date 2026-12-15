@@ -1,5 +1,4 @@
 import logging
-import threading
 
 from django.db import transaction
 from django.utils import timezone
@@ -61,8 +60,7 @@ class RuleTestMixin:
 
 class TestRuleChangesMarkReloadNeeded( RuleTestMixin, BaseTestCase ):
     """Issue #487: rule changes made outside the rule editor views (admin,
-    shell, direct model edits) must mark the cached rules stale after commit
-    both in-process and across processes via the shared cache version."""
+    shell, direct model edits) must mark the cached rules stale after commit."""
 
     def setUp( self ):
         super().setUp()
@@ -145,54 +143,6 @@ class TestRuleChangesMarkReloadNeeded( RuleTestMixin, BaseTestCase ):
         self.manager._get_new_events()
 
         self.assertEqual( [], self.manager._event_definitions )
-        return
-
-    def test_external_cache_version_bump_triggers_reload( self ):
-        event_definition, _ = self.create_rule()
-        self.manager.reload()
-        self.assertIn( event_definition.id,
-                       [ ed.id for ed in self.manager._event_definitions ] )
-
-        # Simulate another process (e.g. manage.py shell or another worker)
-        # updating the DB and bumping the shared Redis version without running
-        # this process's post_save/post_delete flag.
-        EventDefinition.objects.filter( id = event_definition.id ).update( enabled = False )
-        EventManager.bump_event_definition_cache_version()
-        self.assertFalse( self.manager._event_definition_reload_needed )
-
-        self.manager._get_new_events()
-
-        self.assertEqual( [], self.manager._event_definitions )
-        return
-
-    def test_concurrent_reload_and_invalidation_across_threads( self ):
-        self.create_rule()
-        self.manager.reload()
-        errors = []
-
-        # Only the test thread holds the in-memory SQLite write transaction,
-        # so the background thread invalidates via lock + Redis while the main
-        # thread runs _get_new_events() concurrently.
-        def invalidate_loop():
-            try:
-                for _ in range( 25 ):
-                    EventManager.bump_event_definition_cache_version()
-                    self.manager.set_event_definition_reload_needed()
-            except Exception as exc:  # pragma: no cover
-                errors.append( exc )
-
-        t = threading.Thread( target = invalidate_loop )
-        t.start()
-        for _ in range( 25 ):
-            self.manager._get_new_events()
-        t.join( timeout = 5 )
-
-        self.assertEqual( [], errors )
-        # A final invalidation after the background thread finishes must reload.
-        self.manager.set_event_definition_reload_needed()
-        self.assertTrue( self.manager._event_definition_reload_needed )
-        self.manager._get_new_events()
-        self.assertFalse( self.manager._event_definition_reload_needed )
         return
 
 

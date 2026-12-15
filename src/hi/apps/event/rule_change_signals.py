@@ -22,7 +22,6 @@ RULE_MODELS = ( EventDefinition, EventClause, AlarmAction, ControlAction )
 
 
 def _invalidate_event_definition_cache():
-    EventManager.bump_event_definition_cache_version()
     EventManager().set_event_definition_reload_needed()
     return
 

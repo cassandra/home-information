@@ -4,14 +4,12 @@ from collections import deque
 import logging
 from threading import Lock
 from typing import Dict, List
-import uuid
 
 from django.db import transaction
 
 from hi.apps.alert.alert_mixins import AlertMixin
 from hi.apps.alert.enums import AlarmLevel
 import hi.apps.common.datetimeproxy as datetimeproxy
-from hi.apps.common.redis_client import get_safe_cache_client
 from hi.apps.common.singleton import Singleton
 from hi.apps.control.control_mixins import ControllerMixin
 from hi.apps.entity.models import EntityState
@@ -60,7 +58,6 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
     #
     MAX_EVENT_WINDOW_SECS = RECENT_EVENT_CACHE_TTL_SECS
     MAX_DEDUPE_WINDOW_SECS = RECENT_TRANSITION_QUEUE_MAX_WINDOW_SECS
-    EVENT_DEFINITION_VERSION_CACHE_KEY = 'hi.event.definition_version'
     
     def __init_singleton__(self):
         self._recent_transitions = deque()
@@ -68,8 +65,6 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
                                         ttl = self.RECENT_EVENT_CACHE_TTL_SECS )
         self._event_definitions = False
         self._event_definition_reload_needed = True
-        self._reload_generation = 0
-        self._loaded_cache_version = None
         self._event_definitions_lock = Lock()
         self._last_security_level = None
         self._was_initialized = False
@@ -82,40 +77,22 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         self._was_initialized = True
         return
 
-    @classmethod
-    def _get_cache_version(cls):
-        return get_safe_cache_client().get( cls.EVENT_DEFINITION_VERSION_CACHE_KEY )
-
-    @classmethod
-    def bump_event_definition_cache_version(cls):
-        get_safe_cache_client().set( cls.EVENT_DEFINITION_VERSION_CACHE_KEY, uuid.uuid4().hex )
-        return
-
-    def _reload_locked(self):
+    def reload(self):
+        """ Re-read the enabled rules from the database. """
         logger.debug( 'Reloading event definitions' )
-        target_generation = self._reload_generation
-        cache_version = self._get_cache_version()
-        self._event_definitions = list( EventDefinition.objects.prefetch_related(
-            'event_clauses',
-            'event_clauses__entity_state',
-            'alarm_actions',
-            'control_actions',
-        ).filter( enabled = True ))
-        self._loaded_cache_version = cache_version
-        if self._reload_generation == target_generation:
+        with self._event_definitions_lock:
+            self._event_definitions = list( EventDefinition.objects.prefetch_related(
+                'event_clauses',
+                'event_clauses__entity_state',
+                'alarm_actions',
+                'control_actions',
+            ).filter( enabled = True ))
             self._event_definition_reload_needed = False
         return
 
-    def reload(self):
-        """ Re-read the enabled rules. Rule saves and deletes mark the cache
-        stale (see rule_change_signals.py); views may also call this directly. """
-        with self._event_definitions_lock:
-            self._reload_locked()
-        return
-
     def set_event_definition_reload_needed(self):
+        # Under the lock so it cannot land mid-reload and be cleared by it.
         with self._event_definitions_lock:
-            self._reload_generation += 1
             self._event_definition_reload_needed = True
         return
     
@@ -164,15 +141,10 @@ class EventManager( Singleton, AlertMixin, ControllerMixin, SecurityMixin ):
         return
                                       
     def _get_new_events( self ):
-        with self._event_definitions_lock:
-            current_cache_version = self._get_cache_version()
-            cache_changed = (
-                current_cache_version is not None
-                and current_cache_version != self._loaded_cache_version
-            )
-            if self._event_definition_reload_needed or cache_changed:
-                self._reload_locked()
+        if self._event_definition_reload_needed:
+            self.reload()
 
+        with self._event_definitions_lock:
             new_event_list = list()
             for event_definition in self._event_definitions:
                 if self._has_recent_event( event_definition ):
