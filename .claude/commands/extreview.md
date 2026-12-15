@@ -65,7 +65,7 @@ gh issue view <linked-issue> --json title,labels,milestone,projectItems,assignee
 gh pr list --author <pr-author> --state open --json number,title,createdAt
 ```
 
-Report the linked issue's roadmap status, labels and milestone, whether the PR author is assigned to it, and the author's other open PRs. If there is no linked issue, or the author was not assigned, say so. If the PR already has the `review-queued` label, the maintainer deferred it earlier; say so. Then ask whether to proceed or defer. The maintainer decides; do not judge priority alone.
+Report the linked issue's roadmap status, labels and milestone, whether the PR author is assigned to it, and the author's other open PRs. If there is no linked issue, or the author was not assigned, say so. Also say whether the issue has the `open-to-contributors` label: only those issues are open to outside contributors (CONTRIBUTING.md), so a PR for any other issue was not invited, even if the author was assigned. If the PR already has the `review-queued` label, the maintainer deferred it earlier; say so. Then ask whether to proceed or defer. The maintainer decides; do not judge priority alone.
 
 - **Defer:** draft the queued comment (see Writing for the contributor) and, once the maintainer approves, add the label with `gh pr edit $0 --add-label review-queued`. Then stop. The label marks PRs the maintainer has looked at and queued; `gh pr list --label review-queued` lists them.
 - **Proceed:** if the PR has the `review-queued` label, remove it (`gh pr edit $0 --remove-label review-queued`) and continue to Phase 1.

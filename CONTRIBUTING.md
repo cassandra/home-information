@@ -22,7 +22,7 @@ We welcome all kinds of contributions! Whether you want to use the software and 
 Choose what appeals to you:
 - **Easy:** Submit feedback or bug reports about your user experience
 - **Medium:** Improve documentation based on your setup experience  
-- **Advanced:** Pick up a "good first issue" from the GitHub issues
+- **Advanced:** Pick up an issue labelled [`open-to-contributors`](https://github.com/cassandra/home-information/issues?q=is%3Aissue+is%3Aopen+label%3Aopen-to-contributors)
 
 No contribution is too small! Even fixing typos or clarifying confusing documentation helps the project.
 
@@ -62,12 +62,12 @@ No contribution is too small! Even fixing typos or clarifying confusing document
 
 **Getting started:**
 1. Check [Development Setup](docs/Development.md) for environment setup
-2. Browse "good first issue" labels in GitHub issues
+2. Browse the issues labelled [`open-to-contributors`](https://github.com/cassandra/home-information/issues?q=is%3Aissue+is%3Aopen+label%3Aopen-to-contributors)
 3. Read the [architecture overview](docs/dev/shared/architecture-overview.md) and [Data Model](docs/dev/shared/data-model.md) documents
 4. Start with small improvements to get familiar with the codebase
 
 **Development workflow:**
-- Comment on the issue you would like to work on and wait to be assigned before starting. This avoids two people working on the same thing, and your comment is what lets the maintainer assign the issue to you. Please work on one assigned issue at a time.
+- Only issues labelled `open-to-contributors` are open to outside contributors; please do not ask to be assigned any other issue. Comment on the issue you would like to work on and wait to be assigned before starting. This avoids two people working on the same thing, and your comment is what lets the maintainer assign the issue to you. Please work on one assigned issue at a time.
 - Fork the repository
 - Create feature branches for your changes
 - Follow the testing and code quality guidelines  
