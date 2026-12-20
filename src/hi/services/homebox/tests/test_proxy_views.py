@@ -85,6 +85,8 @@ class HomeBoxAttachmentProxyViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b'PNG-BYTES')
         self.assertEqual(response['Content-Type'], 'image/png')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(response['Content-Security-Policy'], 'sandbox')
         client.download_attachment.assert_called_once_with(
             item_id='1', attachment_id='att-1',
         )
@@ -166,6 +168,31 @@ class HomeBoxAttachmentProxyViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'application/octet-stream')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(response['Content-Security-Policy'], 'sandbox')
+
+    def test_pdf_download_uses_script_none_csp_and_nosniff(self):
+        entity = self._make_hb_entity('1')
+
+        manager = Mock()
+        client = Mock()
+        client.download_attachment.return_value = {
+            'content': b'%PDF-1.4',
+            'mime_type': 'application/pdf',
+        }
+        manager.hb_client = client
+        manager.ensure_initialized = Mock()
+
+        with patch(
+            'hi.services.homebox.connector.proxy_views.HomeBoxManager',
+            return_value=manager,
+        ):
+            response = self.client.get(self._url(entity.id))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
 
     def test_entity_with_no_integration_name_returns_404(self):
         # HomeBox-integrated entity but somehow missing item id.

@@ -39,6 +39,8 @@ class TestImmichThumbnailProxyView(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content, b'JPEG-BYTES')
         self.assertEqual(response['Content-Type'], 'image/jpeg')
+        self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(response['Content-Security-Policy'], 'sandbox')
         client.download_thumbnail.assert_called_once_with(asset_id = 'asset-42')
 
     @patch('hi.services.immich.views.build_client')

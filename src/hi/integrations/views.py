@@ -28,6 +28,7 @@ from hi.integrations.integration_attribute_edit_context import (
 from hi.integrations.integration_manager import IntegrationManager
 from hi.integrations.models import Integration, IntegrationAttribute
 from hi.integrations.placement_request import PlacementFormParser, PlacementUrlParams
+from hi.integrations.proxy_response import apply_proxied_file_csp
 from hi.integrations.referencer.external_reference_viewer import ExternalReferenceViewer
 from hi.integrations.view_mixins import (
     CapabilityBlockViewMixin,
@@ -66,12 +67,6 @@ class ExternalReferenceContentView( View, ExternalReferenceCardViewMixin ):
 
     http_method_names = [ 'get' ]
     CHUNK_SIZE_BYTES = 64 * 1024
-    # The bytes come from the upstream but are served on HI's origin.
-    # A browser may open them as a page (the viewer's "Open in new
-    # tab"), so no script may run there. Replaces the site policy,
-    # which allows inline script. ("sandbox" would be stricter, but
-    # browsers then refuse to show PDFs.)
-    CONTENT_SECURITY_POLICY = "script-src 'none'"
 
     def get( self, request, owner_type, reference_id, *args, **kwargs ):
         reference = self.get_external_reference_or_404(
@@ -120,7 +115,7 @@ class ExternalReferenceContentView( View, ExternalReferenceCardViewMixin ):
         content_length = upstream.headers.get( 'Content-Length' )
         if content_length:
             response[ 'Content-Length' ] = content_length
-        response[ 'Content-Security-Policy' ] = self.CONTENT_SECURITY_POLICY
+        apply_proxied_file_csp( response, content_type )
         return response
 
     @staticmethod
