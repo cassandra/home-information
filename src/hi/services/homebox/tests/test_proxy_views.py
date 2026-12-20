@@ -171,7 +171,7 @@ class HomeBoxAttachmentProxyViewTests(TestCase):
         self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
         self.assertEqual(response['Content-Security-Policy'], 'sandbox')
 
-    def test_pdf_download_is_not_sandboxed_but_carries_nosniff(self):
+    def test_pdf_download_uses_script_none_csp_and_nosniff(self):
         entity = self._make_hb_entity('1')
 
         manager = Mock()
@@ -192,7 +192,7 @@ class HomeBoxAttachmentProxyViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'application/pdf')
         self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
-        self.assertNotEqual(response.get('Content-Security-Policy'), 'sandbox')
+        self.assertEqual(response['Content-Security-Policy'], "script-src 'none'")
 
     def test_entity_with_no_integration_name_returns_404(self):
         # HomeBox-integrated entity but somehow missing item id.
