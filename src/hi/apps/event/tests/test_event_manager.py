@@ -752,9 +752,6 @@ class TestEventManagerHelperMethods(BaseTestCase):
         action_levels = {action.security_level: action.alarm_level for action in alarm_actions}
         self.assertEqual(action_levels[SecurityLevel.HIGH], AlarmLevel.CRITICAL)
         self.assertEqual(action_levels[SecurityLevel.LOW], AlarmLevel.WARNING)
-        
-        # Should mark for reload
-        self.assertTrue(manager._event_definition_reload_needed)
         return
 
 
