@@ -19,9 +19,8 @@ Temporal status calculation for activity-based entities:
 ## Entity State Priority
 
 Multiple sensor priority resolution:
-- Location view type determines priority order
-- Highest priority state controls visual display
-- Different priorities for security vs climate views
+- Entity type determines priority order (role orderings in `hi.apps.entity.entity_state_role_order`)
+- Highest priority state controls visual display, the same in every location view
 
 ## Collection Aggregation
 

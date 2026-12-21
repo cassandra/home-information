@@ -114,7 +114,6 @@ class TestLocationViewEditModeData(BaseTestCase):
         
         location_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='DEFAULT',
             name='Test View',
             svg_view_box_str='0 0 50 50',
             svg_rotate=0,
@@ -140,7 +139,6 @@ class TestLocationViewEditModeData(BaseTestCase):
         
         location_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='DEFAULT',
             name='Test View',
             svg_view_box_str='0 0 50 50',
             svg_rotate=0,
@@ -166,7 +164,6 @@ class TestLocationViewEditModeData(BaseTestCase):
         
         location_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='AUTOMATION',
             name='Automation View',
             svg_view_box_str='50 50 200 200',
             svg_rotate=45,
@@ -182,7 +179,6 @@ class TestLocationViewEditModeData(BaseTestCase):
         # Test that form can handle enum field updates
         update_data = {
             'name': 'Updated Automation View',
-            'location_view_type_str': 'CLIMATE',
             'svg_view_box_str': '25 25 250 250',
             'svg_rotate': 90,
             'svg_style_name_str': 'COLOR'
@@ -197,7 +193,6 @@ class TestLocationViewEditModeData(BaseTestCase):
         updated_form = edit_data_updated.location_view_edit_form
         if updated_form.is_valid():
             # If form validation passes, enum conversions should work
-            self.assertEqual(updated_form.cleaned_data['location_view_type_str'], 'CLIMATE')
             self.assertEqual(updated_form.cleaned_data['svg_style_name_str'], 'COLOR')
         
         # Template context should work regardless of form validity

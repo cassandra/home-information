@@ -9,7 +9,6 @@ from hi.apps.attribute.enums import AttributeType, AttributeValueType
 from hi.apps.entity.enums import EntityType, EntityStateType
 from hi.apps.entity.models import Entity, EntityAttribute, EntityStateDelegation
 from hi.apps.location.models import Location, LocationView
-from hi.apps.location.enums import LocationViewType
 from hi.enums import ViewDataPriority, ViewType
 from hi.integrations.connector.external_view_data import NameValuePair, StructuredViewData
 from hi.integrations.models import EntityExternalReference
@@ -1176,7 +1175,6 @@ class TestEntityEditModeView(SyncViewTestCase):
         self.location_view = LocationView.objects.create(
             location=self.location,
             name='Test View',
-            location_view_type_str=str(LocationViewType.DEFAULT),  # MAIN doesn't exist, use DEFAULT
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0
         )

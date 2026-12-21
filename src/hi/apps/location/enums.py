@@ -1,29 +1,6 @@
 from hi.apps.common.enums import LabeledEnum
 
 
-class LocationViewType(LabeledEnum):
-    """View-level intent for a LocationView. Drives what an entity tap
-    offers: INFORMATION routes to the EntityEdit modal (entity
-    details/config) even when the entity has states. In all other
-    types, an entity with a simple control offers it in a popover, and
-    other entities route to the EntityStatus modal. A long-press always
-    routes to the EntityStatus modal. Per-entity state selection (visual
-    primary, control target) is handled by the role-based orderings in
-    ``hi.apps.entity.entity_state_role_order``."""
-
-    DEFAULT     = ( 'Default'    , '' )
-    SECURITY    = ( 'Security'   , '' )
-    AUTOMATION  = ( 'Automation' , '' )
-    INFORMATION = ( 'Information', '' )
-
-    @property
-    def offers_entity_control(self) -> bool:
-        """Whether a tap on an entity with a simple control offers that
-        control (and so whether such entities show the control cue).
-        INFORMATION views reserve the tap for entity details."""
-        return bool( self != LocationViewType.INFORMATION )
-
-
 class SvgItemType(LabeledEnum):
 
     ICON         = ( 'Icon', '' )

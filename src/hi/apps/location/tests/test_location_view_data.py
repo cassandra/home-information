@@ -14,7 +14,6 @@ from hi.apps.entity.models import (
     EntityState,
     EntityStateDelegation,
 )
-from hi.apps.location.enums import LocationViewType
 from hi.apps.location.location_view_data import LocationViewData
 from hi.apps.location.models import Location, LocationView
 from hi.apps.location.position_geometry import PositionGeometry
@@ -124,8 +123,7 @@ class TestLatestEntityStateStatusDataPicker(BaseTestCase):
 
 class TestControlCue(BaseTestCase):
     """Which items carry the control cue: entities with a simple
-    control, in views that offer entity control, and only when status
-    data is loaded (never in edit mode)."""
+    control, and only when status data is loaded (never in edit mode)."""
 
     AREA_PATH = 'M 10 10 L 60 10 L 60 60 L 10 60 Z'
 
@@ -135,11 +133,10 @@ class TestControlCue(BaseTestCase):
             name = 'Home', svg_fragment_filename = 'home.svg', svg_view_box_str = '0 0 400 200',
         )
 
-    def _location_view( self, location_view_type = LocationViewType.DEFAULT ):
+    def _location_view( self ):
         return LocationView.objects.create(
             location = self.location,
-            name = str( location_view_type ),
-            location_view_type_str = str( location_view_type ),
+            name = 'Lights',
             svg_view_box_str = '0 0 400 200',
             svg_rotate = 0,
             svg_style_name_str = 'COLOR',
@@ -223,13 +220,6 @@ class TestControlCue(BaseTestCase):
         self.assertAlmostEqual( badge.radius, expected_size * SvgControlCue.BADGE_RADIUS_FRACTION )
         self.assertAlmostEqual( badge.center_x, 35.0 )
         self.assertAlmostEqual( badge.center_y, 35.0 )
-
-    def test_no_cue_in_information_views(self):
-        light, state, controller = self._switch( 'Light' )
-        view_data = self._view_data( self._location_view( LocationViewType.INFORMATION ), {
-            light: [ self._status_data( state, controller ) ],
-        })
-        self.assertEqual( self._icon_controls( view_data ), { light.html_id: False })
 
     def test_no_cue_without_status_data_as_in_edit_mode(self):
         light, _, _ = self._switch( 'Light' )

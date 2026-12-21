@@ -41,20 +41,29 @@ class TestProfileManagerErrorHandling(BaseTestCase):
         first_entity = malformed_data['entities'][0]
         self.assertEqual(first_entity['entity_type_str'], 'INVALID_ENTITY_TYPE')
 
-    def test_invalid_location_view_types_individual_failure(self):
-        """Test that invalid location view types cause individual creation failures."""
-        # Create data with invalid location view type
-        malformed_data = self.data_generator.create_invalid_location_view_types_data()
-        
-        # Verify that trying to create location view with invalid type raises error
-        from hi.apps.location.enums import LocationViewType
-        
-        with self.assertRaises(ValueError):
-            LocationViewType.from_name('INVALID_VIEW_TYPE')
-        
-        # Verify the malformed data contains the invalid type
-        first_view = malformed_data['locations'][0]['views'][0]
-        self.assertEqual(first_view['location_view_type_str'], 'INVALID_VIEW_TYPE')
+    def test_retired_location_view_type_is_ignored(self):
+        """Profiles written before location view types were removed
+        still carry the type, which loading ignores."""
+        profile_data = self.data_generator.load_base_profile_data()
+        location_data_list = profile_data['locations']
+        view_count = 0
+        for location_data in location_data_list:
+            for view_data in location_data.get('views', []):
+                view_data['location_view_type_str'] = 'automation'
+                view_count += 1
+        self.assertGreater(view_count, 0)
+
+        location_lookup = {
+            location_data['name']: Location.objects.create(
+                name=location_data['name'], svg_fragment_filename='home.svg', svg_view_box_str='0 0 100 100',
+            )
+            for location_data in location_data_list
+        }
+        stats = ProfileLoadingStats()
+        self.profile_manager._create_location_views_robust(location_data_list, location_lookup, stats)
+
+        self.assertEqual(stats.location_views_succeeded, view_count)
+        self.assertEqual(stats.location_views_failed, 0)
 
     def test_missing_required_fields_individual_failure(self):
         """Test that missing required fields cause individual creation failures."""

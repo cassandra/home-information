@@ -131,14 +131,14 @@ Filename is not enforced — `panel.template_name` names the template explicitly
 
 ## CollectionView integration
 
-CollectionView consumes the panel framework through four `CollectionViewType` values, parallel to `LocationViewType`:
+CollectionView consumes the panel framework through four `CollectionViewType` values:
 
 | `CollectionViewType` | Panel content | Click |
 |---|---|---|
 | `DEFAULT` | none — icon + name only; framework dispatch is **skipped** | whole card → entity status/edit modal |
 | `GRID`    | panels rendered in `TILE` context | whole card → modal |
 | `LIST`    | panels rendered in `ROW` context | whole card → modal |
-| `SECURITY` | panels rendered in `TILE` context | whole card → modal (aspirational placeholder paralleling `LocationViewType.SECURITY`; no distinct behavior today) |
+| `SECURITY` | panels rendered in `TILE` context | whole card → modal (aspirational placeholder; no distinct behavior today) |
 
 `DEFAULT` is the primary case. Most entities in a typical install are information-only items (manuals, warranties, plant care notes) — no states, no controllers, just editable attributes. For these, the collection is a clickable index; rendering a panel adds nothing useful. Collections with integration-backed entities opt into `GRID` / `LIST` / `SECURITY` for richer surfacing.
 

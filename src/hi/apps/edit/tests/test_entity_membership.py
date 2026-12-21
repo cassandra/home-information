@@ -41,7 +41,6 @@ class TestEntityViewMembership(BaseTestCase):
         location_view = LocationView.objects.create(
             location = location,
             name = 'V',
-            location_view_type_str = 'MAIN',
             svg_view_box_str = '0 0 100 100',
             svg_rotate = 0.0,
         )

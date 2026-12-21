@@ -169,7 +169,6 @@ class TestCollectionDetailsView(DualModeViewTestCase):
         self.location_view = LocationView.objects.create(
             location=self.location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0
         )

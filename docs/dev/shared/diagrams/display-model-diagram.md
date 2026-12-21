@@ -36,7 +36,6 @@ erDiagram
         bigint id PK
         bigint location_id FK
         string name
-        string location_view_type_str
         string svg_transform_str
         integer order_id
     }

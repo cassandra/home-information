@@ -16,7 +16,6 @@ from hi.apps.entity.models import Entity, EntityStateDelegation
 from hi.apps.location.models import Location, LocationView
 from hi.apps.collection.enums import CollectionType, CollectionViewType
 from hi.apps.entity.enums import EntityType
-from hi.apps.location.enums import LocationViewType
 from hi.enums import ViewMode, ViewType
 from hi.testing.view_test_base import SyncViewTestCase, DualModeViewTestCase
 
@@ -335,7 +334,6 @@ class ExampleSessionDependentTestCase(SyncViewTestCase):
         self.location_view = LocationView.objects.create(
             location=self.location,
             name='Test View',
-            location_view_type_str=str(LocationViewType.DEFAULT),
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=0  # Make it findable as default

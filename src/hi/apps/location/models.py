@@ -8,7 +8,7 @@ from hi.apps.attribute.models import SoftDeleteAttributeModel, AttributeValueHis
 from hi.enums import ItemType
 from hi.models import ItemTypeModelMixin
 
-from .enums import LocationViewType, SvgStyleName
+from .enums import SvgStyleName
 
 logger = logging.getLogger(__name__)
 
@@ -140,11 +140,6 @@ class LocationView( models.Model, ItemTypeModelMixin ):
         on_delete = models.CASCADE,
         null = False, blank = False,
     )
-    location_view_type_str = models.CharField(
-        'View Type',
-        max_length = 32,
-        null = False, blank = False,
-    )
     name = models.CharField(
         'Name',
         max_length = 64,
@@ -192,15 +187,6 @@ class LocationView( models.Model, ItemTypeModelMixin ):
     @property
     def item_type(self) -> ItemType:
         return ItemType.LOCATION_VIEW
-    
-    @property
-    def location_view_type(self):
-        return LocationViewType.from_name_safe( self.location_view_type_str )
-
-    @location_view_type.setter
-    def location_view_type( self, location_view_type : LocationViewType ):
-        self.location_view_type_str = str(location_view_type)
-        return
     
     @property
     def svg_view_box(self):

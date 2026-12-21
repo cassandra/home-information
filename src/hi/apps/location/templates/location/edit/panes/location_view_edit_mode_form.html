@@ -19,18 +19,6 @@
 </div>
 
 <div class="sidebar-form-field">
-  <label for="{{ location_view_edit_form.location_view_type_str.id_for_label }}" class="sidebar-form-label">{{ location_view_edit_form.location_view_type_str.label }}</label>
-  <select id="{{ location_view_edit_form.location_view_type_str.id_for_label }}" name="{{ location_view_edit_form.location_view_type_str.name }}" class="sidebar-form-input">
-    {% for value, label in location_view_edit_form.location_view_type_str.field.choices %}
-      <option value="{{ value }}"{% if location_view_edit_form.location_view_type_str.value == value %} selected{% endif %}>{{ label }}</option>
-    {% endfor %}
-  </select>
-  {% if location_view_edit_form.location_view_type_str.errors %}
-    <div class="sidebar-form-error">{{ location_view_edit_form.location_view_type_str.errors }}</div>
-  {% endif %}
-</div>
-
-<div class="sidebar-form-field">
   <label for="{{ location_view_edit_form.svg_style_name_str.id_for_label }}" class="sidebar-form-label">{{ location_view_edit_form.svg_style_name_str.label }}</label>
   <select id="{{ location_view_edit_form.svg_style_name_str.id_for_label }}" name="{{ location_view_edit_form.svg_style_name_str.name }}" class="sidebar-form-input">
     {% for value, label in location_view_edit_form.svg_style_name_str.field.choices %}

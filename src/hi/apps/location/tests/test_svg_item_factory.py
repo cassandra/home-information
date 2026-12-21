@@ -151,7 +151,6 @@ class TestSvgItemFactory(BaseTestCase):
         
         location_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='DEFAULT',
             name='Test View',
             svg_view_box_str='0 0 200 100',
             svg_rotate=0,
@@ -196,7 +195,6 @@ class TestSvgItemFactory(BaseTestCase):
         
         location_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='DEFAULT',
             name='Test View',
             svg_view_box_str='0 0 200 100',
             svg_rotate=0,

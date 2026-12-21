@@ -36,7 +36,6 @@ class TestEntityTypeTransitions(TransactionTestCase):
         self.location_view = LocationView.objects.create(
             location = self.location,
             name = 'Test View',
-            location_view_type_str = 'DEFAULT',
             svg_view_box_str = '0 0 1000 1000',
             svg_rotate = Decimal('0'),
             svg_style_name_str = 'COLOR',

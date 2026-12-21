@@ -8,7 +8,7 @@ from django.template.loader import render_to_string
 from hi.apps.common.svg_forms import SvgDecimalFormField, SvgFileForm
 from hi.apps.common.svg_models import SvgItemPositionBounds
 
-from hi.apps.location.enums import LocationViewType, SvgStyleName
+from hi.apps.location.enums import SvgStyleName
 from hi.apps.location.models import (
     Location,
     LocationView,
@@ -99,20 +99,12 @@ class LocationViewAddForm( forms.ModelForm ):
         model = LocationView
         fields = (
             'name',
-            'location_view_type_str',
             'svg_style_name_str',
         )
         widgets = {
             'name': forms.TextInput( attrs={'class': 'form-control'} ),
         }
 
-    location_view_type_str = forms.ChoiceField(
-        label = 'Type',
-        choices = LocationViewType.choices,
-        initial = LocationViewType.default_value(),
-        required = True,
-        widget = forms.Select( attrs = { 'class' : 'custom-select' } ),
-    )
     svg_style_name_str = forms.ChoiceField(
         label = 'Style',
         choices = SvgStyleName.choices,

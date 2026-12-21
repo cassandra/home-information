@@ -25,7 +25,7 @@ Entity status driven by `StatusDisplayManager` which:
 **Key Classes**: `StatusDisplayManager`, `StatusDisplayData`, `SensorResponseManager`
 
 ### Multi-Sensor Priority Resolution
-Each `LocationView` can set `location_view_type` to determine which `EntityStateType` takes precedence for visual display. See `hi.apps.location.enums.LocationViewType`.
+The role orderings in `hi.apps.entity.entity_state_role_order` determine, per entity type, which state takes precedence for visual display and which state a tap's control popover acts on. They apply the same way in every `LocationView`.
 
 ### Weather Integration
 Multi-source weather system with:
@@ -70,7 +70,6 @@ Enums with embedded business rules for state transitions and behavior validation
 - `hi.apps.weather.weather_manager.WeatherManager`
 
 ### Enums
-- `hi.apps.location.enums.LocationViewType`
 - `hi.apps.common.enums.LabeledEnum` (base class)
 
 ### Models

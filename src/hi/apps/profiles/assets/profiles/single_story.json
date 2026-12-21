@@ -8,7 +8,6 @@
       "views": [
         {
           "name": "Interior",
-          "location_view_type_str": "default",
           "svg_view_box_str": "72.22613905368665 61.245055889939636 1782.0000000000002 1877.5098882201207",
           "svg_style_name_str": "color",
           "svg_rotate": 0.0,
@@ -16,7 +15,6 @@
         },
         {
           "name": "Exterior",
-          "location_view_type_str": "default",
           "svg_view_box_str": "0 0 2000 2000",
           "svg_style_name_str": "color",
           "svg_rotate": 0.0,
@@ -24,7 +22,6 @@
         },
         {
           "name": "Kitchen",
-          "location_view_type_str": "default",
           "svg_view_box_str": "581.293171643817 482.8920762002401 591.1623754328793 622.8469166211707",
           "svg_style_name_str": "color",
           "svg_rotate": 0.0,
@@ -39,7 +36,6 @@
       "views": [
         {
           "name": "All",
-          "location_view_type_str": "default",
           "svg_view_box_str": "0 0 2000 2000",
           "svg_style_name_str": "color",
           "svg_rotate": 0.0,

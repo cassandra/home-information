@@ -23,7 +23,6 @@ from hi.hi_async_view import HiModalView
 from hi.hi_grid_view import HiGridView
 from hi.views import page_not_found_response
 
-from .enums import LocationViewType
 from .location_attribute_edit_context import LocationAttributeItemEditContext
 from .location_manager import LocationManager
 from .models import Location, LocationView, LocationAttribute
@@ -182,10 +181,6 @@ class LocationItemStatusView( View, LocationViewMixin, EntityViewMixin ):
         
     def _handle_entity(self, request : HttpRequest, entity : Entity ):
 
-        location_view_id = request.view_parameters.location_view_id
-        location_view = LocationView.objects.get( id = location_view_id )
-        location_view_type = location_view.location_view_type
-
         # ``long_press`` reports the gesture-based escape hatch: it always
         # opens the status modal, whatever a tap would do. The JS only
         # reports the gesture; the server picks the route.
@@ -195,23 +190,17 @@ class LocationItemStatusView( View, LocationViewMixin, EntityViewMixin ):
         if long_press:
             return self._entity_status_response( request = request, entity = entity )
 
-        # INFORMATION views default an entity tap to the edit (details /
-        # config) modal even when the entity has states.
-        if location_view_type == LocationViewType.INFORMATION:
-            return self._entity_edit_response( request = request, entity = entity )
-
         # A tap never acts directly: an entity with a simple control
         # first offers it, beside the item, along with its status.
-        if location_view_type.offers_entity_control:
-            simple_control = OneClickControlService().get_simple_control_for_entity(
+        simple_control = OneClickControlService().get_simple_control_for_entity(
+            entity = entity,
+        )
+        if simple_control:
+            return self.entity_control_popover_response(
+                request = request,
                 entity = entity,
+                simple_control = simple_control,
             )
-            if simple_control:
-                return self.entity_control_popover_response(
-                    request = request,
-                    entity = entity,
-                    simple_control = simple_control,
-                )
 
         return self._entity_status_response( request = request, entity = entity )
 
@@ -219,11 +208,7 @@ class LocationItemStatusView( View, LocationViewMixin, EntityViewMixin ):
         url = reverse( 'entity_status', kwargs = { 'entity_id': entity.id } )
         return HttpResponseRedirect( url )
 
-    def _entity_edit_response( self, request : HttpRequest, entity : Entity ):
-        url = reverse( 'entity_edit', kwargs = { 'entity_id': entity.id } )
-        return HttpResponseRedirect( url )
-            
-        
+
 
 class LocationItemControlView( View, LocationViewMixin, EntityViewMixin ):
     """Runs the simple control offered in an entity's control popover,

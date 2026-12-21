@@ -655,13 +655,11 @@ class PlacementFlowTests(SyncViewTestCase):
             location=self.location, name='Kitchen', order_id=1,
             svg_view_box_str='0 0 1000 1000',
             svg_rotate=0, svg_style_name_str='COLOR',
-            location_view_type_str='DEFAULT',
         )
         self.view_b = LocationView.objects.create(
             location=self.location, name='Living Room', order_id=2,
             svg_view_box_str='0 0 1000 1000',
             svg_rotate=0, svg_style_name_str='COLOR',
-            location_view_type_str='DEFAULT',
         )
 
         self.entity_a = Entity.objects.create(
@@ -977,7 +975,7 @@ class PlacementDismissAndShowTests(SyncViewTestCase):
         self.view_a = LocationView.objects.create(
             location=self.location, name='Kitchen', order_id=1,
             svg_view_box_str='0 0 100 100', svg_rotate=0,
-            svg_style_name_str='COLOR', location_view_type_str='DEFAULT',
+            svg_style_name_str='COLOR',
         )
         self.entity_a = Entity.objects.create(
             name='Cam 1', entity_type_str=str(EntityType.CAMERA),
@@ -1168,7 +1166,7 @@ class PlacementDismissAndShowTests(SyncViewTestCase):
         LocationView.objects.create(
             location=location, name='Placement Test', order_id=99,
             svg_view_box_str='0 0 100 100', svg_rotate=0,
-            svg_style_name_str='COLOR', location_view_type_str='DEFAULT',
+            svg_style_name_str='COLOR',
         )
 
         response = self.client.get(self._placement_url())
@@ -1208,7 +1206,6 @@ class RefineViewTests(SyncViewTestCase):
             location=location, name='Refine View', order_id=1,
             svg_view_box_str='0 0 100 100',
             svg_rotate=0, svg_style_name_str='COLOR',
-            location_view_type_str='DEFAULT',
         )
 
     def test_refine_redirects_to_location_view(self):

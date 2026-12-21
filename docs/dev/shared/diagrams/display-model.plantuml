@@ -18,7 +18,6 @@ entity LocationView {
     * FOREIGN_KEY(location_id) : bigint
     --
     * name : string
-    location_view_type_str : string
     svg_transform_str : string
     order_id : integer
 }

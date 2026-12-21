@@ -9,7 +9,6 @@ from hi.apps.control.models import Controller
 from hi.apps.control.transient_models import ControllerOutcome
 from hi.apps.common.svg_models import SvgViewBox
 from hi.apps.entity.models import Entity, EntityState
-from hi.apps.location.enums import LocationViewType
 from hi.apps.location.location_manager import LocationManager
 from hi.apps.location.models import Location, LocationAttribute, LocationView
 from hi.apps.location.views import LocationItemControlView, LocationViewView
@@ -39,7 +38,6 @@ class TestLocationViewDefaultView(SyncViewTestCase):
         self.location_view = LocationView.objects.create(
             location=self.location,
             name='Main View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=1
@@ -106,7 +104,6 @@ class TestLocationViewDefaultView(SyncViewTestCase):
         other_view = LocationView.objects.create(
             location=other_location,
             name='Other View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=0,
@@ -146,7 +143,6 @@ class TestLocationViewView(DualModeViewTestCase):
         self.location_view = LocationView.objects.create(
             location=self.location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=1
@@ -353,7 +349,6 @@ class TestLocationSwitchView(SyncViewTestCase):
         self.location_view1 = LocationView.objects.create(
             location=self.location,
             name='First View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=1
@@ -361,7 +356,6 @@ class TestLocationSwitchView(SyncViewTestCase):
         self.location_view2 = LocationView.objects.create(
             location=self.location,
             name='Second View',
-            location_view_type_str='DETAIL',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=2
@@ -406,7 +400,6 @@ class TestLocationSwitchView(SyncViewTestCase):
         first_view = LocationView.objects.create(
             location=self.location,
             name='Actually First',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=0
@@ -508,7 +501,6 @@ class TestLocationViewEditModeViewGet(AsyncViewTestCase):
         self.location_view = LocationView.objects.create(
             location=self.location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0
         )
@@ -548,8 +540,7 @@ class TestLocationViewEditModeViewGet(AsyncViewTestCase):
 
 
 class LocationItemTapTestCase(SyncViewTestCase):
-    """A location with a view of each type, a light with a control, and
-    a collection."""
+    """A location view in use, a light with a control, and a collection."""
 
     POPOVER_ID = 'hi-entity-control-popover'
 
@@ -560,17 +551,13 @@ class LocationItemTapTestCase(SyncViewTestCase):
             svg_fragment_filename='test.svg',
             svg_view_box_str='0 0 100 100'
         )
-        self.views = {
-            view_type: LocationView.objects.create(
-                location=self.location,
-                name=f'{view_type.label} View',
-                location_view_type_str=str(view_type),
-                svg_view_box_str='0 0 100 100',
-                svg_rotate=0.0,
-                order_id=idx,
-            )
-            for idx, view_type in enumerate(LocationViewType)
-        }
+        self.location_view = LocationView.objects.create(
+            location=self.location,
+            name='Test View',
+            svg_view_box_str='0 0 100 100',
+            svg_rotate=0.0,
+            order_id=0,
+        )
         self.entity = Entity.objects.create(
             name='Test Light',
             entity_type_str='LIGHT'
@@ -593,10 +580,9 @@ class LocationItemTapTestCase(SyncViewTestCase):
             collection_view_type_str='MAIN'
         )
 
-    def use_view(self, view_type):
         session = self.client.session
         session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.views[view_type].id
+        session['location_view_id'] = self.location_view.id
         session.save()
 
     def entity_url(self, url_name, entity=None):
@@ -618,17 +604,12 @@ class TestLocationItemStatusView(LocationItemTapTestCase):
         self.assertEqual(response.url, expected_url)
 
     def test_tap_on_controllable_entity_offers_control_in_popover(self, mock_controller_manager):
-        for view_type in LocationViewType:
-            if not view_type.offers_entity_control:
-                continue
-            with self.subTest(view_type=view_type):
-                self.use_view(view_type)
-                html = self.popover_html(self.client.get(self.entity_url('location_item_status')))
+        html = self.popover_html(self.client.get(self.entity_url('location_item_status')))
 
-                self.assertIn(self.entity.name, html)
-                self.assertIn(self.entity_url('location_item_control'), html)
-                self.assertIn(reverse('entity_status', kwargs={'entity_id': self.entity.id}), html)
-                self.assertIn(f'data-item-html-id="{self.entity.html_id}"', html)
+        self.assertIn(self.entity.name, html)
+        self.assertIn(self.entity_url('location_item_control'), html)
+        self.assertIn(reverse('entity_status', kwargs={'entity_id': self.entity.id}), html)
+        self.assertIn(f'data-item-html-id="{self.entity.html_id}"', html)
         mock_controller_manager.return_value.do_control.assert_not_called()
 
     def test_tap_on_entity_without_control_routes_to_status(self, mock_controller_manager):
@@ -636,47 +617,21 @@ class TestLocationItemStatusView(LocationItemTapTestCase):
         EntityState.objects.create(
             entity=sensor, entity_state_type_str='TEMPERATURE', name='Temperature Reading',
         )
-        self.use_view(LocationViewType.DEFAULT)
-
         response = self.client.get(self.entity_url('location_item_status', entity=sensor))
 
         self.assertRedirectsToStatus(response, entity=sensor)
 
-    def test_long_press_routes_to_status_in_every_view(self, mock_controller_manager):
-        for view_type in LocationViewType:
-            self.use_view(view_type)
-            for truthy in ['1', 'true', 'yes', 'on']:
-                with self.subTest(view_type=view_type, long_press=truthy):
-                    response = self.client.get(
-                        self.entity_url('location_item_status') + f'?long_press={truthy}')
-                    self.assertRedirectsToStatus(response)
+    def test_long_press_routes_to_status(self, mock_controller_manager):
+        for truthy in ['1', 'true', 'yes', 'on']:
+            with self.subTest(long_press=truthy):
+                response = self.client.get(
+                    self.entity_url('location_item_status') + f'?long_press={truthy}')
+                self.assertRedirectsToStatus(response)
         mock_controller_manager.return_value.do_control.assert_not_called()
 
     def test_long_press_false_is_a_tap(self, mock_controller_manager):
-        self.use_view(LocationViewType.DEFAULT)
         response = self.client.get(self.entity_url('location_item_status') + '?long_press=false')
         self.popover_html(response)
-
-    def test_information_view_tap_redirects_to_entity_edit(self, mock_controller_manager):
-        """An INFORMATION view routes a plain entity tap to the edit
-        (details/config) modal, even for an entity with a control."""
-        self.use_view(LocationViewType.INFORMATION)
-
-        response = self.client.get(self.entity_url('location_item_status'))
-
-        self.assertEqual(response.status_code, 302)
-        expected_url = reverse('entity_edit', kwargs={'entity_id': self.entity.id})
-        self.assertEqual(response.url, expected_url)
-
-    def test_information_view_tap_redirects_to_edit_even_without_states(self, mock_controller_manager):
-        stateless_entity = Entity.objects.create(name='Decorative Marker', entity_type_str='OTHER')
-        self.use_view(LocationViewType.INFORMATION)
-
-        response = self.client.get(self.entity_url('location_item_status', entity=stateless_entity))
-
-        self.assertEqual(response.status_code, 302)
-        expected_url = reverse('entity_edit', kwargs={'entity_id': stateless_entity.id})
-        self.assertEqual(response.url, expected_url)
 
     def test_entity_not_found(self, mock_controller_manager):
         url = reverse('location_item_status', kwargs={'html_id': ItemType.ENTITY.html_id(99999)})
@@ -706,10 +661,6 @@ class TestLocationItemStatusView(LocationItemTapTestCase):
 @patch('hi.apps.control.one_click_control_service.ControllerManager')
 class TestLocationItemControlView(LocationItemTapTestCase):
     """Running the control offered in the popover."""
-
-    def setUp(self):
-        super().setUp()
-        self.use_view(LocationViewType.DEFAULT)
 
     def outcome(self, new_value, error_list=None):
         return ControllerOutcome(

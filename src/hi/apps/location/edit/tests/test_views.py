@@ -479,7 +479,6 @@ class TestLocationViewAddView(DualModeViewTestCase):
         
         url = reverse('location_edit_location_view_add')
         response = self.client.post(url, {'name': 'New View',
-                                          'location_view_type_str': 'default',
                                           'svg_style_name_str': 'color' })
 
         # Expect JSON response for antinode.js
@@ -540,7 +539,6 @@ class TestLocationViewDeleteView(DualModeViewTestCase):
         self.location_view = LocationView.objects.create(
             location=self.location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0
         )
@@ -563,7 +561,6 @@ class TestLocationViewDeleteView(DualModeViewTestCase):
         LocationView.objects.create(
             location=self.location,
             name='Second View',
-            location_view_type_str='DETAIL',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=1,
@@ -621,7 +618,6 @@ class TestLocationViewDeleteView(DualModeViewTestCase):
         second_view = LocationView.objects.create(
             location=self.location,
             name='Second View',
-            location_view_type_str='DETAIL',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=1,
@@ -685,7 +681,6 @@ class TestLocationViewEditModeView(DualModeViewTestCase):
         url = reverse('location_view_edit_mode', kwargs={'location_view_id': self.location_view.id})
         response = self.async_post(url, {
             'name': 'Updated View',
-            'location_view_type_str': self.location_view.location_view_type_str,
             'svg_style_name_str': 'color',
             'svg_view_box_str': self.location_view.svg_view_box_str,
             'svg_rotate': str(self.location_view.svg_rotate),
@@ -703,7 +698,6 @@ class TestLocationViewEditModeView(DualModeViewTestCase):
     def _post_edit(self, referer=None, **overrides):
         data = {
             'name': self.location_view.name,
-            'location_view_type_str': self.location_view.location_view_type_str,
             'svg_style_name_str': 'color',
             'svg_view_box_str': self.location_view.svg_view_box_str,
             'svg_rotate': str(self.location_view.svg_rotate),

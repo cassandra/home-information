@@ -226,8 +226,7 @@ For motion/presence sensors, visual states decay over time:
 ### Multiple Sensors Priority
 
 - At most one entity state determines visual representation
-- Priority configured per LocationView via `location_view_type`
-- Different priorities for different views (e.g., climate vs security)
+- Priority is set per entity type by the role orderings in `hi.apps.entity.entity_state_role_order`, the same in every LocationView
 
 ## View Testing
 

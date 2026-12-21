@@ -292,7 +292,7 @@ class TestLocationManagerCreateLocationView(BaseTestCase):
         LocationView.objects.create(
             location=self.location, name='Lights (2)', order_id=0,
             svg_view_box_str='0 0 100 100', svg_rotate=0,
-            svg_style_name_str='COLOR', location_view_type_str='DEFAULT',
+            svg_style_name_str='COLOR',
         )
         # First 'Lights' creation is unique.
         first = self.manager.create_location_view(

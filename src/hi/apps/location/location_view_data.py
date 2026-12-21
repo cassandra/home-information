@@ -119,13 +119,8 @@ class LocationViewData:
 
     def _get_controllable_entities(self):
         # Entities that get the control cue: those with a simple
-        # control, in views that offer entity control. Works only from
-        # the already-loaded status data, which is absent in edit mode,
-        # so edit mode never shows the cue.
-        if not self.location_view:
-            return set()
-        if not self.location_view.location_view_type.offers_entity_control:
-            return set()
+        # control. Works only from the already-loaded status data, which
+        # is absent in edit mode, so edit mode never shows the cue.
         service = OneClickControlService()
         controllable_entities = set()
         for entity, status_data_list in self.entity_to_entity_state_status_data_list.items():
