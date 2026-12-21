@@ -66,7 +66,7 @@ class TestInsteonSecondaryChannelRoles(TestCase):
         self.assertEqual(roles['Keypadlinc On Off 71 83 8B Main'], EntityStateRole.ON_OFF)
         self.assertEqual(roles['Keypadlinc On Off 71 83 8B Button A'], EntityStateRole.SECONDARY_ON_OFF)
         self.assertEqual(roles['Keypadlinc On Off 71 83 8B Button B'], EntityStateRole.SECONDARY_ON_OFF)
-        controller = OneClickControlService()._find_controller(entity=entity)
+        controller = OneClickControlService().get_simple_control_for_entity(entity=entity).controller
         self.assertEqual(controller.integration_name, 'switch.keypadlinc_on_off_71_83_8b_main')
 
     def test_buttons_keep_default_role_without_a_group_one_state(self):
