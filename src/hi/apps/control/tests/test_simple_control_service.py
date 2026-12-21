@@ -9,7 +9,7 @@ from hi.apps.control.simple_control_service import (
     SimpleControlService,
 )
 from hi.apps.control.transient_models import ControllerData, SimpleControl
-from hi.apps.entity.enums import EntityStateRole, EntityStateType, EntityType
+from hi.apps.entity.enums import EntityStateRole, EntityStateType, EntityStateValue, EntityType
 from hi.apps.entity.models import Entity, EntityState, EntityStateDelegation
 from hi.apps.monitor.status_data import EntityStateStatusData
 from hi.apps.monitor.status_display_manager import StatusDisplayManager
@@ -385,14 +385,17 @@ class TestSimpleControlFromStatusData(BaseTestCase):
         self.assertEqual( control.target_value, 'open' )
         self.assertEqual( control.action_label, 'Change to Open' )
 
-    def test_unknown_current_value_uses_generic_label(self):
-        # Without a reading, the target is a guess (the first toggle
-        # value), so the label must not claim a specific result.
+    def test_unknown_current_value_still_names_the_value_sent(self):
+        # Without a reading the target is the first toggle value. The
+        # label names it: a state that never reports (no readings for
+        # the override to patch) always gets this same value, and a
+        # generic "Toggle" would promise an alternation it never does.
         control = self._simple_control(
             EntityType.WALL_SWITCH, EntityStateType.ON_OFF, EntityStateRole.ON_OFF, None,
         )
         self.assertIsNone( control.current_value )
-        self.assertEqual( control.action_label, SimpleControl.GENERIC_ACTION_LABEL )
+        target_label = EntityStateValue.to_display_label( control.target_value )
+        self.assertEqual( control.action_label, f'Change to {target_label}' )
 
     def test_dimmer_partial_level_targets_off_with_generic_label(self):
         # A partial level normalizes to "on" (the maximum), so the

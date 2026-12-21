@@ -2,10 +2,10 @@ from dataclasses import dataclass
 from typing import Dict, Generator, List, Set
 
 from hi.apps.collection.models import Collection, CollectionPath, CollectionPosition
-from hi.apps.control.simple_control_service import SimpleControlService
 from hi.apps.common.svg_models import SvgIconItem, SvgPathItem
 from hi.apps.entity.entity_state_role_order import ENTITY_PRIMARY_STATE_ORDERING
 from hi.apps.entity.models import Entity, EntityPosition, EntityPath
+from hi.apps.location.entity_tap_policy import EntityTapPolicy
 from hi.apps.location.position_geometry import PositionGeometry
 from hi.apps.location.svg_item_factory import SvgItemFactory
 from hi.apps.monitor.display_data import EntityStateDisplayData
@@ -118,17 +118,17 @@ class LocationViewData:
         return
 
     def _get_controllable_entities(self):
-        # Entities that get the control cue: those with a simple
-        # control. Works only from the already-loaded status data, which
-        # is absent in edit mode, so edit mode never shows the cue.
-        service = SimpleControlService()
+        # Entities that get the control cue: those a tap offers a control
+        # for. Works only from the already-loaded status data, which is
+        # absent in edit mode, so edit mode never shows the cue.
+        tap_policy = EntityTapPolicy()
         controllable_entities = set()
         for entity, status_data_list in self.entity_to_entity_state_status_data_list.items():
-            simple_control = service.get_simple_control(
+            tap_control = tap_policy.get_tap_control(
                 entity = entity,
                 entity_state_status_data_list = status_data_list,
             )
-            if simple_control:
+            if tap_control:
                 controllable_entities.add( entity )
             continue
         return controllable_entities

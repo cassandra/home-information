@@ -1,20 +1,31 @@
 import logging
-from unittest.mock import patch
+from datetime import datetime, timezone
+from unittest.mock import Mock, patch
 
 from django.urls import reverse
 
 from hi.apps.attribute.enums import AttributeType, AttributeValueType
 from hi.apps.collection.models import Collection
 from hi.apps.control.models import Controller
-from hi.apps.control.transient_models import ControllerOutcome
 from hi.apps.common.svg_models import SvgViewBox
-from hi.apps.entity.models import Entity, EntityState
+from hi.apps.entity.models import (
+    Entity,
+    EntityPath,
+    EntityPosition,
+    EntityState,
+    EntityStateDelegation,
+    EntityView,
+)
 from hi.apps.location.location_manager import LocationManager
 from hi.apps.location.models import Location, LocationAttribute, LocationView
 from hi.apps.location.views import LocationItemControlView, LocationViewView
 from hi.apps.monitor.status_display_manager import StatusDisplayManager
-from hi.enums import ItemType, ViewDataPriority, ViewType
+from hi.apps.sense.models import Sensor
+from hi.apps.sense.sensor_response_manager import SensorResponseManager
+from hi.apps.sense.transient_models import SensorResponse
+from hi.enums import ItemType, ViewDataPriority, ViewMode, ViewType
 from hi.integrations.models import LocationExternalReference
+from hi.integrations.transient_models import IntegrationControlResult
 from hi.testing.base_test_case import BaseTestCase, MockRequest
 from hi.testing.view_test_base import SyncViewTestCase, AsyncViewTestCase, DualModeViewTestCase
 
@@ -540,7 +551,10 @@ class TestLocationViewEditModeViewGet(AsyncViewTestCase):
 
 
 class LocationItemTapTestCase(SyncViewTestCase):
-    """A location view in use, a light with a control, and a collection."""
+    """A location view in use, a light with a control and a sensor whose
+    readings each test sets, and a collection. Integrations are mocked
+    at their boundary, so everything from the view to the integration
+    call runs for real."""
 
     POPOVER_ID = 'hi-entity-control-popover'
 
@@ -574,6 +588,13 @@ class LocationItemTapTestCase(SyncViewTestCase):
             integration_id='test_integration',
             integration_name='test_switch'
         )
+        self.sensor = Sensor.objects.create(
+            name='Light Sensor',
+            entity_state=self.entity_state,
+            sensor_type_str='DEFAULT',
+            integration_id='test_integration',
+            integration_name='test_switch_sensor',
+        )
         self.collection = Collection.objects.create(
             name='Test Collection',
             collection_type_str='ROOM',
@@ -585,6 +606,32 @@ class LocationItemTapTestCase(SyncViewTestCase):
         session['location_view_id'] = self.location_view.id
         session.save()
 
+        self.integration_controller = Mock()
+        integration_manager = Mock()
+        (integration_manager.get_integration_gateway.return_value
+         .get_connector.return_value.get_controller.return_value) = self.integration_controller
+        self.integration_manager = integration_manager
+        for active_patch in [
+                patch('hi.apps.control.controller_manager.IntegrationManager',
+                      return_value=integration_manager),
+                patch.object(SensorResponseManager, 'get_latest_sensor_responses',
+                             side_effect=self._latest_readings),
+        ]:
+            active_patch.start()
+            self.addCleanup(active_patch.stop)
+        self.reading = None
+        self.addCleanup(StatusDisplayManager()._status_value_overrides.clear)
+
+    def _latest_readings(self, sensor_list):
+        if self.reading is None:
+            return {}
+        return {self.sensor: [SensorResponse(
+            integration_key=self.sensor.integration_key,
+            sensor=self.sensor,
+            value=self.reading,
+            timestamp=datetime.now(timezone.utc),
+        )]}
+
     def entity_url(self, url_name, entity=None):
         html_id = ItemType.ENTITY.html_id((entity or self.entity).id)
         return reverse(url_name, kwargs={'html_id': html_id})
@@ -594,7 +641,6 @@ class LocationItemTapTestCase(SyncViewTestCase):
         return response.json()['insert'][self.POPOVER_ID]
 
 
-@patch('hi.apps.control.simple_control_service.ControllerManager')
 class TestLocationItemStatusView(LocationItemTapTestCase):
     """What a tap on a location item shows. A tap never runs a control."""
 
@@ -603,41 +649,66 @@ class TestLocationItemStatusView(LocationItemTapTestCase):
         expected_url = reverse('entity_status', kwargs={'entity_id': (entity or self.entity).id})
         self.assertEqual(response.url, expected_url)
 
-    def test_tap_on_controllable_entity_offers_control_in_popover(self, mock_controller_manager):
+    def test_tap_on_controllable_entity_offers_control_in_popover(self):
+        self.reading = 'on'
+
         html = self.popover_html(self.client.get(self.entity_url('location_item_status')))
 
-        self.assertIn(self.entity.name, html)
+        self.assertIn(f'<b>{self.entity.name}</b>: On', html)
+        self.assertIn('name="value" value="off"', html)
+        self.assertIn('Change to Off', html)
         self.assertIn(self.entity_url('location_item_control'), html)
         self.assertIn(reverse('entity_status', kwargs={'entity_id': self.entity.id}), html)
         self.assertIn(f'data-item-html-id="{self.entity.html_id}"', html)
-        mock_controller_manager.return_value.do_control.assert_not_called()
+        self.integration_controller.do_control.assert_not_called()
 
-    def test_tap_on_entity_without_control_routes_to_status(self, mock_controller_manager):
+    def test_tap_on_entity_with_live_view_routes_to_status(self):
+        # Seeing the video is what such an entity is for, even when it
+        # also has a simple control (e.g., a camera's privacy switch).
+        for video_field in ['has_video_stream', 'has_video_snapshot']:
+            with self.subTest(video_field=video_field):
+                camera = Entity.objects.create(
+                    name=f'Camera {video_field}', entity_type_str='CAMERA', **{video_field: True},
+                )
+                privacy = EntityState.objects.create(
+                    entity=camera, entity_state_type_str='ON_OFF', name='Privacy',
+                )
+                Controller.objects.create(
+                    name='Privacy', entity_state=privacy, controller_type_str='DEFAULT',
+                    integration_id='test_integration', integration_name=f'privacy_{video_field}',
+                )
+
+                response = self.client.get(self.entity_url('location_item_status', entity=camera))
+
+                self.assertRedirectsToStatus(response, entity=camera)
+
+    def test_tap_on_entity_without_control_routes_to_status(self):
         sensor = Entity.objects.create(name='Sensor Only', entity_type_str='SENSOR')
         EntityState.objects.create(
             entity=sensor, entity_state_type_str='TEMPERATURE', name='Temperature Reading',
         )
+
         response = self.client.get(self.entity_url('location_item_status', entity=sensor))
 
         self.assertRedirectsToStatus(response, entity=sensor)
 
-    def test_long_press_routes_to_status(self, mock_controller_manager):
+    def test_long_press_routes_to_status(self):
         for truthy in ['1', 'true', 'yes', 'on']:
             with self.subTest(long_press=truthy):
                 response = self.client.get(
                     self.entity_url('location_item_status') + f'?long_press={truthy}')
                 self.assertRedirectsToStatus(response)
-        mock_controller_manager.return_value.do_control.assert_not_called()
+        self.integration_controller.do_control.assert_not_called()
 
-    def test_long_press_false_is_a_tap(self, mock_controller_manager):
+    def test_long_press_false_is_a_tap(self):
         response = self.client.get(self.entity_url('location_item_status') + '?long_press=false')
         self.popover_html(response)
 
-    def test_entity_not_found(self, mock_controller_manager):
+    def test_entity_not_found(self):
         url = reverse('location_item_status', kwargs={'html_id': ItemType.ENTITY.html_id(99999)})
         self.assertEqual(self.client.get(url).status_code, 404)
 
-    def test_collection_always_redirects_to_collection_view(self, mock_controller_manager):
+    def test_collection_always_redirects_to_collection_view(self):
         html_id = ItemType.COLLECTION.html_id(self.collection.id)
         url = reverse('location_item_status', kwargs={'html_id': html_id})
         response = self.client.get(url)
@@ -646,92 +717,164 @@ class TestLocationItemStatusView(LocationItemTapTestCase):
         expected_url = reverse('collection_view', kwargs={'collection_id': self.collection.id})
         self.assertEqual(response.json()['location'], expected_url)
 
-    def test_unknown_item_type_returns_400(self, mock_controller_manager):
+    def test_unknown_item_type_returns_400(self):
         url = reverse('location_item_status', kwargs={'html_id': 'hi-unknown-1'})
         self.assertEqual(self.client.get(url).status_code, 400)
 
-    def test_invalid_item_id_returns_400(self, mock_controller_manager):
+    def test_invalid_item_id_returns_400(self):
         url = reverse('location_item_status', kwargs={'html_id': 'invalid-format'})
         self.assertEqual(self.client.get(url).status_code, 400)
 
-    def test_post_not_allowed(self, mock_controller_manager):
+    def test_post_not_allowed(self):
         self.assertEqual(self.client.post(self.entity_url('location_item_status')).status_code, 405)
 
 
-@patch('hi.apps.control.simple_control_service.ControllerManager')
 class TestLocationItemControlView(LocationItemTapTestCase):
     """Running the control offered in the popover."""
 
-    def outcome(self, new_value, error_list=None):
-        return ControllerOutcome(
-            controller=self.controller, new_value=new_value, error_list=error_list or [],
+    def succeed(self, new_value):
+        self.integration_controller.do_control.return_value = IntegrationControlResult(
+            new_value=new_value, error_list=[],
         )
 
     def post_value(self, value):
         data = {} if value is None else {'value': value}
         return self.client.post(self.entity_url('location_item_control'), data)
 
-    def test_sends_the_posted_value_and_confirms(self, mock_controller_manager):
+    def status_attributes(self, response):
+        selector = f'[data-state-id="{self.entity_state.id}"][data-status]'
+        return response.json()['setAttributes'][selector]
+
+    def test_sends_the_posted_value_and_shows_the_new_state(self):
         # Both values are sent as given, whichever one the current
-        # state would make the computed target.
-        do_control = mock_controller_manager.return_value.do_control
-        for value in ['on', 'off']:
-            with self.subTest(value=value):
-                do_control.return_value = self.outcome(value)
-                with patch.object(StatusDisplayManager, 'add_entity_state_value_override') as mock_override:
-                    response = self.post_value(value)
+        # reading would make the computed target. The item and the
+        # popover show the new state at once, before the integration
+        # reports it.
+        for current, value in [('off', 'on'), ('off', 'off'), ('on', 'off')]:
+            with self.subTest(current=current, value=value):
+                StatusDisplayManager()._status_value_overrides.clear()
+                self.reading = current
+                self.succeed(value)
+
+                response = self.post_value(value)
 
                 html = self.popover_html(response)
-                self.assertEqual(do_control.call_args.kwargs['control_value'], value)
-                self.assertEqual(do_control.call_args.kwargs['controller'], self.controller)
-                mock_override.assert_called_once_with(
-                    entity_state=self.entity_state, override_value=value,
-                )
-                self.assertIn('setAttributes', response.json())
+                call_kwargs = self.integration_controller.do_control.call_args.kwargs
+                self.assertEqual(call_kwargs['hi_control_value'], value)
+                self.assertEqual(call_kwargs['integration_details'].key, self.controller.integration_key)
+                self.assertEqual(self.status_attributes(response), {'status': value})
+                self.assertIn(f': {value.capitalize()}', html)
                 self.assertIn('data-close-after-ms', html)
-                self.assertIn(f': {value.capitalize()}', html, 'shows the new state')
 
-    def test_rejects_values_the_control_cannot_set(self, mock_controller_manager):
+    def test_rejects_values_the_control_cannot_set(self):
         for value in ['dim', '', None]:
             with self.subTest(value=value):
                 self.assertEqual(self.post_value(value).status_code, 400)
-        mock_controller_manager.return_value.do_control.assert_not_called()
+        self.integration_controller.do_control.assert_not_called()
 
-    def test_integration_errors_show_plain_message_in_popover(self, mock_controller_manager):
-        raw_error = "HTTPConnectionPool(host='ha', port=8123): Max retries exceeded"
-        mock_controller_manager.return_value.do_control.return_value = self.outcome(
-            None, error_list=[raw_error],
-        )
-        with patch.object(StatusDisplayManager, 'add_entity_state_value_override') as mock_override:
-            response = self.post_value('on')
-
+    def assertFailureShown(self, response, raw_error):
         html = self.popover_html(response)
         self.assertIn(LocationItemControlView.CONTROL_FAILED_MESSAGE, html)
-        self.assertNotIn('HTTPConnectionPool', html)
+        self.assertNotIn(raw_error, html)
+        self.assertIn('name="value" value="on"', html, 'keeps the value for a retry')
         self.assertNotIn('data-close-after-ms', html)
         self.assertNotIn('setAttributes', response.json())
-        mock_override.assert_not_called()
+        self.assertNotIn(self.entity_state.id, StatusDisplayManager()._status_value_overrides)
 
-    def test_exceptions_show_plain_message_in_popover(self, mock_controller_manager):
-        mock_controller_manager.return_value.do_control.side_effect = RuntimeError('No connector.')
+    def test_integration_errors_show_plain_message_in_popover(self):
+        raw_error = "HTTPConnectionPool(host='ha', port=8123): Max retries exceeded"
+        self.integration_controller.do_control.return_value = IntegrationControlResult(
+            new_value=None, error_list=[raw_error],
+        )
+        self.assertFailureShown(self.post_value('on'), raw_error)
 
-        html = self.popover_html(self.post_value('on'))
+    def test_exceptions_show_plain_message_in_popover(self):
+        # An integration with no connector makes the controller manager
+        # raise.
+        self.integration_manager.get_integration_gateway.return_value.get_connector.return_value = None
+        self.assertFailureShown(self.post_value('on'), 'No connector')
 
-        self.assertIn(LocationItemControlView.CONTROL_FAILED_MESSAGE, html)
-        self.assertNotIn('No connector.', html)
-
-    def test_entity_without_control_returns_400(self, mock_controller_manager):
+    def test_entity_without_tap_control_returns_400(self):
         sensor = Entity.objects.create(name='Sensor Only', entity_type_str='SENSOR')
-        url = self.entity_url('location_item_control', entity=sensor)
-        self.assertEqual(self.client.post(url, {'value': 'on'}).status_code, 400)
+        camera = Entity.objects.create(name='Camera', entity_type_str='CAMERA', has_video_stream=True)
+        privacy = EntityState.objects.create(entity=camera, entity_state_type_str='ON_OFF', name='Privacy')
+        Controller.objects.create(
+            name='Privacy', entity_state=privacy, controller_type_str='DEFAULT',
+            integration_id='test_integration', integration_name='privacy',
+        )
+        for entity in [sensor, camera]:
+            with self.subTest(entity=entity.name):
+                url = self.entity_url('location_item_control', entity=entity)
+                self.assertEqual(self.client.post(url, {'value': 'on'}).status_code, 400)
+        self.integration_controller.do_control.assert_not_called()
 
-    def test_collection_returns_400(self, mock_controller_manager):
+    def test_collection_returns_400(self):
         html_id = ItemType.COLLECTION.html_id(self.collection.id)
         url = reverse('location_item_control', kwargs={'html_id': html_id})
         self.assertEqual(self.client.post(url, {'value': 'on'}).status_code, 400)
 
-    def test_get_not_allowed(self, mock_controller_manager):
+    def test_get_not_allowed(self):
         self.assertEqual(self.client.get(self.entity_url('location_item_control')).status_code, 405)
+
+
+class TestLocationViewControlCueRendering(SyncViewTestCase):
+    """The control cue and popover container as the location view page
+    actually renders them, in monitor and edit mode."""
+
+    def setUp(self):
+        super().setUp()
+        self.location = Location.objects.create(
+            name='Home', svg_fragment_filename='home.svg', svg_view_box_str='0 0 400 200',
+        )
+        self.location_view = LocationView.objects.create(
+            location=self.location, name='Main', svg_view_box_str='0 0 400 200', svg_rotate=0,
+        )
+        light = self._controllable('Light', 'LIGHT')
+        EntityPosition.objects.create(location=self.location, entity=light, svg_x=100, svg_y=100)
+        sprinkler = self._controllable('Sprinkler Controller', 'WALL_SWITCH', in_view=False)
+        lawn = Entity.objects.create(name='Lawn', entity_type_str='AREA')
+        EntityStateDelegation.objects.create(entity_state=sprinkler.states.first(), delegate_entity=lawn)
+        EntityPath.objects.create(
+            location=self.location, entity=lawn, svg_path='M 10 10 L 60 10 L 60 60 L 10 60 Z',
+        )
+        EntityView.objects.create(entity=lawn, location_view=self.location_view)
+        patcher = patch.object(SensorResponseManager, 'get_latest_sensor_responses', return_value={})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _controllable(self, name, entity_type, in_view=True):
+        entity = Entity.objects.create(name=name, entity_type_str=entity_type)
+        state = EntityState.objects.create(entity=entity, entity_state_type_str='ON_OFF', name='Power')
+        Controller.objects.create(
+            name=name, entity_state=state, controller_type_str='DEFAULT',
+            integration_id='test_integration', integration_name=name,
+        )
+        if in_view:
+            EntityView.objects.create(entity=entity, location_view=self.location_view)
+        return entity
+
+    def get_page(self):
+        url = reverse('location_view', kwargs={'location_view_id': self.location_view.id})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        return response.content.decode()
+
+    def test_monitor_mode_renders_cue_badge_symbol_and_popover_container(self):
+        html = self.get_page()
+
+        self.assertIn('class="hi-control-plate"', html)
+        self.assertIn('class="hi-control-badge hi-control-badge-path"', html)
+        self.assertIn('<symbol id="hi-control-badge"', html)
+        self.assertIn('id="hi-entity-control-popover"', html)
+
+    def test_edit_mode_renders_no_cue(self):
+        self.setSessionViewMode(ViewMode.EDIT)
+
+        html = self.get_page()
+
+        self.assertIn('data-type="svg-path"', html, 'items still render')
+        self.assertNotIn('hi-control-plate', html)
+        self.assertNotIn('<use class="hi-control-badge', html)
 
 
 class TestLocationEditViewDataPriority(SyncViewTestCase):

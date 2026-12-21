@@ -14,6 +14,7 @@ import hi.apps.common.antinode as antinode
 from hi.apps.attribute.view_mixins import AttributeEditViewMixin
 from hi.apps.attribute.edit_response_renderer import AttributeEditResponseRenderer
 from hi.apps.control.simple_control_service import SimpleControlService
+from hi.apps.location.entity_tap_policy import EntityTapPolicy
 from hi.apps.entity.models import Entity
 from hi.apps.entity.view_mixins import EntityViewMixin
 from hi.apps.monitor.status_display_manager import StatusDisplayManager
@@ -190,16 +191,14 @@ class LocationItemStatusView( View, LocationViewMixin, EntityViewMixin ):
         if long_press:
             return self._entity_status_response( request = request, entity = entity )
 
-        # A tap never acts directly: an entity with a simple control
-        # first offers it, beside the item, along with its status.
-        simple_control = SimpleControlService().get_simple_control_for_entity(
-            entity = entity,
-        )
-        if simple_control:
+        # A tap never acts directly: when it offers a control, the
+        # popover offers it beside the item, along with the status.
+        tap_control = EntityTapPolicy().get_tap_control_for_entity( entity = entity )
+        if tap_control:
             return self.entity_control_popover_response(
                 request = request,
                 entity = entity,
-                simple_control = simple_control,
+                simple_control = tap_control,
             )
 
         return self._entity_status_response( request = request, entity = entity )
@@ -230,17 +229,18 @@ class LocationItemControlView( View, LocationViewMixin, EntityViewMixin ):
             raise BadRequest( 'Only entities have a control.' )
 
         entity = self.get_entity( request, entity_id = item_id )
-        service = SimpleControlService()
-        simple_control = service.get_simple_control_for_entity( entity = entity )
+        simple_control = EntityTapPolicy().get_tap_control_for_entity( entity = entity )
         if not simple_control:
-            raise BadRequest( 'Entity has no control.' )
+            raise BadRequest( 'Entity offers no control.' )
         try:
             simple_control = simple_control.with_target_value( request.POST.get( 'value' ))
         except ValueError as e:
             raise BadRequest( str( e ))
 
         try:
-            controller_outcome = service.execute_simple_control( simple_control = simple_control )
+            controller_outcome = SimpleControlService().execute_simple_control(
+                simple_control = simple_control,
+            )
         except Exception as e:
             logger.exception( f'Control failed for {entity}: {e}' )
             controller_outcome = None

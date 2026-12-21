@@ -171,13 +171,17 @@ class TestControlCue(BaseTestCase):
             has_controller = bool( controller ),
         )
 
-    def _view_data( self, location_view, entity_to_status_data_list ):
+    def _entity_positions( self ):
+        return list( EntityPosition.objects.filter( location = self.location ).select_related( 'entity' ))
+
+    def _entity_paths( self ):
+        return list( EntityPath.objects.filter( location = self.location ).select_related( 'entity' ))
+
+    def _view_data( self, location_view, entity_to_status_data_list, entity_positions = None, entity_paths = None ):
         return LocationViewData(
             location_view = location_view,
-            entity_positions = list( EntityPosition.objects.filter( location = self.location )
-                                     .select_related( 'entity' )),
-            entity_paths = list( EntityPath.objects.filter( location = self.location )
-                                 .select_related( 'entity' )),
+            entity_positions = self._entity_positions() if entity_positions is None else entity_positions,
+            entity_paths = self._entity_paths() if entity_paths is None else entity_paths,
             collection_positions = [],
             collection_paths = [],
             unpositioned_collections = [],
@@ -232,11 +236,16 @@ class TestControlCue(BaseTestCase):
             entity, state, controller = self._switch( f'Light {idx}' )
             entity_to_status_data_list[ entity ] = [ self._status_data( state, controller ) ]
         location_view = self._location_view()
-        view_data = self._view_data( location_view, entity_to_status_data_list )
-        _ = location_view.svg_view_box
+        entity_positions = self._entity_positions()
+        entity_paths = self._entity_paths()
 
+        # Building the view data is where the cue is decided.
         with self.assertNumQueries( 0 ):
+            view_data = self._view_data(
+                location_view, entity_to_status_data_list, entity_positions, entity_paths,
+            )
             controls = self._icon_controls( view_data )
+        self.assertEqual( len( controls ), 3 )
         self.assertTrue( all( controls.values() ))
 
 

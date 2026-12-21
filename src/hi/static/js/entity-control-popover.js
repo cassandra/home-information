@@ -3,9 +3,9 @@
 
   Shows the control popover the server inserts into its container (see
   location/panes/entity_control_popover.html) beside the tapped item,
-  keeps it there when the window resizes, and closes it with its close
-  button, a tap elsewhere, Escape, zoom, a modal opening, or on its own
-  after a completed action.
+  keeps it there as the view changes (resize, zoom, rotation), and closes
+  it with its close button, a tap elsewhere, Escape, a modal opening, its
+  item leaving the visible view, or on its own after a completed action.
 
   The server decides when a popover appears; this module only places
   and dismisses it. A popover is shown once: content already marked as
@@ -23,6 +23,8 @@
     var PATH_BADGE_SELECTOR = '.hi-control-badge-path';
     var SHOWN_ATTR = 'data-shown';
     var SENDING_LABEL_ATTR = 'data-sending-label';
+    var IDLE_LABEL_ATTR = 'data-idle-label';
+    var VIEW_GEOMETRY_ATTRIBUTES = [ 'viewBox', 'transform', 'style' ];
     var CLOSE_BUTTON_SELECTOR = '.hi-control-popover-close';
     var GAP_PX = 8;
     var MAX_ANCHOR_OFFSET_PX = 45;
@@ -30,6 +32,7 @@
 
     var gShownContent = null;
     var gCloseTimer = null;
+    var gViewObserver = null;
 
     /* Top-left for the popover: centered below the anchor, or above it
        when there is no room below, and kept within the viewport. All
@@ -64,6 +67,7 @@
     function close() {
         clearTimeout( gCloseTimer );
         gCloseTimer = null;
+        stopWatchingView();
         gShownContent = null;
         var container = getContainer();
         if ( ! container ) { return; }
@@ -76,7 +80,9 @@
         if ( ! container ) { return; }
         var content = container.querySelector( CONTENT_SELECTOR );
         if ( ! content ) {
-            container.hidden = true;
+            // Anything else here (e.g., an error page from a failed
+            // request) is not a popover.
+            close();
             return;
         }
         if ( content === gShownContent ) { return; }
@@ -92,6 +98,7 @@
         }
         content.setAttribute( SHOWN_ATTR, '' );
         gShownContent = content;
+        watchView( content );
 
         var closeAfterMs = parseInt( content.getAttribute( 'data-close-after-ms' ), 10 );
         if ( closeAfterMs > 0 ) {
@@ -99,15 +106,27 @@
         }
     }
 
+    function isWithin( rect, bounds ) {
+        var centerX = rect.left + ( rect.width / 2 );
+        var centerY = rect.top + ( rect.height / 2 );
+        return (( centerX >= bounds.left ) && ( centerX <= bounds.right )
+                && ( centerY >= bounds.top ) && ( centerY <= bounds.bottom ));
+    }
+
     /* Shows the container beside the content's item. Returns false if
-       the item is no longer in the page. */
+       the item is no longer in the page or not within the visible view. */
     function place( container, content ) {
         var item = document.getElementById( content.getAttribute( 'data-item-html-id' ));
         if ( ! item ) { return false; }
+        var anchorRect = anchorElement( item ).getBoundingClientRect();
+        if ( item.ownerSVGElement
+             && ! isWithin( anchorRect, item.ownerSVGElement.getBoundingClientRect() )) {
+            return false;
+        }
         container.style.visibility = 'hidden';
         container.hidden = false;
         var position = computePosition(
-            anchorElement( item ).getBoundingClientRect(),
+            anchorRect,
             { width: container.offsetWidth, height: container.offsetHeight },
             { width: window.innerWidth, height: window.innerHeight }
         );
@@ -117,7 +136,27 @@
         return true;
     }
 
-    function handleResize() {
+    /* Keeps the popover beside its item whenever the view's geometry
+       changes: zoom by wheel, key or pinch, rotation, or the re-fit
+       after a resize. Watching the view itself covers every way of
+       changing it without knowing about any of them. */
+    function watchView( content ) {
+        stopWatchingView();
+        var item = document.getElementById( content.getAttribute( 'data-item-html-id' ));
+        var svg = item && item.ownerSVGElement;
+        if ( ! svg ) { return; }
+        gViewObserver = new MutationObserver( followItem );
+        gViewObserver.observe( svg, { attributes: true, attributeFilter: VIEW_GEOMETRY_ATTRIBUTES });
+    }
+
+    function stopWatchingView() {
+        if ( gViewObserver ) {
+            gViewObserver.disconnect();
+            gViewObserver = null;
+        }
+    }
+
+    function followItem() {
         if ( ! isOpen() ) { return; }
         var container = getContainer();
         if ( ! container || ! place( container, gShownContent )) {
@@ -142,11 +181,27 @@
         }
     }
 
+    /* Shows the action as in progress and prevents sending it twice.
+       A response replaces the content; if none arrives (e.g., the
+       server is unreachable), restoreSendingButton undoes this. */
     function handleSubmit( event ) {
+        var container = getContainer();
+        if ( ! container || ! container.contains( event.target )) { return; }
         var button = event.target.querySelector( '[' + SENDING_LABEL_ATTR + ']' );
         if ( ! button ) { return; }
+        button.setAttribute( IDLE_LABEL_ATTR, button.textContent );
         button.textContent = button.getAttribute( SENDING_LABEL_ATTR );
         button.disabled = true;
+    }
+
+    function restoreSendingButton() {
+        var container = getContainer();
+        if ( ! container ) { return; }
+        var button = container.querySelector( '[' + IDLE_LABEL_ATTR + ']' );
+        if ( ! button ) { return; }
+        button.textContent = button.getAttribute( IDLE_LABEL_ATTR );
+        button.removeAttribute( IDLE_LABEL_ATTR );
+        button.disabled = false;
     }
 
     function closeIfOpen() {
@@ -165,11 +220,15 @@
         // taps (and pan/pinch starts) on the view. Nothing here prevents
         // or stops the event.
         document.addEventListener( 'pointerdown', handlePointerDown, true );
-        document.addEventListener( 'wheel', closeIfOpen, true );
+        // Capture phase too: antinode's own submit handler, on body,
+        // stops the event from bubbling further.
+        document.addEventListener( 'submit', handleSubmit, true );
         document.addEventListener( 'keydown', handleKeyDown );
-        window.addEventListener( 'resize', handleResize );
+        window.addEventListener( 'resize', followItem );
         $( document ).on( 'show.bs.modal', closeIfOpen );
-        $( document ).on( 'submit', '#' + CONTAINER_ID + ' form', handleSubmit );
+        // Runs after any response has been applied: by then a reply has
+        // replaced the content, so only an unanswered request is left.
+        $( document ).on( 'ajaxComplete', restoreSendingButton );
         $( document ).on( 'click', '#' + CONTAINER_ID + ' ' + CLOSE_BUTTON_SELECTOR, close );
 
         show();

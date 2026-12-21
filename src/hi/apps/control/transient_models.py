@@ -63,12 +63,10 @@ class SimpleControl:
 
     @property
     def action_label(self) -> str:
-        """Names the result ("Change to Off") when it can be stated
-        honestly. Falls back to a generic label when the current state
-        is unknown, or the target has no readable name (e.g., a
+        """Names the value the action sends ("Change to Off"), which is
+        known even when the current state is not. Falls back to a
+        generic label when that value has no readable name (e.g., a
         dimmer's numeric extreme)."""
-        if self.current_value is None:
-            return self.GENERIC_ACTION_LABEL
         target_label = EntityStateValue.to_display_label( self.target_value )
         if not target_label or target_label[ 0 ].isdigit():
             return self.GENERIC_ACTION_LABEL
