@@ -17,6 +17,13 @@ class LocationViewType(LabeledEnum):
     AUTOMATION  = ( 'Automation' , '' )
     INFORMATION = ( 'Information', '' )
 
+    @property
+    def offers_entity_control(self) -> bool:
+        """Whether a tap on an entity with a simple control offers that
+        control (and so whether such entities show the control cue).
+        INFORMATION views reserve the tap for entity details."""
+        return bool( self != LocationViewType.INFORMATION )
+
 
 class SvgItemType(LabeledEnum):
 

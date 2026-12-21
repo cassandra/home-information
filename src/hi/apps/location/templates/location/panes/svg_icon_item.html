@@ -6,5 +6,26 @@
    onmouseover="this.setAttribute('hover','true');"
    onmouseout="this.removeAttribute('hover');"
    transform="{{ svg_icon_item.transform_str }}">
+  {% if svg_icon_item.has_control %}
+  {% comment %}
+    Control cue: plate, icon and badge form one unit inside the item's
+    group, so they move, scale and rotate together and the group's state
+    glow surrounds all three. The inner group repeats the state markers
+    so the icon also glows on its plate.
+  {% endcomment %}
+  {% with plate=svg_icon_item.control_plate %}
+  <rect class="hi-control-plate"
+        x="{{ plate.x }}" y="{{ plate.y }}"
+        width="{{ plate.width }}" height="{{ plate.height }}"
+        rx="{{ plate.corner_radius }}"></rect>
+  {% endwith %}
+  <g class="hi-control-icon"
+     {% if svg_icon_item.state_id %}data-state-id="{{ svg_icon_item.state_id }}" data-status{% endif %}
+     status="{{ svg_icon_item.status_value }}">
+    {% include svg_icon_item.template_name %}
+  </g>
+  {% include "location/panes/svg_control_badge.html" with control_badge=svg_icon_item.control_badge %}
+  {% else %}
   {% include svg_icon_item.template_name %}
+  {% endif %}
 </g>

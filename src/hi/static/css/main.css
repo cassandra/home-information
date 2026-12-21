@@ -12,6 +12,7 @@
   --primary-color: #177072;
   --on-primary-color: #ffffff;
   --primary-highlight-color: #115354;
+  --control-plate-color: #e3f1f1;
   --secondary-color: #F45F36;
   --on-secondary-color: #ffffff;
   --secondary-highlight-color: #F8AD98;
@@ -1281,6 +1282,34 @@ g[status="health_error"] {
 
 g[hover] {
     filter: drop-shadow(0 0 10px var(--status-hover-color)) !important;
+}
+
+/* Control cue: marks entities whose tap offers a control. Icons sit on a
+ * raised plate with the badge at its corner; areas and lines carry the
+ * same badge. Dimensions are in the icon's own units (see
+ * SvgControlCue), so they scale with the icon. The item's state glow
+ * surrounds the whole unit; the inner .hi-control-icon also glows,
+ * except when dimmed, so a dimmed light stays visibly paler than on. */
+rect.hi-control-plate {
+    fill: var(--control-plate-color);
+    stroke: var(--primary-color);
+    stroke-width: 1.5;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+}
+.hi-control-icon[status="dim"] {
+    filter: none;
+}
+.hi-control-badge-disc {
+    fill: var(--primary-color);
+    stroke: var(--white);
+    stroke-width: 2;
+}
+.hi-control-badge-glyph {
+    fill: none;
+    stroke: var(--on-primary-color);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .display-only-svg-icon {

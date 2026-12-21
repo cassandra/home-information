@@ -28,10 +28,9 @@
        control). The server decides what to surface; we just signal
        that the gesture happened. */
     function requestItemStatus( event, svgDataType, isLongPress ) {
-        var group = $( event.target ).closest( 'g' );
-        if ( group.length === 0 ) { return false; }
-        if ( group.attr( Hi.DATA_TYPE_ATTR ) !== svgDataType ) { return false; }
-        var svgItemId = group.attr( 'id' );
+        var group = Hi.svgUtils.findItemGroup( event.target, svgDataType );
+        if ( ! group ) { return false; }
+        var svgItemId = $( group ).attr( 'id' );
         if ( ! svgItemId ) { return false; }
         var url = Hi.API_LOCATION_ITEM_STATUS_URL + '/' + svgItemId;
         if ( isLongPress ) {
@@ -51,14 +50,7 @@
             Hi.SvgIconCore.init({
                 identifyElement: function( event ) {
                     var target = event.target || event.srcElement;
-                    var group = $( target ).closest( 'g' );
-                    if ( group.length > 0 ) {
-                        var svgDataType = group.attr( Hi.DATA_TYPE_ATTR );
-                        if ( svgDataType === Hi.DATA_TYPE_ICON_VALUE ) {
-                            return group[0];
-                        }
-                    }
-                    return null;
+                    return Hi.svgUtils.findItemGroup( target, Hi.DATA_TYPE_ICON_VALUE );
                 },
                 onSelect: function( element ) {
                     var svgItemId = $( element ).attr( 'id' );
@@ -158,14 +150,7 @@
             Hi.SvgPathCore.init({
                 identifyElement: function( event ) {
                     var target = event.target || event.srcElement;
-                    var group = $( target ).closest( 'g' );
-                    if ( group.length > 0 ) {
-                        var svgDataType = group.attr( Hi.DATA_TYPE_ATTR );
-                        if ( svgDataType === Hi.DATA_TYPE_PATH_VALUE ) {
-                            return group[0];
-                        }
-                    }
-                    return null;
+                    return Hi.svgUtils.findItemGroup( target, Hi.DATA_TYPE_PATH_VALUE );
                 },
                 onSelect: function( element ) {
                     var svgItemId = $( element ).attr( 'id' );

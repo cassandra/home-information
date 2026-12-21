@@ -189,3 +189,40 @@
     });
 
 })();
+(function() {
+    'use strict';
+
+    // ===== LOCATION ITEM GROUP LOOKUP =====
+    QUnit.module('SvgUtils.findItemGroup', function(hooks) {
+
+        function renderItems() {
+            const fixture = document.getElementById( 'qunit-fixture' );
+            fixture.innerHTML = `
+              <svg xmlns="http://www.w3.org/2000/svg">
+                <g class="hi-location-view-base"><path id="bg" d="M0 0 L5 5"></path></g>
+                <g id="icon" data-type="svg-icon">
+                  <rect id="plate"></rect>
+                  <g id="inner" class="hi-control-icon" status="on"><path id="glyph" d="M0 0"></path></g>
+                  <use id="badge"></use>
+                </g>
+                <g id="area" data-type="svg-path"><path id="fill" d="M0 0"></path></g>
+              </svg>`;
+            return fixture;
+        }
+
+        QUnit.test('finds the icon item from any part of the control cue', function(assert) {
+            renderItems();
+            ['plate', 'glyph', 'badge'].forEach( function( partId ) {
+                const group = Hi.svgUtils.findItemGroup( document.getElementById( partId ), 'svg-icon' );
+                assert.strictEqual( group && group.id, 'icon', partId + ' belongs to the icon item' );
+            });
+        });
+
+        QUnit.test('returns null for another item type or the background', function(assert) {
+            renderItems();
+            assert.strictEqual( Hi.svgUtils.findItemGroup( document.getElementById( 'glyph' ), 'svg-path' ), null );
+            assert.strictEqual( Hi.svgUtils.findItemGroup( document.getElementById( 'bg' ), 'svg-icon' ), null );
+            assert.strictEqual( Hi.svgUtils.findItemGroup( document.getElementById( 'fill' ), 'svg-path' ).id, 'area' );
+        });
+    });
+})();

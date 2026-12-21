@@ -4,4 +4,7 @@
   {% else %}
   {% include "location/panes/svg_path_item_open.html" %}
   {% endif %}
+  {% if svg_path_item.has_control %}
+  {% include "location/panes/svg_control_badge.html" with control_badge=svg_path_item.control_badge is_path_badge=True %}
+  {% endif %}
 </g>

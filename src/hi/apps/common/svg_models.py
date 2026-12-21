@@ -73,6 +73,87 @@ class SvgViewBox:
 
 
 @dataclass
+class SvgControlPlate:
+    """Raised plate drawn behind an icon that offers a control, in the
+    icon's own (pre-transform) coordinates."""
+    x              : float
+    y              : float
+    width          : float
+    height         : float
+    corner_radius  : float
+
+
+@dataclass
+class SvgControlBadge:
+    """Badge marking an item that offers a control. Drawn as a square
+    ``<use>`` of the shared badge symbol, so it has a position and a size
+    rather than its own shapes."""
+    center_x  : float
+    center_y  : float
+    radius    : float
+
+    @property
+    def x(self):
+        return self.center_x - self.radius
+
+    @property
+    def y(self):
+        return self.center_y - self.radius
+
+    @property
+    def size(self):
+        return 2.0 * self.radius
+
+
+class SvgControlCue:
+    """Proportions of the control cue (plate and badge), relative to an
+    icon's size: the larger of its width and height. Keeping every
+    dimension proportional makes the plate and badge scale with the icon,
+    and gives an area's badge the same size as a given icon's."""
+
+    PLATE_PADDING_FRACTION        = 0.13
+    PLATE_CORNER_RADIUS_FRACTION  = 0.14
+    BADGE_RADIUS_FRACTION         = 0.17
+    BADGE_OFFSET_FRACTION         = 0.08  # Beyond the icon's corner, toward the plate's
+
+    @classmethod
+    def icon_size( cls, bounding_box : SvgViewBox ) -> float:
+        return max( bounding_box.width, bounding_box.height )
+
+    @classmethod
+    def plate_for_icon( cls, bounding_box : SvgViewBox ) -> SvgControlPlate:
+        size = cls.icon_size( bounding_box )
+        padding = size * cls.PLATE_PADDING_FRACTION
+        return SvgControlPlate(
+            x = bounding_box.x - padding,
+            y = bounding_box.y - padding,
+            width = bounding_box.width + ( 2.0 * padding ),
+            height = bounding_box.height + ( 2.0 * padding ),
+            corner_radius = size * cls.PLATE_CORNER_RADIUS_FRACTION,
+        )
+
+    @classmethod
+    def badge_for_icon( cls, bounding_box : SvgViewBox ) -> SvgControlBadge:
+        """At the plate's lower-right corner."""
+        size = cls.icon_size( bounding_box )
+        offset = size * cls.BADGE_OFFSET_FRACTION
+        return cls.badge_at(
+            center_x = bounding_box.max_x + offset,
+            center_y = bounding_box.max_y + offset,
+            icon_size = size,
+        )
+
+    @classmethod
+    def badge_at( cls, center_x : float, center_y : float, icon_size : float ) -> SvgControlBadge:
+        """A badge the size of one on an icon of ``icon_size``."""
+        return SvgControlBadge(
+            center_x = center_x,
+            center_y = center_y,
+            radius = icon_size * cls.BADGE_RADIUS_FRACTION,
+        )
+
+
+@dataclass
 class SvgIconItem:
     """
     Encapsulates an iten to be inserted in a base SVG file as an icon.  The
@@ -118,7 +199,13 @@ class SvgIconItem:
     position_y     : float
     rotate         : float
     scale          : float
-    
+    control_plate  : Optional[ SvgControlPlate ]  = None
+    control_badge  : Optional[ SvgControlBadge ]  = None
+
+    @property
+    def has_control(self):
+        return bool( self.control_badge )
+
     @property
     def transform_str(self):
         return f'scale( {self.scale} ) translate( {self.translate_x} {self.translate_y} ) rotate( {self.rotate} {self.bounds_center_x} {self.bounds_center_y} )'
@@ -161,6 +248,11 @@ class SvgPathItem:
     stroke_dasharray  : List[ int ]
     fill_color        : str
     fill_opacity      : float
+    control_badge     : Optional[ SvgControlBadge ]  = None
+
+    @property
+    def has_control(self):
+        return bool( self.control_badge )
 
     @property
     def is_closed(self):

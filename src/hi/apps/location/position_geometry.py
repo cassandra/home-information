@@ -130,6 +130,13 @@ class PositionGeometry:
         return clamped_x, clamped_y
 
     @classmethod
+    def default_icon_size( cls, view_box : SvgViewBox ) -> float:
+        """Rendered size (larger dimension) of a default-sized icon in a
+        view with this viewbox, before any per-type size factor."""
+        viewbox_min_dimension = min( view_box.width, view_box.height )
+        return viewbox_min_dimension * ( cls.DEFAULT_ICON_SIZE_PERCENT_OF_VIEWBOX / 100.0 )
+
+    @classmethod
     def default_icon_scale( cls,
                             entity,
                             view_box : SvgViewBox ) -> Decimal:
@@ -145,10 +152,8 @@ class PositionGeometry:
         if icon_max_dimension <= 0:
             return Decimal( str( SvgItemPositionBounds.DEFAULT_MIN_SCALE ) )
 
-        viewbox_min_dimension = min( view_box.width, view_box.height )
-        size_fraction = cls.DEFAULT_ICON_SIZE_PERCENT_OF_VIEWBOX / 100.0
         size_factor = EntityStyle.get_icon_size_factor( entity.entity_type )
-        target_icon_size = viewbox_min_dimension * size_fraction * size_factor
+        target_icon_size = cls.default_icon_size( view_box ) * size_factor
         scale = target_icon_size / icon_max_dimension
 
         scale = max( SvgItemPositionBounds.DEFAULT_MIN_SCALE,

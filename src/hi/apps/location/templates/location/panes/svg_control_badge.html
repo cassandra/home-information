@@ -1,0 +1,10 @@
+{% comment %}
+  An instance of the shared badge symbol (svg_control_badge_symbol.html).
+  A <use> keeps the badge's shapes out of the item's own DOM, because
+  edit-mode path code rewrites every <path> inside an area's group.
+  ``is_path_badge`` marks badges the client moves onto the line or
+  inside the area (svg-control-badge.js).
+{% endcomment %}<use class="hi-control-badge{% if is_path_badge %} hi-control-badge-path{% endif %}"
+     href="#hi-control-badge" xlink:href="#hi-control-badge"
+     x="{{ control_badge.x }}" y="{{ control_badge.y }}"
+     width="{{ control_badge.size }}" height="{{ control_badge.size }}"></use>

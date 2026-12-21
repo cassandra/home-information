@@ -13,6 +13,7 @@
        transform="rotate({{ svg_rotate_override|default:location_view.svg_rotate }})">
     <defs>
       {% include location_view.svg_style_name.svg_defs_template_name %}
+      {% include "location/panes/svg_control_badge_symbol.html" %}
     </defs>
     <g class="hi-location-view-base">
       {% include_media_template location_view.location.svg_fragment_filename %}
