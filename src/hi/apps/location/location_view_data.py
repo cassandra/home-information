@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Dict, Generator, List, Set
 
 from hi.apps.collection.models import Collection, CollectionPath, CollectionPosition
-from hi.apps.control.one_click_control_service import OneClickControlService
+from hi.apps.control.simple_control_service import SimpleControlService
 from hi.apps.common.svg_models import SvgIconItem, SvgPathItem
 from hi.apps.entity.entity_state_role_order import ENTITY_PRIMARY_STATE_ORDERING
 from hi.apps.entity.models import Entity, EntityPosition, EntityPath
@@ -121,7 +121,7 @@ class LocationViewData:
         # Entities that get the control cue: those with a simple
         # control. Works only from the already-loaded status data, which
         # is absent in edit mode, so edit mode never shows the cue.
-        service = OneClickControlService()
+        service = SimpleControlService()
         controllable_entities = set()
         for entity, status_data_list in self.entity_to_entity_state_status_data_list.items():
             simple_control = service.get_simple_control(

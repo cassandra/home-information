@@ -5,8 +5,8 @@ from unittest.mock import Mock, patch
 
 from hi.apps.control.controller_manager import ControllerManager
 from hi.apps.control.models import Controller
-from hi.apps.control.one_click_control_service import (
-    OneClickControlService,
+from hi.apps.control.simple_control_service import (
+    SimpleControlService,
 )
 from hi.apps.control.transient_models import ControllerData, SimpleControl
 from hi.apps.entity.enums import EntityStateRole, EntityStateType, EntityType
@@ -42,13 +42,13 @@ def _add_controller( state, name = 'ctrl' ):
     )
 
 
-class TestOneClickFindController(BaseTestCase):
+class TestFindSimpleControl(BaseTestCase):
     """Which state and controller an entity's simple control uses."""
 
     def test_unknown_entity_type_falls_back_to_default_on_off(self):
         # No override entry → curated default ON_OFF applies.
         # A WALL_SWITCH-style entity with an ON_OFF-role controlled
-        # state gets one-clicked.
+        # state gets a simple control.
         entity = Entity.objects.create(
             name = 'Wall Switch',
             entity_type_str = str(EntityType.WALL_SWITCH),
@@ -56,7 +56,7 @@ class TestOneClickFindController(BaseTestCase):
         state = _make_state( entity, EntityStateType.ON_OFF, EntityStateRole.ON_OFF )
         controller = _add_controller( state )
 
-        picked = OneClickControlService().get_simple_control_for_entity( entity = entity ).controller
+        picked = SimpleControlService().get_simple_control_for_entity( entity = entity ).controller
         self.assertEqual( picked, controller )
 
     def test_light_override_prefers_light_on_off_over_other_roles(self):
@@ -79,7 +79,7 @@ class TestOneClickFindController(BaseTestCase):
         )
         on_off_controller = _add_controller( on_off, name = 'on-off-ctrl' )
 
-        picked = OneClickControlService().get_simple_control_for_entity( entity = entity ).controller
+        picked = SimpleControlService().get_simple_control_for_entity( entity = entity ).controller
         self.assertEqual( picked, on_off_controller )
 
     def test_color_bulb_without_light_on_off_uses_light_brightness(self):
@@ -88,7 +88,7 @@ class TestOneClickFindController(BaseTestCase):
         # SATURATION, COLOR_TEMPERATURE, COLOR_MODE — with no plain
         # ON_OFF or LIGHT_ON_OFF state. The LIGHT override falls
         # through to LIGHT_BRIGHTNESS so the bulb's brightness
-        # slider toggles between off and full on one-click.
+        # slider toggles between off and full on in one action.
         entity = Entity.objects.create(
             name = 'Color Bulb',
             entity_type_str = str(EntityType.LIGHT),
@@ -100,13 +100,13 @@ class TestOneClickFindController(BaseTestCase):
         controller = _add_controller( brightness, name = 'brightness-ctrl' )
         _make_state( entity, EntityStateType.HUE, EntityStateRole.LIGHT_HUE )
 
-        picked = OneClickControlService().get_simple_control_for_entity( entity = entity ).controller
+        picked = SimpleControlService().get_simple_control_for_entity( entity = entity ).controller
         self.assertEqual( picked, controller )
 
     def test_light_without_light_on_off_falls_through_to_default_on_off(self):
         # LIGHT override is [LIGHT_ON_OFF]; default appends ON_OFF.
         # A light minimally modeled (only an ON_OFF-role state) still
-        # gets one-click via the default fallback.
+        # gets a simple control via the default fallback.
         entity = Entity.objects.create(
             name = 'Plain Light',
             entity_type_str = str(EntityType.LIGHT),
@@ -116,12 +116,12 @@ class TestOneClickFindController(BaseTestCase):
         )
         controller = _add_controller( on_off )
 
-        picked = OneClickControlService().get_simple_control_for_entity( entity = entity ).controller
+        picked = SimpleControlService().get_simple_control_for_entity( entity = entity ).controller
         self.assertEqual( picked, controller )
 
     def test_light_dimmer_wins_over_unrelated_on_off_states(self):
         # A keypad dimmer: the load is a bare-key dimmer (LIGHT_DIMMER
-        # role) and the scene buttons are ON_OFF switches. One-click
+        # role) and the scene buttons are ON_OFF switches. The control
         # must toggle the load, not whichever button sorts first.
         entity = Entity.objects.create(
             name = 'Keypad Dimmer',
@@ -135,25 +135,25 @@ class TestOneClickFindController(BaseTestCase):
         )
         load_controller = _add_controller( load, name = 'load-ctrl' )
 
-        picked = OneClickControlService().get_simple_control_for_entity( entity = entity ).controller
+        picked = SimpleControlService().get_simple_control_for_entity( entity = entity ).controller
         self.assertEqual( picked, load_controller )
 
     def test_thermometer_with_no_controllable_state_is_unsupported(self):
-        # Sensor-only entity: no controllers → no one-click target.
+        # Sensor-only entity: no controllers → no simple control.
         entity = Entity.objects.create(
             name = 'Thermometer',
             entity_type_str = str(EntityType.THERMOMETER),
         )
         _make_state( entity, EntityStateType.TEMPERATURE )
 
-        self.assertIsNone( OneClickControlService().get_simple_control_for_entity( entity = entity ))
+        self.assertIsNone( SimpleControlService().get_simple_control_for_entity( entity = entity ))
 
     def test_thermostat_with_only_complex_substates_is_unsupported(self):
         # THERMOSTAT has no override and no plain ON_OFF state — the
         # default ON_OFF fallback finds nothing. The setpoint and
         # mode substates carry domain-prefixed roles
         # (THERMOSTAT_TARGET_TEMPERATURE_*, HVAC_MODE, etc.) that
-        # aren't in the curated default or any override, so one-click
+        # aren't in the curated default or any override, so a simple control
         # is correctly refused even though those states have
         # controllers.
         entity = Entity.objects.create(
@@ -167,13 +167,13 @@ class TestOneClickFindController(BaseTestCase):
         )
         _add_controller( setpoint, name = 'setpoint-ctrl' )
 
-        self.assertIsNone( OneClickControlService().get_simple_control_for_entity( entity = entity ))
+        self.assertIsNone( SimpleControlService().get_simple_control_for_entity( entity = entity ))
 
     def test_speed_only_fan_falls_through_to_power_level_default(self):
         # Speed-only fans (no oscillation / direction / presets) are
         # imported as a bare-key POWER_LEVEL state — not the
         # FAN_SPEED-role substate. The default tail includes
-        # POWER_LEVEL so the bare-key shape is still one-clickable.
+        # POWER_LEVEL so the bare-key shape still gets a simple control.
         entity = Entity.objects.create(
             name = 'Speed Fan',
             entity_type_str = str(EntityType.CEILING_FAN),
@@ -184,7 +184,7 @@ class TestOneClickFindController(BaseTestCase):
         )
         controller = _add_controller( speed )
 
-        picked = OneClickControlService().get_simple_control_for_entity( entity = entity ).controller
+        picked = SimpleControlService().get_simple_control_for_entity( entity = entity ).controller
         self.assertEqual( picked, controller )
 
     def test_open_close_position_cover_falls_through_to_default(self):
@@ -202,7 +202,7 @@ class TestOneClickFindController(BaseTestCase):
         )
         controller = _add_controller( position )
 
-        picked = OneClickControlService().get_simple_control_for_entity( entity = entity ).controller
+        picked = SimpleControlService().get_simple_control_for_entity( entity = entity ).controller
         self.assertEqual( picked, controller )
 
     def test_execute_toggles_on_to_off_through_full_pipeline(self):
@@ -253,7 +253,7 @@ class TestOneClickFindController(BaseTestCase):
                     return_value = mock_integration_manager ), \
              patch.object( StatusDisplayManager, '_get_latest_sensor_responses_helper',
                            return_value = { sensor: [ latest_response ] } ):
-            service = OneClickControlService()
+            service = SimpleControlService()
             outcome = service.execute_simple_control(
                 simple_control = service.get_simple_control_for_entity( entity = entity ),
             )
@@ -302,7 +302,7 @@ class TestOneClickFindController(BaseTestCase):
                     return_value = mock_integration_manager ), \
              patch.object( StatusDisplayManager, '_get_latest_sensor_responses_helper',
                            return_value = {} ):
-            service = OneClickControlService()
+            service = SimpleControlService()
             outcome = service.execute_simple_control(
                 simple_control = service.get_simple_control_for_entity( entity = entity ),
             )
@@ -313,8 +313,8 @@ class TestOneClickFindController(BaseTestCase):
         self.assertEqual( outcome.controller, controller )
 
     def test_too_many_toggle_values_disqualifies_state(self):
-        # A controllable state with more than ONE_CLICK_CHOICE_LIMIT
-        # toggle values isn't one-click eligible (cycling through
+        # A controllable state with more than CHOICE_LIMIT
+        # toggle values isn't simple-control eligible (cycling through
         # many discrete options isn't a usable single-click
         # affordance). With no other eligible state, the entity is
         # NotSupported.
@@ -328,7 +328,7 @@ class TestOneClickFindController(BaseTestCase):
         )
         _add_controller( many_values )
 
-        self.assertIsNone( OneClickControlService().get_simple_control_for_entity( entity = entity ))
+        self.assertIsNone( SimpleControlService().get_simple_control_for_entity( entity = entity ))
 
 
 def _status_data( state, controller, value = None ):
@@ -364,7 +364,7 @@ class TestSimpleControlFromStatusData(BaseTestCase):
         )
         state = _make_state( entity, state_type, role, value_range_str = value_range_str )
         controller = _add_controller( state )
-        return OneClickControlService().get_simple_control(
+        return SimpleControlService().get_simple_control(
             entity = entity,
             entity_state_status_data_list = [ _status_data( state, controller, value ) ],
         )
@@ -454,7 +454,7 @@ class TestSimpleControlFromStatusData(BaseTestCase):
             sensor_response_list = [],
             controller_data_list = [],
         )
-        self.assertIsNone( OneClickControlService().get_simple_control(
+        self.assertIsNone( SimpleControlService().get_simple_control(
             entity = entity,
             entity_state_status_data_list = [ status_data ],
         ))
@@ -475,7 +475,7 @@ class TestSimpleControlForViews(BaseTestCase):
         )
         EntityStateDelegation.objects.create( entity_state = state, delegate_entity = area )
 
-        control = OneClickControlService().get_simple_control_for_entity( entity = area )
+        control = SimpleControlService().get_simple_control_for_entity( entity = area )
         self.assertEqual( control.controller, controller )
 
     def test_lookup_on_loaded_status_data_issues_no_queries(self):
@@ -494,7 +494,7 @@ class TestSimpleControlForViews(BaseTestCase):
                 entities = entities,
             )
 
-        service = OneClickControlService()
+        service = SimpleControlService()
         with self.assertNumQueries( 0 ):
             for entity in entities:
                 control = service.get_simple_control(

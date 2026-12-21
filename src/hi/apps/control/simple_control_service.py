@@ -12,7 +12,7 @@ from .transient_models import ControllerOutcome, SimpleControl
 logger = logging.getLogger(__name__)
 
 
-class OneClickControlService:
+class SimpleControlService:
     """Answers "for this entity, what would a single control action
     do?" and runs that action. Whether and where the action is offered
     is the caller's decision.
@@ -23,9 +23,9 @@ class OneClickControlService:
     further queries."""
 
     # Toggling cycles through ``EntityState.toggle_values()``. Past a
-    # certain length the cycle stops being a usable one-click
-    # affordance, so we cap discrete one-click eligibility here.
-    ONE_CLICK_CHOICE_LIMIT = 3
+    # certain length the cycle stops being a usable single action, so
+    # we cap discrete simple-control eligibility here.
+    CHOICE_LIMIT = 3
 
     def get_simple_control(
             self,
@@ -93,14 +93,13 @@ class OneClickControlService:
 
     def _is_toggle_eligible( self, entity_state : EntityState ) -> bool:
         """A state is toggle-eligible when it has a non-empty
-        ``toggle_values`` list within ``ONE_CLICK_CHOICE_LIMIT``.
+        ``toggle_values`` list within ``CHOICE_LIMIT``.
         States outside this range exist (continuous sensors, large
-        discrete enums) but don't have a meaningful one-click
-        affordance."""
+        discrete enums) but don't have a meaningful single action."""
         toggle_values = entity_state.toggle_values()
         if not toggle_values:
             return False
-        if len( toggle_values ) > self.ONE_CLICK_CHOICE_LIMIT:
+        if len( toggle_values ) > self.CHOICE_LIMIT:
             return False
         return True
 

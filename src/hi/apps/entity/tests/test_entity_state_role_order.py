@@ -60,7 +60,7 @@ class TestEntityStateRoleOrdering(BaseTestCase):
         # A separate instance with its own override map produces a
         # different resolved order — locks in that the class is
         # parameterizable for future parallel use cases (icon-status
-        # selection, one-click controller selection).
+        # selection, simple-control controller selection).
         alt = EntityStateRoleOrdering(
             default_order = DEFAULT_ENTITY_STATE_ROLE_ORDER,
             overrides = {

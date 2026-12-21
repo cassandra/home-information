@@ -594,7 +594,7 @@ class LocationItemTapTestCase(SyncViewTestCase):
         return response.json()['insert'][self.POPOVER_ID]
 
 
-@patch('hi.apps.control.one_click_control_service.ControllerManager')
+@patch('hi.apps.control.simple_control_service.ControllerManager')
 class TestLocationItemStatusView(LocationItemTapTestCase):
     """What a tap on a location item shows. A tap never runs a control."""
 
@@ -658,7 +658,7 @@ class TestLocationItemStatusView(LocationItemTapTestCase):
         self.assertEqual(self.client.post(self.entity_url('location_item_status')).status_code, 405)
 
 
-@patch('hi.apps.control.one_click_control_service.ControllerManager')
+@patch('hi.apps.control.simple_control_service.ControllerManager')
 class TestLocationItemControlView(LocationItemTapTestCase):
     """Running the control offered in the popover."""
 

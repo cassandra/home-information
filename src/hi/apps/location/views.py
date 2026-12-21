@@ -13,7 +13,7 @@ import hi.apps.common.antinode as antinode
 
 from hi.apps.attribute.view_mixins import AttributeEditViewMixin
 from hi.apps.attribute.edit_response_renderer import AttributeEditResponseRenderer
-from hi.apps.control.one_click_control_service import OneClickControlService
+from hi.apps.control.simple_control_service import SimpleControlService
 from hi.apps.entity.models import Entity
 from hi.apps.entity.view_mixins import EntityViewMixin
 from hi.apps.monitor.status_display_manager import StatusDisplayManager
@@ -192,7 +192,7 @@ class LocationItemStatusView( View, LocationViewMixin, EntityViewMixin ):
 
         # A tap never acts directly: an entity with a simple control
         # first offers it, beside the item, along with its status.
-        simple_control = OneClickControlService().get_simple_control_for_entity(
+        simple_control = SimpleControlService().get_simple_control_for_entity(
             entity = entity,
         )
         if simple_control:
@@ -230,7 +230,7 @@ class LocationItemControlView( View, LocationViewMixin, EntityViewMixin ):
             raise BadRequest( 'Only entities have a control.' )
 
         entity = self.get_entity( request, entity_id = item_id )
-        service = OneClickControlService()
+        service = SimpleControlService()
         simple_control = service.get_simple_control_for_entity( entity = entity )
         if not simple_control:
             raise BadRequest( 'Entity has no control.' )

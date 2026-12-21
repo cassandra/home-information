@@ -2,7 +2,7 @@ import logging
 
 from django.test import TestCase
 
-from hi.apps.control.one_click_control_service import OneClickControlService
+from hi.apps.control.simple_control_service import SimpleControlService
 from hi.apps.entity.enums import EntityStateRole
 from hi.apps.entity.models import EntityState
 from hi.services.hass.hass_converter import HassConverter
@@ -53,10 +53,10 @@ def _roles_by_state_name(entity):
 class TestInsteonSecondaryChannelRoles(TestCase):
     """Multi-channel Insteon devices (KeypadLinc) report each button as
     its own HA state numbered by ``insteon_group``; group 1 is the
-    device's load. Buttons get SECONDARY_ON_OFF so one-click and status
+    device's load. Buttons get SECONDARY_ON_OFF so simple control and status
     choices favor the load."""
 
-    def test_keypad_buttons_are_secondary_and_one_click_targets_the_load(self):
+    def test_keypad_buttons_are_secondary_and_simple_control_targets_the_load(self):
         entity = HassConverter.create_models_for_hass_device(
             hass_device=_device(_keypad_states()),
             add_alarm_events=False,
@@ -66,7 +66,7 @@ class TestInsteonSecondaryChannelRoles(TestCase):
         self.assertEqual(roles['Keypadlinc On Off 71 83 8B Main'], EntityStateRole.ON_OFF)
         self.assertEqual(roles['Keypadlinc On Off 71 83 8B Button A'], EntityStateRole.SECONDARY_ON_OFF)
         self.assertEqual(roles['Keypadlinc On Off 71 83 8B Button B'], EntityStateRole.SECONDARY_ON_OFF)
-        controller = OneClickControlService().get_simple_control_for_entity(entity=entity).controller
+        controller = SimpleControlService().get_simple_control_for_entity(entity=entity).controller
         self.assertEqual(controller.integration_name, 'switch.keypadlinc_on_off_71_83_8b_main')
 
     def test_buttons_keep_default_role_without_a_group_one_state(self):
