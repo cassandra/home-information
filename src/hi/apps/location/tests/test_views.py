@@ -1,20 +1,20 @@
 import logging
-from unittest.mock import patch, Mock
+from unittest.mock import patch
 
 from django.urls import reverse
 
 from hi.apps.attribute.enums import AttributeType, AttributeValueType
 from hi.apps.collection.models import Collection
 from hi.apps.control.models import Controller
-from hi.apps.control.one_click_control_service import (
-    OneClickNotSupported,
-)
+from hi.apps.control.transient_models import ControllerOutcome
 from hi.apps.common.svg_models import SvgViewBox
 from hi.apps.entity.models import Entity, EntityState
+from hi.apps.location.enums import LocationViewType
 from hi.apps.location.location_manager import LocationManager
 from hi.apps.location.models import Location, LocationAttribute, LocationView
-from hi.apps.location.views import LocationViewView
-from hi.enums import ViewDataPriority, ViewType
+from hi.apps.location.views import LocationItemControlView, LocationViewView
+from hi.apps.monitor.status_display_manager import StatusDisplayManager
+from hi.enums import ItemType, ViewDataPriority, ViewType
 from hi.integrations.models import LocationExternalReference
 from hi.testing.base_test_case import BaseTestCase, MockRequest
 from hi.testing.view_test_base import SyncViewTestCase, AsyncViewTestCase, DualModeViewTestCase
@@ -547,61 +547,39 @@ class TestLocationViewEditModeViewGet(AsyncViewTestCase):
         self.assertEqual(response.status_code, 404)
 
 
-class TestLocationItemStatusView(SyncViewTestCase):
-    """
-    Tests for LocationItemStatusView - demonstrates one-click control and fallback behavior.
-    This view executes one-click control based on LocationViewType or falls back to status modals.
-    """
+class LocationItemTapTestCase(SyncViewTestCase):
+    """A location with a view of each type, a light with a control, and
+    a collection."""
+
+    POPOVER_ID = 'hi-entity-control-popover'
 
     def setUp(self):
         super().setUp()
-        
-        # Create test location and location views
         self.location = Location.objects.create(
             name='Test Location',
             svg_fragment_filename='test.svg',
             svg_view_box_str='0 0 100 100'
         )
-        
-        self.automation_view = LocationView.objects.create(
-            location=self.location,
-            name='Automation View',
-            location_view_type_str='AUTOMATION',
-            svg_view_box_str='0 0 100 100',
-            svg_rotate=0.0,
-            order_id=1
-        )
-        
-        self.default_view = LocationView.objects.create(
-            location=self.location,
-            name='Default View',
-            location_view_type_str='DEFAULT',
-            svg_view_box_str='0 0 100 100',
-            svg_rotate=0.0,
-            order_id=2
-        )
-
-        self.information_view = LocationView.objects.create(
-            location=self.location,
-            name='Information View',
-            location_view_type_str='information',
-            svg_view_box_str='0 0 100 100',
-            svg_rotate=0.0,
-            order_id=3
-        )
-        
-        # Create test entity with controllable state
+        self.views = {
+            view_type: LocationView.objects.create(
+                location=self.location,
+                name=f'{view_type.label} View',
+                location_view_type_str=str(view_type),
+                svg_view_box_str='0 0 100 100',
+                svg_rotate=0.0,
+                order_id=idx,
+            )
+            for idx, view_type in enumerate(LocationViewType)
+        }
         self.entity = Entity.objects.create(
             name='Test Light',
             entity_type_str='LIGHT'
         )
-        
         self.entity_state = EntityState.objects.create(
             entity=self.entity,
             entity_state_type_str='ON_OFF',
             name='Power State'
         )
-        
         self.controller = Controller.objects.create(
             name='Light Switch',
             entity_state=self.entity_state,
@@ -609,364 +587,200 @@ class TestLocationItemStatusView(SyncViewTestCase):
             integration_id='test_integration',
             integration_name='test_switch'
         )
-        
-        # Create collection for fallback testing
         self.collection = Collection.objects.create(
             name='Test Collection',
             collection_type_str='ROOM',
             collection_view_type_str='MAIN'
         )
 
-    @patch('hi.apps.control.one_click_control_service.ControllerManager')
-    def test_view_parameters_required_for_automation_view(self, mock_controller_manager):
-        """Test that view_parameters are required for AUTOMATION view processing."""
-        from hi.enums import ItemType
-        from hi.apps.control.transient_models import ControllerOutcome
-        
-        # Mock at the system boundary - the controller manager
-        mock_manager = Mock()
-        mock_controller_manager.return_value = mock_manager
-        mock_manager.do_control.return_value = ControllerOutcome(
-            controller=self.controller,
-            new_value='ON',
-            error_list=[]
-        )
-        
-        # Set up automation view context (this test verifies the flow works with proper setup)
+    def use_view(self, view_type):
         session = self.client.session
         session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.automation_view.id
+        session['location_view_id'] = self.views[view_type].id
         session.save()
-        
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        
-        response = self.client.get(url)
-        
-        # Should successfully execute control and return SVG attribute update response  
+
+    def entity_url(self, url_name, entity=None):
+        html_id = ItemType.ENTITY.html_id((entity or self.entity).id)
+        return reverse(url_name, kwargs={'html_id': html_id})
+
+    def popover_html(self, response):
         self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertIn('setAttributes', data)
+        return response.json()['insert'][self.POPOVER_ID]
 
-    @patch('hi.apps.control.one_click_control_service.ControllerManager')
-    def test_automation_view_with_controllable_entity_executes_control(self, mock_controller_manager):
-        """Test that AUTOMATION view executes control for entity with controllable states."""
-        from hi.enums import ItemType
-        from hi.apps.control.transient_models import ControllerOutcome
-        
-        # Mock at the system boundary - the controller manager
-        mock_manager = Mock()
-        mock_controller_manager.return_value = mock_manager
-        mock_manager.do_control.return_value = ControllerOutcome(
-            controller=self.controller,
-            new_value='ON',
-            error_list=[]
-        )
-        
-        # Set up automation view context
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.automation_view.id
-        session.save()
-        
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        
-        response = self.client.get(url)
-        
-        # Should successfully execute control and return SVG attribute update response
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertIn('setAttributes', data)
 
-    def test_one_click_control_entity_not_found(self):
-        """Test handling of nonexistent entity."""
-        from hi.enums import ItemType
-        html_id = ItemType.ENTITY.html_id(99999)  # Nonexistent entity
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        
-        response = self.client.get(url)
-        # EntityViewMixin raises Http404 for nonexistent entities
-        self.assertEqual(response.status_code, 404)
+@patch('hi.apps.control.one_click_control_service.ControllerManager')
+class TestLocationItemStatusView(LocationItemTapTestCase):
+    """What a tap on a location item shows. A tap never runs a control."""
 
-    def test_falls_back_to_status_modal_when_entity_has_no_controllable_states(self):
-        """Test fallback to status modal when entity has no controllable state matching LocationViewType."""
-        from hi.enums import ItemType
-        
-        # Create entity with no controllers
-        uncontrollable_entity = Entity.objects.create(
-            name='Sensor Only',
-            entity_type_str='SENSOR'
-        )
-        
-        # Add state but no controllers
+    def assertRedirectsToStatus(self, response, entity=None):
+        self.assertEqual(response.status_code, 302)
+        expected_url = reverse('entity_status', kwargs={'entity_id': (entity or self.entity).id})
+        self.assertEqual(response.url, expected_url)
+
+    def test_tap_on_controllable_entity_offers_control_in_popover(self, mock_controller_manager):
+        for view_type in LocationViewType:
+            if not view_type.offers_entity_control:
+                continue
+            with self.subTest(view_type=view_type):
+                self.use_view(view_type)
+                html = self.popover_html(self.client.get(self.entity_url('location_item_status')))
+
+                self.assertIn(self.entity.name, html)
+                self.assertIn(self.entity_url('location_item_control'), html)
+                self.assertIn(reverse('entity_status', kwargs={'entity_id': self.entity.id}), html)
+                self.assertIn(f'data-item-html-id="{self.entity.html_id}"', html)
+        mock_controller_manager.return_value.do_control.assert_not_called()
+
+    def test_tap_on_entity_without_control_routes_to_status(self, mock_controller_manager):
+        sensor = Entity.objects.create(name='Sensor Only', entity_type_str='SENSOR')
         EntityState.objects.create(
-            entity=uncontrollable_entity,
-            entity_state_type_str='TEMPERATURE',
-            name='Temperature Reading'
+            entity=sensor, entity_state_type_str='TEMPERATURE', name='Temperature Reading',
         )
-        
-        # Set up automation view context
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.automation_view.id
-        session.save()
-        
-        html_id = ItemType.ENTITY.html_id(uncontrollable_entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        
-        response = self.client.get(url)
-        
-        # Should fall back to entity status modal
-        self.assertEqual(response.status_code, 302)
-        expected_url = reverse('entity_status', kwargs={'entity_id': uncontrollable_entity.id})
-        self.assertEqual(response.url, expected_url)
+        self.use_view(LocationViewType.DEFAULT)
 
-    def test_collection_always_redirects_to_collection_view(self):
-        """Test that collections always redirect to collection view (no one-click control)."""
-        from hi.enums import ItemType
-        html_id = ItemType.COLLECTION.html_id(self.collection.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        response = self.client.get(url)
+        response = self.client.get(self.entity_url('location_item_status', entity=sensor))
 
-        self.assertEqual( response.status_code, 200 )
-        data = response.json()
-        expected_url = reverse('collection_view', kwargs={'collection_id': self.collection.id})
-        self.assertEqual(data['location'], expected_url)
+        self.assertRedirectsToStatus(response, entity=sensor)
 
-    def test_unknown_item_type_returns_400(self):
-        """Test that unknown item types return BadRequest."""
-        url = reverse('location_item_status', kwargs={'html_id': 'hi-unknown-1'})
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, 400)
+    def test_long_press_routes_to_status_in_every_view(self, mock_controller_manager):
+        for view_type in LocationViewType:
+            self.use_view(view_type)
+            for truthy in ['1', 'true', 'yes', 'on']:
+                with self.subTest(view_type=view_type, long_press=truthy):
+                    response = self.client.get(
+                        self.entity_url('location_item_status') + f'?long_press={truthy}')
+                    self.assertRedirectsToStatus(response)
+        mock_controller_manager.return_value.do_control.assert_not_called()
 
-    def test_invalid_item_id_returns_400(self):
-        """Test that invalid item IDs return BadRequest."""
-        url = reverse('location_item_status', kwargs={'html_id': 'invalid-format'})
-        response = self.client.get(url)
-        self.assertEqual(response.status_code, 400)
+    def test_long_press_false_is_a_tap(self, mock_controller_manager):
+        self.use_view(LocationViewType.DEFAULT)
+        response = self.client.get(self.entity_url('location_item_status') + '?long_press=false')
+        self.popover_html(response)
 
-    def test_post_not_allowed(self):
-        """Test that POST requests are not allowed."""
-        from hi.enums import ItemType
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        response = self.client.post(url)
-        self.assertEqual(response.status_code, 405)
-
-    def test_default_view_type_skips_service_and_redirects_to_status(self):
-        """Test that DEFAULT LocationViewType skips OneClickControlService and redirects to status."""
-        from hi.enums import ItemType
-        
-        # Set up DEFAULT view context
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.default_view.id
-        session.save()
-        
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        
-        response = self.client.get(url)
-        
-        # Should redirect directly to entity status for DEFAULT view type
-        self.assertEqual(response.status_code, 302)
-        expected_url = reverse('entity_status', kwargs={'entity_id': self.entity.id})
-        self.assertEqual(response.url, expected_url)
-
-    @patch('hi.apps.control.one_click_control_service.ControllerManager')
-    def test_automation_view_calls_service_for_entity_control(self, mock_controller_manager):
-        """Test that AUTOMATION LocationViewType calls OneClickControlService for entity control."""
-        from hi.enums import ItemType
-        from hi.apps.control.transient_models import ControllerOutcome
-        
-        # Mock at the system boundary - the controller manager
-        mock_manager = Mock()
-        mock_controller_manager.return_value = mock_manager
-        mock_manager.do_control.return_value = ControllerOutcome(
-            controller=self.controller,
-            new_value='ON',
-            error_list=[]
-        )
-        
-        # Set up automation view context
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.automation_view.id
-        session.save()
-        
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        
-        response = self.client.get(url)
-        
-        # Should successfully execute control and return SVG attribute update response
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertIn('setAttributes', data)
-
-    def test_long_press_bypasses_one_click_in_automation_view(self):
-        """Long-press gesture (``?long_press=1``) in an AUTOMATION view
-        must bypass the one-click control branch and redirect to the
-        entity status modal — the gesture's whole purpose is reaching
-        status when a tap would otherwise toggle the device."""
-        from hi.enums import ItemType
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.automation_view.id
-        session.save()
-
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-
-        response = self.client.get(url + '?long_press=1')
-
-        self.assertEqual(response.status_code, 302)
-        expected_url = reverse('entity_status', kwargs={'entity_id': self.entity.id})
-        self.assertEqual(response.url, expected_url)
-
-    def test_long_press_no_op_in_non_automation_view(self):
-        """In a non-AUTOMATION view, a tap already routes to status, so
-        ``?long_press=1`` should be a harmless no-op (same response)."""
-        from hi.enums import ItemType
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.default_view.id
-        session.save()
-
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-
-        response = self.client.get(url + '?long_press=1')
-
-        self.assertEqual(response.status_code, 302)
-        expected_url = reverse('entity_status', kwargs={'entity_id': self.entity.id})
-        self.assertEqual(response.url, expected_url)
-
-    def test_information_view_tap_redirects_to_entity_edit(self):
+    def test_information_view_tap_redirects_to_entity_edit(self, mock_controller_manager):
         """An INFORMATION view routes a plain entity tap to the edit
-        (details/config) modal even though the entity has states — where
-        a DEFAULT view would show status."""
-        from hi.enums import ItemType
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.information_view.id
-        session.save()
+        (details/config) modal, even for an entity with a control."""
+        self.use_view(LocationViewType.INFORMATION)
 
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-
-        response = self.client.get(url)
+        response = self.client.get(self.entity_url('location_item_status'))
 
         self.assertEqual(response.status_code, 302)
         expected_url = reverse('entity_edit', kwargs={'entity_id': self.entity.id})
         self.assertEqual(response.url, expected_url)
 
-    def test_information_view_long_press_redirects_to_status(self):
-        """Long-press is the escape hatch in an INFORMATION view: it
-        bypasses the edit modal and reaches entity status."""
-        from hi.enums import ItemType
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.information_view.id
-        session.save()
+    def test_information_view_tap_redirects_to_edit_even_without_states(self, mock_controller_manager):
+        stateless_entity = Entity.objects.create(name='Decorative Marker', entity_type_str='OTHER')
+        self.use_view(LocationViewType.INFORMATION)
 
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-
-        response = self.client.get(url + '?long_press=1')
-
-        self.assertEqual(response.status_code, 302)
-        expected_url = reverse('entity_status', kwargs={'entity_id': self.entity.id})
-        self.assertEqual(response.url, expected_url)
-
-    def test_information_view_tap_redirects_to_edit_even_without_states(self):
-        """The INFORMATION branch short-circuits to the edit modal before
-        the status route, so it applies regardless of whether the entity
-        has states (a stateless entity would otherwise also reach edit,
-        but via the status view's own fallback -- this confirms the
-        INFORMATION branch itself owns the routing)."""
-        from hi.enums import ItemType
-        stateless_entity = Entity.objects.create(
-            name='Decorative Marker',
-            entity_type_str='OTHER',
-        )
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.information_view.id
-        session.save()
-
-        html_id = ItemType.ENTITY.html_id(stateless_entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-
-        response = self.client.get(url)
+        response = self.client.get(self.entity_url('location_item_status', entity=stateless_entity))
 
         self.assertEqual(response.status_code, 302)
         expected_url = reverse('entity_edit', kwargs={'entity_id': stateless_entity.id})
         self.assertEqual(response.url, expected_url)
 
-    @patch('hi.apps.control.one_click_control_service.ControllerManager')
-    def test_long_press_param_truthy_variants_all_bypass(self, mock_controller_manager):
-        """The view consumes ``long_press`` via ``str_to_bool``, so any
-        truthy variant (``true``, ``yes``, ``on``) bypasses one-click;
-        falsy variants (``false``, missing) keep the one-click path."""
-        from hi.enums import ItemType
-        from hi.apps.control.transient_models import ControllerOutcome
-        mock_manager = Mock()
-        mock_controller_manager.return_value = mock_manager
-        mock_manager.do_control.return_value = ControllerOutcome(
-            controller=self.controller,
-            new_value='ON',
-            error_list=[]
-        )
+    def test_entity_not_found(self, mock_controller_manager):
+        url = reverse('location_item_status', kwargs={'html_id': ItemType.ENTITY.html_id(99999)})
+        self.assertEqual(self.client.get(url).status_code, 404)
 
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.automation_view.id
-        session.save()
-
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
+    def test_collection_always_redirects_to_collection_view(self, mock_controller_manager):
+        html_id = ItemType.COLLECTION.html_id(self.collection.id)
         url = reverse('location_item_status', kwargs={'html_id': html_id})
-
-        for truthy in ['1', 'true', 'yes', 'on']:
-            response = self.client.get(url + f'?long_press={truthy}')
-            self.assertEqual(
-                response.status_code, 302,
-                f'long_press={truthy!r} should bypass one-click',
-            )
-
-        # ``false`` is the canonical falsy variant; verify one-click path runs.
-        response = self.client.get(url + '?long_press=false')
-        self.assertEqual(
-            response.status_code, 200,
-            'long_press=false should NOT bypass one-click',
-        )
-
-    @patch('hi.apps.location.views.OneClickControlService')
-    def test_automation_view_handles_unsupported_exception(self, mock_service_class):
-        """Test that OneClickNotSupported falls back to status modal."""
-        from hi.enums import ItemType
-        
-        # Mock service to raise unsupported exception - this is legitimate boundary testing
-        mock_service = Mock()
-        mock_service_class.return_value = mock_service
-        mock_service.execute_one_click_control.side_effect = OneClickNotSupported("No controllable states")
-        
-        # Set up automation view context
-        session = self.client.session
-        session['view_type'] = str(ViewType.LOCATION_VIEW)
-        session['location_view_id'] = self.automation_view.id
-        session.save()
-        
-        html_id = ItemType.ENTITY.html_id(self.entity.id)
-        url = reverse('location_item_status', kwargs={'html_id': html_id})
-        
         response = self.client.get(url)
-        
-        # Should still redirect to entity status (graceful fallback)
-        self.assertEqual(response.status_code, 302)
-        expected_url = reverse('entity_status', kwargs={'entity_id': self.entity.id})
-        self.assertEqual(response.url, expected_url)
+
+        self.assertEqual(response.status_code, 200)
+        expected_url = reverse('collection_view', kwargs={'collection_id': self.collection.id})
+        self.assertEqual(response.json()['location'], expected_url)
+
+    def test_unknown_item_type_returns_400(self, mock_controller_manager):
+        url = reverse('location_item_status', kwargs={'html_id': 'hi-unknown-1'})
+        self.assertEqual(self.client.get(url).status_code, 400)
+
+    def test_invalid_item_id_returns_400(self, mock_controller_manager):
+        url = reverse('location_item_status', kwargs={'html_id': 'invalid-format'})
+        self.assertEqual(self.client.get(url).status_code, 400)
+
+    def test_post_not_allowed(self, mock_controller_manager):
+        self.assertEqual(self.client.post(self.entity_url('location_item_status')).status_code, 405)
+
+
+@patch('hi.apps.control.one_click_control_service.ControllerManager')
+class TestLocationItemControlView(LocationItemTapTestCase):
+    """Running the control offered in the popover."""
+
+    def setUp(self):
+        super().setUp()
+        self.use_view(LocationViewType.DEFAULT)
+
+    def outcome(self, new_value, error_list=None):
+        return ControllerOutcome(
+            controller=self.controller, new_value=new_value, error_list=error_list or [],
+        )
+
+    def post_value(self, value):
+        data = {} if value is None else {'value': value}
+        return self.client.post(self.entity_url('location_item_control'), data)
+
+    def test_sends_the_posted_value_and_confirms(self, mock_controller_manager):
+        # Both values are sent as given, whichever one the current
+        # state would make the computed target.
+        do_control = mock_controller_manager.return_value.do_control
+        for value in ['on', 'off']:
+            with self.subTest(value=value):
+                do_control.return_value = self.outcome(value)
+                with patch.object(StatusDisplayManager, 'add_entity_state_value_override') as mock_override:
+                    response = self.post_value(value)
+
+                html = self.popover_html(response)
+                self.assertEqual(do_control.call_args.kwargs['control_value'], value)
+                self.assertEqual(do_control.call_args.kwargs['controller'], self.controller)
+                mock_override.assert_called_once_with(
+                    entity_state=self.entity_state, override_value=value,
+                )
+                self.assertIn('setAttributes', response.json())
+                self.assertIn('data-close-after-ms', html)
+                self.assertIn(f': {value.capitalize()}', html, 'shows the new state')
+
+    def test_rejects_values_the_control_cannot_set(self, mock_controller_manager):
+        for value in ['dim', '', None]:
+            with self.subTest(value=value):
+                self.assertEqual(self.post_value(value).status_code, 400)
+        mock_controller_manager.return_value.do_control.assert_not_called()
+
+    def test_integration_errors_show_plain_message_in_popover(self, mock_controller_manager):
+        raw_error = "HTTPConnectionPool(host='ha', port=8123): Max retries exceeded"
+        mock_controller_manager.return_value.do_control.return_value = self.outcome(
+            None, error_list=[raw_error],
+        )
+        with patch.object(StatusDisplayManager, 'add_entity_state_value_override') as mock_override:
+            response = self.post_value('on')
+
+        html = self.popover_html(response)
+        self.assertIn(LocationItemControlView.CONTROL_FAILED_MESSAGE, html)
+        self.assertNotIn('HTTPConnectionPool', html)
+        self.assertNotIn('data-close-after-ms', html)
+        self.assertNotIn('setAttributes', response.json())
+        mock_override.assert_not_called()
+
+    def test_exceptions_show_plain_message_in_popover(self, mock_controller_manager):
+        mock_controller_manager.return_value.do_control.side_effect = RuntimeError('No connector.')
+
+        html = self.popover_html(self.post_value('on'))
+
+        self.assertIn(LocationItemControlView.CONTROL_FAILED_MESSAGE, html)
+        self.assertNotIn('No connector.', html)
+
+    def test_entity_without_control_returns_400(self, mock_controller_manager):
+        sensor = Entity.objects.create(name='Sensor Only', entity_type_str='SENSOR')
+        url = self.entity_url('location_item_control', entity=sensor)
+        self.assertEqual(self.client.post(url, {'value': 'on'}).status_code, 400)
+
+    def test_collection_returns_400(self, mock_controller_manager):
+        html_id = ItemType.COLLECTION.html_id(self.collection.id)
+        url = reverse('location_item_control', kwargs={'html_id': html_id})
+        self.assertEqual(self.client.post(url, {'value': 'on'}).status_code, 400)
+
+    def test_get_not_allowed(self, mock_controller_manager):
+        self.assertEqual(self.client.get(self.entity_url('location_item_control')).status_code, 405)
 
 
 class TestLocationEditViewDataPriority(SyncViewTestCase):

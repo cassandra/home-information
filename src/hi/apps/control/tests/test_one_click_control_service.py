@@ -205,9 +205,9 @@ class TestOneClickFindController(BaseTestCase):
         picked = OneClickControlService().get_simple_control_for_entity( entity = entity ).controller
         self.assertEqual( picked, controller )
 
-    def test_execute_one_click_toggles_on_to_off_through_full_pipeline(self):
+    def test_execute_toggles_on_to_off_through_full_pipeline(self):
         # End-to-end glue test: a controllable ON_OFF state whose
-        # latest sensor reading is "on" should one-click to "off" via
+        # latest sensor reading is "on" should toggle to "off" via
         # get_simple_control_for_entity → _create_simple_control →
         # ControllerManager.do_control.
         # Mocks at the integration boundary (do_control) and at the
@@ -253,7 +253,10 @@ class TestOneClickFindController(BaseTestCase):
                     return_value = mock_integration_manager ), \
              patch.object( StatusDisplayManager, '_get_latest_sensor_responses_helper',
                            return_value = { sensor: [ latest_response ] } ):
-            outcome = OneClickControlService().execute_one_click_control( entity = entity )
+            service = OneClickControlService()
+            outcome = service.execute_simple_control(
+                simple_control = service.get_simple_control_for_entity( entity = entity ),
+            )
 
         # do_control received the toggle target value derived from the
         # current "on" sensor reading.
@@ -266,7 +269,7 @@ class TestOneClickFindController(BaseTestCase):
         self.assertEqual( outcome.new_value, 'off' )
         self.assertEqual( outcome.controller, controller )
 
-    def test_execute_one_click_picks_first_value_when_no_sensor_history(self):
+    def test_execute_picks_first_value_when_no_sensor_history(self):
         # When there's no sensor history the current value is unknown
         # and _determine_control_value falls through to
         # toggle_values()[0]. End-to-end: pipeline still dispatches.
@@ -299,7 +302,10 @@ class TestOneClickFindController(BaseTestCase):
                     return_value = mock_integration_manager ), \
              patch.object( StatusDisplayManager, '_get_latest_sensor_responses_helper',
                            return_value = {} ):
-            outcome = OneClickControlService().execute_one_click_control( entity = entity )
+            service = OneClickControlService()
+            outcome = service.execute_simple_control(
+                simple_control = service.get_simple_control_for_entity( entity = entity ),
+            )
 
         call_kwargs = mock_integration_controller.do_control.call_args.kwargs
         self.assertEqual( call_kwargs[ 'hi_control_value' ], first_toggle )
@@ -406,6 +412,37 @@ class TestSimpleControlFromStatusData(BaseTestCase):
         )
         self.assertEqual( control.target_value, 'heat_cool' )
         self.assertEqual( control.action_label, 'Change to Heat Cool' )
+
+    def test_current_label_names_reported_value_or_unknown(self):
+        reported = self._simple_control(
+            EntityType.WALL_SWITCH, EntityStateType.ON_OFF, EntityStateRole.ON_OFF, 'on',
+        )
+        unreported = self._simple_control(
+            EntityType.WALL_SWITCH, EntityStateType.ON_OFF, EntityStateRole.ON_OFF, None,
+        )
+        self.assertEqual( reported.current_label, 'On' )
+        self.assertEqual( unreported.current_label, SimpleControl.UNKNOWN_VALUE_LABEL )
+
+    def test_with_target_value_keeps_a_settable_value_even_if_not_the_computed_one(self):
+        # The user may act on a popover shown before the state changed:
+        # the value they were shown is sent, not a recomputed one.
+        control = self._simple_control(
+            EntityType.WALL_SWITCH, EntityStateType.ON_OFF, EntityStateRole.ON_OFF, 'on',
+        )
+        requested = control.with_target_value( 'on' )
+        self.assertEqual( requested.target_value, 'on' )
+        self.assertEqual( requested.controller, control.controller )
+        self.assertEqual( control.target_value, 'off' )
+
+    def test_with_target_value_rejects_values_the_action_cannot_set(self):
+        control = self._simple_control(
+            EntityType.LIGHT, EntityStateType.LIGHT_DIMMER, EntityStateRole.LIGHT_DIMMER,
+            '40', value_range_str = json.dumps({ 'min': 0, 'max': 100 }),
+        )
+        for value in [ '40', 'on', '', None ]:
+            with self.assertRaises( ValueError, msg = repr( value )):
+                control.with_target_value( value )
+        self.assertEqual( control.with_target_value( '100' ).target_value, '100' )
 
     def test_state_without_controller_is_skipped(self):
         entity = Entity.objects.create(

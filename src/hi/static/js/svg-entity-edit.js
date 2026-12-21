@@ -19,14 +19,14 @@
 
     var API_EDIT_LOCATION_ITEM_POSITION_URL = '/location/edit/item/position';
 
-    /* Non-edit mode: request the status view for the location item
-       (of the given SVG data type) under the event target. Returns
-       whether the event targeted such an item.
+    /* Non-edit mode: request what a tap on the location item (of the
+       given SVG data type) under the event target shows: its status,
+       its control popover, or its details, as the server decides.
+       Returns whether the event targeted such an item.
 
-       ``isLongPress`` reports the gesture-based escape hatch out of a
-       view-type-specific tap behavior (e.g., AUTOMATION's one-click
-       control). The server decides what to surface; we just signal
-       that the gesture happened. */
+       ``isLongPress`` reports the gesture-based escape hatch, which
+       always leads to the status view. We just signal that the
+       gesture happened. */
     function requestItemStatus( event, svgDataType, isLongPress ) {
         var group = Hi.svgUtils.findItemGroup( event.target, svgDataType );
         if ( ! group ) { return false; }

@@ -12,16 +12,6 @@ from .transient_models import ControllerOutcome, SimpleControl
 logger = logging.getLogger(__name__)
 
 
-class OneClickNotSupported(Exception):
-    """Raised when an entity has no one-click control target."""
-    pass
-
-
-class OneClickError(Exception):
-    """Raised when a one-click control attempt fails."""
-    pass
-
-
 class OneClickControlService:
     """Answers "for this entity, what would a single control action
     do?" and runs that action. Whether and where the action is offered
@@ -86,12 +76,6 @@ class OneClickControlService:
             controller = simple_control.controller,
             control_value = simple_control.target_value,
         )
-
-    def execute_one_click_control( self, entity : Entity ) -> ControllerOutcome:
-        simple_control = self.get_simple_control_for_entity( entity = entity )
-        if not simple_control:
-            raise OneClickNotSupported( f'No one-click target for {entity}' )
-        return self.execute_simple_control( simple_control = simple_control )
 
     def _create_simple_control( self, status_data : EntityStateStatusData ) -> SimpleControl:
         entity_state = status_data.entity_state

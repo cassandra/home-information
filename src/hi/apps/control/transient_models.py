@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import List, Optional
 
 from django.urls import reverse
@@ -51,6 +51,7 @@ class SimpleControl:
     state's latest reported value, or None when it has not reported."""
 
     GENERIC_ACTION_LABEL = 'Toggle'
+    UNKNOWN_VALUE_LABEL = 'Unknown'
 
     controller     : Controller
     current_value  : Optional[ str ]
@@ -72,3 +73,18 @@ class SimpleControl:
         if not target_label or target_label[ 0 ].isdigit():
             return self.GENERIC_ACTION_LABEL
         return f'Change to {target_label}'
+
+    @property
+    def current_label(self) -> str:
+        if self.current_value is None:
+            return self.UNKNOWN_VALUE_LABEL
+        return EntityStateValue.to_display_label( self.current_value )
+
+    def with_target_value( self, target_value : str ) -> 'SimpleControl':
+        """This control, set to send ``target_value`` instead: the value a
+        user was shown, which may no longer be the computed target if the
+        state has since changed. Raises ValueError unless it is a value
+        the action can set."""
+        if target_value not in self.entity_state.toggle_values():
+            raise ValueError( f'Not a value this control can set: {target_value!r}' )
+        return replace( self, target_value = target_value )

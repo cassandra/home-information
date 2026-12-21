@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 from typing import Any
 
@@ -12,11 +13,7 @@ import hi.apps.common.antinode as antinode
 
 from hi.apps.attribute.view_mixins import AttributeEditViewMixin
 from hi.apps.attribute.edit_response_renderer import AttributeEditResponseRenderer
-from hi.apps.control.one_click_control_service import (
-    OneClickControlService,
-    OneClickError,
-    OneClickNotSupported,
-)
+from hi.apps.control.one_click_control_service import OneClickControlService
 from hi.apps.entity.models import Entity
 from hi.apps.entity.view_mixins import EntityViewMixin
 from hi.apps.monitor.status_display_manager import StatusDisplayManager
@@ -187,70 +184,36 @@ class LocationItemStatusView( View, LocationViewMixin, EntityViewMixin ):
 
         location_view_id = request.view_parameters.location_view_id
         location_view = LocationView.objects.get( id = location_view_id )
+        location_view_type = location_view.location_view_type
 
-        # ``long_press`` signals that the gesture-based escape hatch was
-        # used. It is the universal route back to the status modal: in
-        # AUTOMATION a tap fires one-click control, and in INFORMATION a
-        # tap opens the entity edit modal, so the long-press is the only
-        # way operators have to reach status / history / edit in those
-        # views. The JS doesn't dictate which view to surface -- it just
-        # reports the gesture -- and the server picks the route.
+        # ``long_press`` reports the gesture-based escape hatch: it always
+        # opens the status modal, whatever a tap would do. The JS only
+        # reports the gesture; the server picks the route.
         # ``str_to_bool`` tolerates ``1``/``true``/``yes``/``on``/etc.
         # and returns False for a missing param.
         long_press = str_to_bool( request.GET.get( 'long_press' ) )
+        if long_press:
+            return self._entity_status_response( request = request, entity = entity )
 
         # INFORMATION views default an entity tap to the edit (details /
-        # config) modal even when the entity has states, where DEFAULT /
-        # SECURITY would show status.
-        if ( not long_press
-             and location_view.location_view_type == LocationViewType.INFORMATION ):
-            return self._entity_edit_response(
-                request = request,
-                entity = entity,
-            )
+        # config) modal even when the entity has states.
+        if location_view_type == LocationViewType.INFORMATION:
+            return self._entity_edit_response( request = request, entity = entity )
 
-        if ( long_press
-             or location_view.location_view_type not in [ LocationViewType.AUTOMATION ] ):
-            return self._entity_status_response(
-                request = request,
+        # A tap never acts directly: an entity with a simple control
+        # first offers it, beside the item, along with its status.
+        if location_view_type.offers_entity_control:
+            simple_control = OneClickControlService().get_simple_control_for_entity(
                 entity = entity,
             )
-        try:
-            logger.debug( f'Trying one-click: {entity}' )
-            controller_outcome = OneClickControlService().execute_one_click_control(
-                entity = entity,
-            )
-            if controller_outcome.has_errors:
-                raise OneClickError(
-                    ' '.join( controller_outcome.error_list )
+            if simple_control:
+                return self.entity_control_popover_response(
+                    request = request,
+                    entity = entity,
+                    simple_control = simple_control,
                 )
 
-            status_display_manager = StatusDisplayManager()
-            override_sensor_value = controller_outcome.new_value
-            status_display_manager.add_entity_state_value_override(
-                entity_state = controller_outcome.controller.entity_state,
-                override_value = override_sensor_value,
-            )
-            return self.get_entity_svg_update_response( entity = entity )
-
-        except OneClickNotSupported:
-            return self._entity_status_response(
-                request = request,
-                entity = entity,
-            )
-            
-        except OneClickError as e:
-            # Fall back to status modal when one-click control is not supported
-            logger.warning( f'One-click control failed: {e}' )
-            return antinode.modal_from_template(
-                request = request,
-                template_name = 'modals/internal_error.html',
-                context = {
-                    'modal_title': entity.name,
-                    'error_message': str(e),
-                },
-                status = 500,
-            )
+        return self._entity_status_response( request = request, entity = entity )
 
     def _entity_status_response( self, request : HttpRequest, entity : Entity ):
         url = reverse( 'entity_status', kwargs = { 'entity_id': entity.id } )
@@ -261,6 +224,71 @@ class LocationItemStatusView( View, LocationViewMixin, EntityViewMixin ):
         return HttpResponseRedirect( url )
             
         
+
+class LocationItemControlView( View, LocationViewMixin, EntityViewMixin ):
+    """Runs the simple control offered in an entity's control popover,
+    sending the value the user was shown."""
+
+    # Integrations report failures as technical detail (often exception
+    # text), which goes to the log; the popover gets plain language.
+    CONTROL_FAILED_MESSAGE = (
+        'The change could not be made. Check that the device and its'
+        ' integration are reachable, then try again.'
+    )
+
+    def post(self, request, *args, **kwargs):
+        try:
+            ( item_type, item_id ) = ItemType.parse_from_dict( kwargs )
+        except ValueError:
+            raise BadRequest( 'Bad item id.' )
+        if item_type != ItemType.ENTITY:
+            raise BadRequest( 'Only entities have a control.' )
+
+        entity = self.get_entity( request, entity_id = item_id )
+        service = OneClickControlService()
+        simple_control = service.get_simple_control_for_entity( entity = entity )
+        if not simple_control:
+            raise BadRequest( 'Entity has no control.' )
+        try:
+            simple_control = simple_control.with_target_value( request.POST.get( 'value' ))
+        except ValueError as e:
+            raise BadRequest( str( e ))
+
+        try:
+            controller_outcome = service.execute_simple_control( simple_control = simple_control )
+        except Exception as e:
+            logger.exception( f'Control failed for {entity}: {e}' )
+            controller_outcome = None
+        else:
+            if controller_outcome.has_errors:
+                logger.warning( f'Control failed for {entity}: {controller_outcome.error_list}' )
+
+        if ( controller_outcome is None ) or controller_outcome.has_errors:
+            return self.entity_control_popover_response(
+                request = request,
+                entity = entity,
+                simple_control = simple_control,
+                error_message = self.CONTROL_FAILED_MESSAGE,
+            )
+
+        # Polling could otherwise briefly show the old value: see
+        # ControllerView for why the override is needed.
+        StatusDisplayManager().add_entity_state_value_override(
+            entity_state = simple_control.entity_state,
+            override_value = controller_outcome.new_value,
+        )
+        return self.entity_control_popover_response(
+            request = request,
+            entity = entity,
+            simple_control = dataclasses.replace(
+                simple_control,
+                current_value = controller_outcome.new_value,
+            ),
+            is_done = True,
+            set_attributes_map = self.get_entity_svg_set_attributes_map( entity = entity ),
+        )
+
+
 class LocationEditView( HiModalView, LocationViewMixin, AttributeEditViewMixin ):
     """
     This view uses a dual response pattern:
