@@ -118,8 +118,8 @@ Execute standardized issue creation with proper templates:
 
 ## Integration with Planning Workflows
 
-### **Multi-Issue Breakdown** (from `/plan` command)
-When `/plan` recommends splitting work into multiple issues:
+### **Multi-Issue Breakdown** (from `/investigate` command)
+When `/investigate` recommends splitting work into multiple issues:
 ```bash
 # Create related issues in sequence
 /createissue feature "Weather alerts core system"
@@ -178,7 +178,6 @@ If `gh issue create` fails:
 - Validate template file existence
 
 **Command Integration:**
-- Integrates with `/plan` for multi-issue strategies
 - Supports `/investigate` issue splitting recommendations
 - Prepares for `/pickup` workflow execution
 

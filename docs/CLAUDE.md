@@ -6,19 +6,20 @@ This file provides AI-specific guidance for Claude Code when working with this r
 
 In all code we write, we strive for extremely well factored code. We are thoughtful about responsibility boundaries, encapsulation, readability and maintainability. We do not write the first code we can think of to solve the problem - we find a well factored version that does the job.  We avoid assumptions and seek clarification and verification before acting.
 
+Improving the factoring of the code we touch is part of every change, not a separate refactoring activity (see Implementation Principles in `docs/dev/workflow/workflow-guidelines.md`).
+
 ## Custom Command Ecosystem
 
 This project has extensive custom commands for workflow automation. Use them proactively:
 
-### Strategic & Planning Commands
-- **`/plan 123`** - Strategic work breakdown and issue planning
-- **`/design 123`** - Design phase with HTML mockups and interaction docs
+### Issue Stage Commands
+Stages and shared steps: `docs/dev/workflow/issue-workflow.md`.
+- **`/investigate 123`** - Refine requirements, informed by the code; decide scope and next step
+- **`/design 123 [ui|arch]`** - UI design with HTML mockup, or data and module architecture
+- **`/pickup 123`** - Check readiness, create branch, propose phased work breakdown
+- **`/implement 123`** - Implement an approved work breakdown hands-off, to PR-ready
+- **`/execute 123`** - Issue to PR end to end, user involved at final review
 - **`/createissue type "title"`** - Create GitHub issues with proper templates
-
-### Development Execution Commands
-- **`/execute 123`** - Complete issue-to-PR orchestration with sub-agent coordination
-- **`/pickup 123`** - Issue assignment and branch setup
-- **`/investigate 123`** - Deep codebase analysis and implementation planning
 
 ### Quality & Maintenance Commands
 - **`/commit "message"`** - Smart commits following project standards
@@ -31,7 +32,6 @@ This project has extensive custom commands for workflow automation. Use them pro
 
 ### Specialized Commands
 - **`/debug "issue"`** - AI-assisted debugging and troubleshooting
-- **`/refactor Class`** - Expert refactoring planning
 - **`/release 1.2.3`** - Complete release process automation
 - **`/icon "concept"`** - Find existing icon or create new one
 
@@ -77,7 +77,7 @@ This project has extensive custom commands for workflow automation. Use them pro
 - **Use project templates** for Issues and follow those in `.github/ISSUE_TEMPLATE/*`
 
 ### Workflow Integration
-- **Start with commands** - use `/execute 123` for standard workflows
+- **Start with commands** - `/investigate` and `/pickup` for supervised work, `/execute 123` for hands-off work
 - **Use individual commands** for precise control or unusual cases
 - **Follow command guidance** - they reference authoritative documentation
 - **Trust the process** - commands implement project best practices

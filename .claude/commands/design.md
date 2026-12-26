@@ -1,102 +1,85 @@
 ---
-allowed-tools: Bash, Read, Write, TodoWrite, Grep, Glob
-description: Design planning and HTML mockup creation for GitHub issues
-argument-hint: "[issue-number]"
+allowed-tools: Bash, Read, Write, TodoWrite, Grep, Glob, Task
+description: Design the UI or the data and module architecture for a GitHub issue
+argument-hint: "[issue-number] [ui|arch]"
 ---
 
-Design planning and HTML mockup creation for GitHub issue #$0:
+# Design for GitHub issue #$0
 
-## Design Phase Process
+Settle how issue #$0 should be shaped before planning the work. There are two modes:
 
-Execute design-focused work session for planning and mockup creation:
+- **ui**: layout, interaction and visual design, with an HTML mockup
+- **arch**: data model, module responsibilities and the interfaces between them
 
-1. **Use TodoWrite to plan design phases** - Track design workflow steps
-   - Read `docs/CLAUDE.md` for AI-specific guidance and development philosophy
-   - Follow design workflow in `docs/dev/workflow/design-workflow.md`
-   - Focus on well-factored design solutions
+This is interactive: present decisions and alternatives, and converge with the user before posting. It does not create a branch or write production code.
 
-2. **Read GitHub issue completely** - Understand design requirements:
-   - Use `gh issue view $0` to read issue description and all comments
-   - Identify visual and UX requirements
-   - Understand user needs and interaction goals
-   - Note any existing design discussion or wireframes
+## Workflow
 
-3. **Orient to design task context** - Review relevant codebase:
-   - Search for existing similar UI components or patterns
-   - Review current styling and design patterns
-   - Understand technical constraints and framework capabilities
-   - Identify reusable components or templates
+1. **Load context.** Read `docs/dev/workflow/issue-workflow.md` and `docs/dev/workflow/design-workflow.md`. Use TodoWrite to track the steps.
 
-4. **Create design decision questions** - Before starting mockups:
-   - What are the key layout and visual hierarchy decisions?
-   - What interaction patterns should be used?
-   - How should this integrate with existing UI patterns?
-   - What are the responsive design requirements?
-   - What accessibility considerations need addressing?
-   - Are there specific branding or style guidelines to follow?
-   - What are the performance constraints for the design?
+2. **Read the issue** per "Reading an Issue", including any earlier stage outputs.
 
-5. **Ask clarifying questions** - Get design direction before mockup creation:
-   - Present the design decision questions for clarification
-   - Understand priorities and constraints
-   - Clarify any ambiguous UX requirements
-   - Confirm target user experience goals
+3. **Choose the mode.** Use `$1` if given. Otherwise use the "Next Step" of the requirements comment, or judge from the issue using the design criteria in "Assessing Readiness". If both modes are needed, say so and ask which comes first (usually arch, since the UI depends on the data it presents).
 
-6. **Create HTML mockup** - After design decisions are clarified:
-   - Build interactive HTML mockup in `data/design/issue-$0/mockup.html`
-   - Use existing CSS patterns and component styles where possible
-   - Focus on layout, interaction patterns, and visual hierarchy
-   - Make mockup interactive to demonstrate user flows
-   - Ensure mockup works across different screen sizes
+4. **Check requirements readiness** per "Assessing Readiness". If requirements gaps call for `/investigate`, stop and say so. Ask about a few material gaps directly.
 
-7. **Iterate on mockup design** - Refine before moving to documentation:
-   - Test mockup functionality and user experience
-   - Validate against design requirements
-   - Ensure consistency with existing design patterns
-   - Get feedback and iterate as needed
-   - Finalize mockup before proceeding to interaction docs
+5. **Run the mode's steps** (below).
 
-8. **Create interaction documentation** - After mockup is finalized:
-   - Document in `data/design/issue-$0/interaction-patterns.md`
-   - Specify user interaction flows and behaviors
-   - Define component states and transitions
-   - Document accessibility patterns and requirements
-   - Specify responsive behavior across breakpoints
+6. **Post the design** after the user agrees with it, per "Posting Stage Output". End the comment with the next step: `/pickup` or `/execute`.
 
-9. **Create design summary** - Comprehensive deliverable:
-   - Document in `data/design/issue-$0/design-summary.md`
-   - Summarize key design decisions and rationale
-   - Document component specifications
-   - Include implementation guidance for developers
-   - Note any dependencies or technical requirements
+## UI Mode
 
-10. **Post design deliverables to GitHub issue** - Share for review:
-    - Attach HTML mockup file to GitHub issue
-    - Post interaction patterns as issue comment
-    - Post design summary as issue comment
-    - Mark as ready for stakeholder review and approval
+1. **Orient.** Find existing similar components, templates and styles to reuse. Read `docs/dev/frontend/frontend-guidelines.md` and `docs/dev/frontend/style-guidelines.md`.
 
-**Design Workflow Integration:**
-- Creates deliverables in `data/design/issue-{number}/` (git ignored)
-- Separates design phase from implementation phase
-- Provides comprehensive design specifications for implementation
-- Follows design patterns established in project
+2. **Ask the design questions** before building anything: layout and hierarchy, interaction patterns, fit with existing UI, responsive and touch behavior, accessibility.
 
-**Design Phase Goals:**
-- Create visual and interactive specifications
-- Resolve UX and design decisions before implementation
-- Provide clear guidance for implementation phase
-- Enable design review and approval process
+3. **Build an interactive HTML mockup** at `data/design/issue-$0/mockup.html`, using existing CSS patterns where possible. Iterate with the user until it is final.
 
-**Key Design Principles:**
-- Iterate and finalize HTML mock before interaction docs
-- Make design decisions explicit and documented
-- Focus on user experience and interaction patterns
-- Ensure consistency with existing design system
+4. **Write the design comment** once the mockup is final:
 
-**Design Target:** GitHub issue #$0
-**Output:** HTML mockup + interaction documentation + design summary
+   ```markdown
+   ## Design: UI (from /design)
 
-**Note:** This is a planning and design task that does not include implementation. The deliverables will guide the separate implementation phase.
+   ### Summary
+   ### Key Decisions
+   (each with its rationale)
+   ### Interaction Patterns
+   (flows, component states and transitions, responsive behavior, accessibility)
+   ### Implementation Notes
+   (components and templates to reuse or create)
+   ```
 
-Begin design planning and mockup creation now.
+   The mockup stays local. Remind the user it is at `data/design/issue-$0/mockup.html` for attaching to the issue.
+
+## Arch Mode
+
+1. **Map the current structure** of the affected area: models and their relationships, which module owns which responsibility, and the dependencies between them. Read `docs/dev/shared/architecture-overview.md`, `docs/dev/shared/data-model.md` and `docs/dev/shared/coding-patterns.md`.
+
+2. **Name the forces.** What about the current structure makes the requirement hard or awkward to meet? This is what the design has to resolve.
+
+3. **Identify the decisions**: entities, relationships and ownership; where responsibilities live (models, managers, services, views); interfaces between modules; data migration; integration boundaries.
+
+4. **Propose alternatives** for each significant decision, with trade-offs and a recommendation. A `backend-dev` or `domain-expert` agent can give an independent second opinion on contested choices. Converge with the user.
+
+5. **Write the design comment**:
+
+   ```markdown
+   ## Design: Architecture (from /design)
+
+   ### Summary
+   ### Current Structure and Forces
+   ### Data Model
+   (fields, relationships, schema and data migrations)
+   ### Module Responsibilities
+   (new, moved or changed)
+   ### Interfaces
+   ### Decisions and Alternatives Considered
+   ### Sequencing Constraints
+   (for example, restructuring before new behavior, migration ordering)
+   ### Not Changing
+   ### Risks
+   ```
+
+   Mermaid diagrams are welcome where they clarify relationships.
+
+**Design target:** GitHub issue #$0

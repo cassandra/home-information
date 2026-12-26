@@ -1,137 +1,46 @@
 ---
 allowed-tools: Bash, Read, Edit, Write, TodoWrite, Grep, Glob, Task
-description: Implement a GitHub issue that has been picked up, stopping at PR-ready state
+description: Implement a picked-up issue's approved work breakdown without pausing between phases, stopping at PR-ready state
 argument-hint: "[issue-number]"
 ---
 
-Implement GitHub issue #$0 following our development standards from `docs/dev/workflow/workflow-guidelines.md`:
+# Implement GitHub issue #$0
 
-## Implementation Process for #$0
+Implement the approved work breakdown for issue #$0, working through every phase without pausing, and stop when the branch is ready for a pull request. This is the hands-off alternative to implementing phase by phase in conversation after `/pickup`.
 
-Execute focused implementation workflow for issue that has already been picked up:
+## Prerequisites
 
-1. **Use TodoWrite to plan implementation steps** - Track the complete implementation workflow
-   - Read `docs/CLAUDE.md` for development philosophy and quality standards
-   - Focus on well-factored solutions following existing patterns
+1. **Load context.** Read `docs/dev/workflow/issue-workflow.md` and `docs/dev/workflow/workflow-guidelines.md`. Use TodoWrite with one item per phase.
 
-2. **Validate prerequisites** - Ensure issue is ready for implementation:
-   ```bash
-   # Verify we're on the correct feature branch (not staging/master)
-   git branch --show-current
-   # Should show: feature/$0-* or bugfix/$0-* etc.
+2. **Check the branch.** The current branch must be this issue's branch (`<type>/$0-*`) with a clean working tree. Run `git pull`. Stop if either check fails.
 
-   # Verify clean working directory
-   git status
-   # Should show: "nothing to commit, working tree clean"
+3. **Load the plan.** Read the issue per "Reading an Issue". The plan is the latest work breakdown comment, as refined by later comments. If the plan was refined in this conversation beyond what the issue shows, post the refined version as a new work breakdown comment first, so the issue records what was built. If there is no work breakdown, stop and recommend `/pickup $0` (or `/execute $0` for hands-off end to end).
 
-   # Verify branch is up to date with remote
-   git pull
-   ```
-   **CRITICAL**: STOP if not on feature branch or if working directory is not clean
+## Phases
 
-3. **Read issue context** - Understand requirements completely:
-   ```bash
-   # Read the full issue including all comments
-   gh issue view $0
-   ```
-   - Understand the problem statement and acceptance criteria
-   - Review any discussion or clarifications in comments
-   - Identify any specific implementation guidance provided
+For each phase in order:
 
-4. **Domain analysis and implementation strategy** - Determine implementation approach:
+1. **Implement** it, following existing patterns and "Implementation Principles" in `workflow-guidelines.md`. For work clearly in one domain, delegate to the matching specialist agent (`backend-dev`, `frontend-dev`, `integration-dev`, `domain-expert`) with the phase's scope and context. Implement mixed work directly.
+2. **Test** it: add or update the tests the phase specifies.
+3. **Check** it: `make lint` (no output), then `make test` (passes).
+4. **Commit** it, following the message standards in `.claude/commands/commit.md`.
 
-   **Read `.claude/agents/general-purpose.md` and apply its investigation approach to:**
-   - **Identify domains involved**: Backend, Frontend, Integration, Domain Logic, etc.
-   - **Assess scope and complexity**: Single domain vs. cross-cutting concerns
-   - **Plan specialist engagement**: Clear domain boundaries vs. ambiguous work
+**Deviations.** If a phase turns out to need something different from the plan, proceed when the difference is in how the phase is built, and record it for the final report. Stop and report when it would change behavior, scope, or the design.
 
-   **Implementation approach decision**:
-   - **FOR CLEAR DOMAIN WORK**: Use Task tool with appropriate specialist agent:
-     - `backend-dev`: Django models, views, managers, database changes
-     - `frontend-dev`: Templates, JavaScript, CSS, UI components
-     - `integration-dev`: External APIs, data sync, third-party integrations
-     - `domain-expert`: Business logic, entity relationships, domain rules
+## Review
 
-   - **FOR AMBIGUOUS/MIXED WORK**: Implement directly following general-purpose principles:
-     - Apply cross-domain search and discovery patterns from general-purpose agent
-     - Use broad codebase exploration techniques
-     - Follow existing patterns and conventions discovered through investigation
-     - Cast wide net first, then narrow focus based on findings
+1. **Run review agents** in parallel, each scoped to its own expertise: `code-quality` and `test-engineer` always; `backend-dev`, `frontend-dev`, `integration-dev` or `domain-expert` according to what changed.
+2. **Address every finding**, or record why one was declined. Commit the fixes.
+3. **Re-run** `make lint` and `make test`. Push the branch.
 
-5. **Implementation phase** - Execute the planned approach:
-   - **If using specialist agents**: Provide clear context and focus areas to the specialist
-   - **If implementing directly**: Follow general-purpose investigation patterns and cross-domain awareness
-   - **Always**: Follow existing code patterns and conventions
-   - **Always**: Implement solution incrementally with frequent validation
-   - **Always**: Add appropriate tests if required
+## Report
 
-6. **Mandatory code review phase** - Ensure quality and compliance:
+Summarize:
+- What each phase delivered
+- Deviations from the plan
+- Review findings and how they were addressed
+- Confirmation that lint and tests pass
 
-   **Always use Task tool with these agents for code review**:
-   - **code-quality agent**: Review architecture, patterns, maintainability, coding standards
-   - **test-engineer agent**: Review test coverage, testing patterns, quality assurance
-
-   **Conditionally use based on implementation scope**:
-   - **backend-dev agent**: If Django models, views, or backend logic was modified
-   - **frontend-dev agent**: If templates, JavaScript, CSS, or UI components were modified
-   - **integration-dev agent**: If external APIs or integration services were modified
-   - **domain-expert agent**: If business logic or domain rules were implemented
-
-   **Review criteria**: All review agents must approve before proceeding to push
-
-7. **Quality assurance** - Ensure PR-ready code quality:
-   ```bash
-   # Run full test suite (must pass)
-   make test
-
-   # Run code quality checks (must pass with no output)
-   make lint
-   ```
-   **CRITICAL**: Fix any test failures or linting issues before proceeding
-
-8. **Final validation** - Verify implementation completeness:
-   - Review changes against issue requirements
-   - Ensure all acceptance criteria are met
-   - Verify no unrelated changes were introduced
-   - Confirm solution follows project patterns
-   - Verify all code review feedback has been addressed
-
-9. **Push implementation** - Make code available for review:
-   ```bash
-   # Add all relevant changes
-   git add .
-
-   # Create descriptive commit message following our standards
-   git commit -m "[Concise description of what was implemented]"
-
-   # Push to remote feature branch
-   git push origin
-   ```
-
-10. **Final status report** - Provide implementation summary:
-    - Summarize what was implemented and approach taken
-    - Note any key files or components modified
-    - Highlight important implementation decisions
-    - Report which agents were used and their feedback
-    - Confirm all tests pass and code is PR-ready
-    - **Instruct user to run `/pr` command to create pull request**
-
-**Critical requirements:**
-- Follow exact standards from `docs/dev/workflow/workflow-guidelines.md`
-- Apply general-purpose agent investigation principles for domain analysis
-- Use adaptive approach: specialist agents for clear domains, direct implementation for ambiguous work
-- MANDATORY code review with code-quality and test-engineer agents
-- MUST pass all tests, linting, and code review before completion
-- NO PR creation - stop at PR-ready state
-- Provide clear handoff to `/pr` command
-
-**Prerequisites:**
-- Issue #$0 must have been picked up with `/pickup` command
-- Feature branch must already exist and be checked out
-- Investigation and planning should already be complete
+Stop here. Do not create the pull request; the user reviews and runs `/pr`.
 
 **Issue to implement:** #$0
-
-**IMPORTANT**: This command stops before PR creation. After completion, user should review the implementation and run `/pr "Title"` to create the pull request.
-
-Begin implementation process now.

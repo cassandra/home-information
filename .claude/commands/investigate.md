@@ -1,89 +1,52 @@
 ---
-allowed-tools: Bash, Read, Edit, TodoWrite, Grep, Glob, Task
-description: Deep investigation and analysis of GitHub issues for implementation planning
+allowed-tools: Bash, Read, Write, TodoWrite, Grep, Glob, Task
+description: Refine an issue's requirements, informed by the code, and decide what it needs next
 argument-hint: "[issue-number]"
 ---
 
-Deep investigation and implementation planning for GitHub issue #$0:
+# Investigate GitHub issue #$0
 
-## Investigation Process for #$0
+Refine what issue #$0 should deliver. Reading the code informs the requirements (what exists today, what it constrains, where the issue is ambiguous against current behavior), but the output is requirements, not an implementation plan.
 
-Perform comprehensive codebase analysis and implementation planning:
+This is interactive: expect to ask questions and iterate with the user before posting. It does not create a branch, write code, or plan phases.
 
-1. **Use TodoWrite to plan investigation phases** - Track analytical work
-   - Read `docs/CLAUDE.md` for AI-specific guidance and sub-agent coordination patterns
-   - Follow development philosophy of well-factored solutions
+## Workflow
 
-2. **Read GitHub issue completely** - Use `gh issue view $0` to understand:
-   - Full issue description and requirements
-   - All comments and discussion history
-   - Labels, assignees, and project context
-   - Related issues or dependencies
+1. **Load context.** Read `docs/dev/workflow/issue-workflow.md`. Use TodoWrite to track the steps.
 
-3. **Codebase research using specialized agents** - Use Task tool with appropriate agents:
-   - **general-purpose agent**: For broad code searches and cross-domain discovery
-   - **domain-expert agent**: For business logic analysis
-   - **backend-dev agent**: For Django model/database analysis
-   - **frontend-dev agent**: For template/UI analysis
-   - **integration-dev agent**: For external API analysis
+2. **Read the issue** per "Reading an Issue", including any earlier stage outputs.
 
-4. **Comprehensive code analysis** - Identify:
-   - Relevant files, classes, and functions
-   - Current implementation patterns
-   - Dependencies and integration points
-   - Existing test coverage
-   - Similar functionality elsewhere in codebase
+3. **Understand current behavior.** Read the code the issue touches far enough to know what exists, what constraints it imposes, and where the issue's wording is ambiguous or conflicts with it. Use agents only when the area is unfamiliar or spans several apps. Do not design the solution.
 
-5. **Design-heavy issue detection** - Check if issue involves both design AND implementation:
-   - Look for requests for "better styling", "improved layout", "enhanced UI"
-   - Identify ambiguous visual requirements
-   - Assess if wireframes/mockups needed
-   - Recommend issue splitting if applicable (per `docs/dev/workflow/workflow-guidelines.md`)
+4. **Identify gaps.** Unstated behavior, edge cases, missing acceptance criteria, conflicts with existing behavior, unclear scope boundaries. Classify each as minor or material per "Assessing Readiness".
 
-6. **Implementation strategy planning** - Following `docs/dev/workflow/workflow-guidelines.md`:
-   - Plan multi-phase approach if complex
-   - Phase 1: Simple, reliable solution addressing core issue
-   - Phase 2+: Advanced optimizations, UX improvements
-   - Identify natural stopping points for review
+5. **Resolve with the user.** Ask the material questions together, proposing an answer where the code suggests one. Iterate until each is resolved or explicitly deferred. State assumptions for minor gaps.
 
-7. **Impact assessment** - Analyze:
-   - Breaking changes potential
-   - Performance implications
-   - Security considerations
-   - Testing requirements
+6. **Decide scope.** Recommend splitting when parts deliver value independently, so that each would be worth having even if the others never happen. Give `/createissue` commands for the split; do not create issues without approval.
 
-8. **Post comprehensive findings to GitHub issue** - Include:
-   - Summary of investigation findings
-   - Detailed implementation approach
-   - Key files/components to be modified
-   - Multi-phase breakdown if applicable
-   - Design/implementation splitting recommendation if needed
-   - If issue splitting recommended, provide specific `/createissue` commands
-   - Questions or concerns requiring clarification
-   - Estimated complexity and timeline
+7. **Decide the next step**, using the design criteria in "Assessing Readiness":
+   - `/design ui`: a UI surface whose layout or interaction is unsettled
+   - `/design arch`: data model or module-structure decisions with real alternatives
+   - `/pickup` (or `/execute`): the shape of the change follows from existing patterns. A brief note of the likely affected areas is useful here; it is not the plan.
 
-9. **Investigation Outcome Recommendations** - Guide next steps based on findings:
-   - **Recommend `/plan` if analysis reveals:**
-     - Multi-phase implementation needed across multiple PRs
-     - Epic-level work requiring issue decomposition
-     - Cross-cutting changes affecting multiple systems
-     - Work breakdown structure needed for complex features
-   - **Recommend `/design` if analysis reveals:**
-     - UI/UX decisions requiring mockups or wireframes
-     - Visual design specifications missing
-     - Interaction patterns need clarification
-     - Ambiguous styling or layout requirements
-   - **Recommend `/execute` if analysis reveals:**
-     - Clear implementation path identified
-     - All technical questions resolved
-     - Requirements well-defined and single-PR scope
-     - Ready for immediate development
-   - **Recommend continued `/investigate` if analysis reveals:**
-     - Additional research domains identified
-     - More technical unknowns discovered
-     - Need for deeper integration analysis
+8. **Post the requirements** after the user agrees with the draft, per "Posting Stage Output":
+
+   ```markdown
+   ## Requirements (from /investigate)
+
+   ### Summary
+   ### Current Behavior
+   ### Requirements
+   ### Acceptance Criteria
+   ### Out of Scope
+   ### Decisions
+   (each resolved question with its answer)
+   ### Assumptions
+   ### Deferred Questions
+   ### Split Recommendation
+   (omit if none)
+   ### Next Step
+   (`/design ui`, `/design arch`, or `/pickup`, with the reason)
+   ```
 
 **Investigation target:** GitHub issue #$0
-**Goal:** Complete technical analysis and implementation roadmap
-
-Begin deep investigation now.

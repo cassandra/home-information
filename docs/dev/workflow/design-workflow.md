@@ -1,32 +1,30 @@
 # Design Workflow
 
 > **Role**: Process Documentation  
-> **Purpose**: Workflow for design-focused issues including UX improvements, UI redesigns, mockups, and wireframes
+> **Purpose**: Workflow for design work on issues, used by `/design` in two modes: **ui** (layout, interaction, mockups) and **arch** (data model, module responsibilities, interfaces)
 
 ## Design Work Documentation Process
 
-When working on design-focused GitHub issues (UX improvements, UI redesigns, mockups, wireframes, interaction design):
+Design settles how an issue should be shaped before its work is broken down (see [Issue Workflow](issue-workflow.md)).
 
-### Local Work Directory Structure
+### Where Design Work Lives
 
-All design work products are kept local and **never committed to the repository**:
+- **Text deliverables** (design summaries, interaction patterns, architecture specifications) are posted as issue comments, which are the source of truth. No local copies are kept.
+- **HTML mockups** are iterated locally and **never committed to the repository**. The user attaches the final version to the issue.
 
 ```bash
-# All design work goes in data/design (git ignored)
+# Mockups go in data/design (git ignored)
 data/design/issue-{number}/
-├── mockup.html                    # Interactive HTML mockups
-├── architecture.md                # Technical architecture docs  
-├── interaction-patterns.md        # UX interaction specifications
-├── design-summary.md              # Executive summary
-└── other-design-artifacts.*       # Additional files as needed
+├── mockup.html                    # Interactive HTML mockup
+└── other-visual-artifacts.*       # Images or diagrams as needed
 ```
 
 ### Design Workflow Process
 
-1. **Create issue subdirectory**: `mkdir -p data/design/issue-{number}`
-2. **Iterate locally**: Create, refine, and iterate on design documents locally
-3. **No repository commits**: Design work products stay local only (`data/` is in .gitignore)
-4. **Post to GitHub issue**: Share stable versions via GitHub issue comments/attachments
+1. **Create issue subdirectory** (UI mode): `mkdir -p data/design/issue-{number}`
+2. **Iterate with the user**: Refine mockups locally and design decisions in conversation
+3. **No repository commits**: Mockups stay local only (`data/` is in .gitignore)
+4. **Post to GitHub issue**: Post the agreed design as an issue comment; the user attaches the final mockup
 
 ### Repository vs GitHub Issue Organization
 
@@ -83,7 +81,7 @@ Ready for stakeholder review and implementation planning.
 ### Design Iteration Workflow
 
 1. **Initial Research**: Analyze current implementation and requirements
-2. **Create Local Workspace**: Set up `data/design/issue-{number}/` directory
+2. **Create Local Workspace** (UI mode): Set up `data/design/issue-{number}/` for mockups
 3. **Design Iteration**: Create and refine mockups and documentation locally
 4. **Checkpoint Reviews**: Post important versions to GitHub issue for feedback
 5. **Final Documentation**: Post complete deliverables when design is stable

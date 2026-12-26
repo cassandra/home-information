@@ -71,6 +71,16 @@ EOF
 )"
 ```
 
+## Implementation Principles
+
+### Improve Factoring as Part of the Change
+
+Refactoring is not a separate activity; it is part of every feature and fix. When code a change touches is structured in a way that makes the change awkward, reshape it rather than layering the change on top:
+
+- Move responsibilities to where they belong, extract the shared piece, rename what no longer describes itself.
+- Keep the reshaping scoped to the code the change touches. Note wider problems found along the way, rather than expanding the change to fix them.
+- When the reshaping is substantial, plan it as its own behavior-preserving phase before the phase that adds behavior, so each can be reviewed on its own terms.
+
 ## Multi-Phase Implementation Strategy
 
 For complex issues involving multiple aspects or trade-offs:
@@ -83,8 +93,8 @@ For complex issues involving multiple aspects or trade-offs:
 
 2. **Implement Incrementally**: Complete phases sequentially  
    - Complete Phase 1 first - ensure issue is FULLY RESOLVED
-   - Commit and push Phase 1 (but don't create PR yet)
-   - Wait for feedback before proceeding to Phase 2
+   - Commit and push each phase (but don't create PR yet)
+   - When implementing interactively, wait for feedback before proceeding to the next phase. `/implement` and `/execute` proceed through an approved plan without pausing.
 
 3. **Communication**: Post investigation findings and phase breakdown to GitHub issue
 
@@ -151,6 +161,7 @@ Both checks must pass before PR creation. Fix all issues first. Run `make lint` 
 See [Release Process](release-process.md) for detailed release procedures.
 
 ## Related Documentation
+- Issue stages and shared command steps: [Issue Workflow](issue-workflow.md)
 - Release procedures: [Release Process](release-process.md)
 - Rollback procedures: [Rollback Process](rollback-process.md)
 - Documentation standards: [Documentation Standards](documentation-standards.md)
