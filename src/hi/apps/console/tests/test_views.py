@@ -910,28 +910,15 @@ class TestEntityVideoMultiPickerView( CameraListTestCase ):
         self.assertEqual( re.findall( r'<span>([^<]*)</span>', response.json()['modal'] ),
                           [ 'Attic', 'Garage', 'Porch' ] )
 
-    def test_shown_cameras_are_checked_when_nothing_is_saved( self ):
+    def test_shown_cameras_are_checked( self ):
         self._assert_checked( shown = [ self.porch ], expected = [ self.porch ] )
         self._assert_checked( shown = [ self.porch, self.attic ],
                               expected = [ self.attic, self.porch ] )
 
-    def test_saved_choice_is_checked_whatever_is_shown( self ):
+    def test_saved_set_does_not_affect_what_is_checked( self ):
         self._apply( self.garage, self.attic )
 
-        self._assert_checked( shown = [ self.porch ], expected = [ self.attic, self.garage ] )
-
-    def test_cameras_no_longer_listed_are_dropped_from_saved_choice( self ):
-        self._apply( self.garage, self.attic )
-        self._remove_camera( self.garage )
-        self._assert_checked( shown = [ self.porch ], expected = [ self.attic ] )
-
-        self._remove_camera( self.attic )
         self._assert_checked( shown = [ self.porch ], expected = [ self.porch ] )
-
-    def _remove_camera( self, entity : Entity ):
-        entity.is_disabled = True
-        entity.save()
-        ConsoleManager()._invalidate_camera_control_cache()
 
     def test_applying_several_opens_multi_stream_view( self ):
         response = self._apply( self.porch, self.attic )
@@ -941,11 +928,14 @@ class TestEntityVideoMultiPickerView( CameraListTestCase ):
         self.assertEqual( self.client.session['multi_stream_entity_ids'],
                           [ self.attic.id, self.porch.id ] )
 
-    def test_applying_one_opens_and_saves_single_view( self ):
+    def test_applying_one_opens_single_view_and_keeps_saved_set( self ):
+        self._apply( self.garage, self.attic )
+
         response = self._apply( self.porch )
 
         self.assertEqual( response.json(), { 'location': self._live_url( self.porch ) } )
-        self.assertEqual( self.client.session['multi_stream_entity_ids'], [ self.porch.id ] )
+        self.assertEqual( self.client.session['multi_stream_entity_ids'],
+                          [ self.attic.id, self.garage.id ] )
 
     def test_selection_limits_are_enforced( self ):
         cameras = [ self._create_camera( f'Yard {idx}' )
@@ -984,3 +974,51 @@ class TestEntityVideoMultiPickerView( CameraListTestCase ):
         ]:
             with self.subTest( url = url ):
                 self.assertIn( f'href="{self._picker_url( *shown )}"', self._get_main_html( url ))
+
+
+class TestEntityVideoGridView( CameraListTestCase ):
+
+    def _save_set( self, *entities : Entity ):
+        session = self.client.session
+        session['multi_stream_entity_ids'] = [ entity.id for entity in entities ]
+        session.save()
+
+    def _assert_goes_to( self, expected : List[ Entity ] ):
+        response = self.async_get( reverse( 'console_entity_video_grid' ))
+        self.assertRedirects( response,
+                              self._multi_url( [ entity.id for entity in expected ] ),
+                              fetch_redirect_response = False )
+
+    def test_goes_to_saved_set( self ):
+        self._save_set( self.porch, self.attic )
+
+        self._assert_goes_to( [ self.attic, self.porch ] )
+
+    def test_goes_to_first_cameras_when_nothing_is_saved( self ):
+        cameras = [ self._create_camera( f'Yard {idx}' )
+                    for idx in range( ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ) ]
+        all_in_order = [ self.attic, self.garage, self.porch ] + cameras
+
+        self._assert_goes_to( all_in_order[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ] )
+
+    def test_removed_cameras_are_dropped_while_two_remain( self ):
+        barn = self._create_camera( 'Barn', is_disabled = True )
+
+        self._save_set( barn, self.porch, self.attic )
+        self._assert_goes_to( [ self.attic, self.porch ] )
+
+        self._save_set( barn, self.porch )
+        self._assert_goes_to( [ self.attic, self.garage, self.porch ] )
+
+    def test_no_cameras_is_not_found( self ):
+        Entity.objects.all().delete()
+
+        self.assertEqual( self.async_get( reverse( 'console_entity_video_grid' )).status_code, 404 )
+
+    def test_button_needs_at_least_two_cameras( self ):
+        grid_link = f'href="{reverse( "console_entity_video_grid" )}"'
+        self.assertContains( self.client.get( self._live_url( self.attic )), grid_link )
+
+        Entity.objects.exclude( id = self.attic.id ).delete()
+        ConsoleManager()._invalidate_camera_control_cache()
+        self.assertNotContains( self.client.get( self._live_url( self.attic )), grid_link )

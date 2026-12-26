@@ -560,8 +560,7 @@
 .video-interface-header {
     border-bottom: 2px solid #e9ecef;
     padding: 0.75rem;
-    margin: -0.75rem -0.75rem 0.75rem -0.75rem;
-    border-radius: 0.5rem 0.5rem 0 0;
+    margin: 0 -0.75rem 0.75rem -0.75rem;
 }
 
 /* Page-specific header backgrounds */
@@ -612,6 +611,7 @@
 
 .video-nav-tabs {
     display: flex;
+    flex-shrink: 0;
     gap: 0;
 }
 
@@ -710,33 +710,36 @@
     border-color: rgba(255, 255, 255, 0.3);
 }
 
-/* An action, not a tab: set apart from the tabs, solid and rounded. */
-.video-header-controls {
+.video-header-title {
     display: flex;
     align-items: center;
     gap: 0.75rem;
+    min-width: 0;
+    margin-right: 1rem;
 }
-.video-interface-header .video-grid-button {
-    padding: 0.5rem 1rem;
-    border: 1px solid var(--white);
-    border-radius: 2rem;
-    background-color: var(--white);
-    color: var(--black);
-    font-size: 0.9rem;
-    font-weight: 600;
+.video-header-title .entity-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
-.video-interface-header .video-grid-button:hover,
-.video-interface-header .video-grid-button:focus {
-    background-color: var(--control-plate-color);
-    color: var(--black);
-    text-decoration: none;
+.video-interface-header .video-select-button {
+    flex-shrink: 0;
+    width: auto;
+    padding: 0.5rem 0.75rem;
+    border-color: rgba(255, 255, 255, 0.75);
+    color: var(--white);
+}
+.video-interface-header .video-select-button:hover,
+.video-interface-header .video-select-button:focus {
+    background-color: rgba(255, 255, 255, 0.2);
+    color: var(--white);
 }
 
 /* Responsive adjustments */
 @media (max-width: 768px) {
-    .video-header-controls {
-        width: 100%;
+    .video-header-title {
+        max-width: 100%;
+        margin-right: 0;
     }
 
     .video-interface-header .d-flex {

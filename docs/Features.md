@@ -86,7 +86,7 @@ Home Information provides comprehensive tools for organizing, monitoring, and co
 ### Frigate and ZoneMinder Camera Integration
 - **Camera positioning** - place camera icons exactly where cameras are located and define the areas they cover
 - **Live stream access** - click on camera icons to view live feeds
-- **Multiple live streams** - use the Grid button in any camera view to choose up to six cameras to watch together
+- **Multiple live streams** - watch up to six cameras together with the side panel's Grid button, and use Select in any camera view to choose which
 - **Event browsing** - review object and motion detection events and recordings
 - **Auto-viewing** - automatically display relevant camera feeds when alarms trigger
 

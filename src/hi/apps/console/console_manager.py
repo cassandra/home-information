@@ -18,6 +18,7 @@ from hi.apps.sense.sensor_response_manager import SensorResponseMixin
 from hi.apps.weather.weather_mixins import WeatherMixin
 
 from .console_helper import ConsoleSettingsHelper
+from .constants import ConsoleConstants
 from .transient_models import CameraControlDisplayData
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,12 @@ class ConsoleManager( Singleton, SettingsMixin, SensorResponseMixin, WeatherMixi
         return [ display_data.entity
                  for display_data in self.get_camera_control_display_list()
                  if display_data.entity.id in entity_ids ]
+
+    def get_default_multi_stream_entities( self ) -> List[ Entity ]:
+        """What the multi-stream view shows when nothing has been chosen."""
+        return [ display_data.entity
+                 for display_data in self.get_camera_control_display_list()
+                 ][ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ]
 
     def _invalidate_camera_control_cache(self):
         """Invalidate cache when entity data changes."""

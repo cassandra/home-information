@@ -20,6 +20,10 @@ urlpatterns = [
           views.EntityVideoMultiView.as_view(),
           name='console_entity_video_multi'),
 
+    path( 'entity/video-grid',
+          views.EntityVideoGridView.as_view(),
+          name='console_entity_video_grid'),
+
     path( 'entity/video-multi/picker/<entity_id_list:shown_entity_ids>',
           views.EntityVideoMultiPickerView.as_view(),
           name='console_entity_video_multi_picker'),

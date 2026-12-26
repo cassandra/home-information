@@ -113,10 +113,29 @@ class EntityVideoMultiView( HiGridView, ConsoleMixin ):
         }
 
 
+class EntityVideoGridView( View, ConsoleMixin ):
+    """
+    Goes to the multi-stream view of the set last applied in this session,
+    or of the first cameras when there is no such set to show.
+    """
+
+    def get( self, request, *args, **kwargs ):
+        entity_list = self.console_manager().get_camera_entities(
+            request.view_parameters.multi_stream_entity_ids )
+        if len( entity_list ) < ConsoleConstants.MULTI_STREAM_MIN_ENTITIES:
+            entity_list = self.console_manager().get_default_multi_stream_entities()
+        if not entity_list:
+            raise Http404( 'No cameras are available.' )
+        return HttpResponseRedirect( reverse(
+            'console_entity_video_multi',
+            kwargs = { 'entity_ids': [ entity.id for entity in entity_list ] },
+        ))
+
+
 class EntityVideoMultiPickerView( HiModalView, ConsoleMixin ):
     """
     Chooses the cameras to show live. The URL holds the entities shown now,
-    which are pre-checked until a choice has been applied in this session.
+    which are pre-checked.
     """
 
     ENTITY_ID_FIELD = 'entity_id'
@@ -126,13 +145,9 @@ class EntityVideoMultiPickerView( HiModalView, ConsoleMixin ):
 
     def get( self, request, *args, **kwargs ):
         console_manager = self.console_manager()
-        selected_entities = (
-            console_manager.get_camera_entities( request.view_parameters.multi_stream_entity_ids )
-            or console_manager.get_camera_entities( kwargs['shown_entity_ids'] )
-        )
         context = {
             'camera_control_display_list': console_manager.get_camera_control_display_list(),
-            'selected_entity_ids': { entity.id for entity in selected_entities },
+            'selected_entity_ids': kwargs['shown_entity_ids'],
             'max_entities': ConsoleConstants.MULTI_STREAM_MAX_ENTITIES,
             'entity_id_field': self.ENTITY_ID_FIELD,
         }
@@ -140,12 +155,11 @@ class EntityVideoMultiPickerView( HiModalView, ConsoleMixin ):
 
     def post( self, request, *args, **kwargs ):
         entity_ids = self._get_chosen_entity_ids( request )
-        request.view_parameters.multi_stream_entity_ids = entity_ids
-        request.view_parameters.to_session( request )
-
-        if len( entity_ids ) == 1:
+        if len( entity_ids ) < ConsoleConstants.MULTI_STREAM_MIN_ENTITIES:
             url = reverse( 'console_entity_video', kwargs = { 'entity_id': entity_ids[0] } )
         else:
+            request.view_parameters.multi_stream_entity_ids = entity_ids
+            request.view_parameters.to_session( request )
             url = reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': entity_ids } )
         return self.redirect_response( request, url )
 

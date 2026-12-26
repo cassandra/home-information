@@ -52,8 +52,8 @@ class ViewParameters:
     # remembered for the session.
     event_history_filter        : EventHistoryFilter = None
 
-    # Cameras last applied from the Grid picker, to pre-check them next
-    # time. Not what is on screen: the URL alone defines that.
+    # Cameras last chosen together in the camera picker, for the side
+    # panel's Grid button. Not what is on screen: the URL alone defines that.
     multi_stream_entity_ids     : List[ int ] = field( default_factory = list )
 
     def __post_init__(self):

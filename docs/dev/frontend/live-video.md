@@ -29,7 +29,7 @@ Recorded clips have no quality choice.
 
 `EntityVideoMultiView` (`console_entity_video_multi`) shows up to `ConsoleConstants.MULTI_STREAM_MAX_ENTITIES` live views at once. Its URL is the only state that defines what is shown, so code that needs the view builds the URL: `reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': [ 3, 7, 12 ] } )`. Ids that are not current cameras are ignored, and tiles follow the side panel's camera order rather than the URL's.
 
-The Grid button in the video panes' shared header opens a picker (`EntityVideoMultiPickerView`) that goes to this view, or to the single-camera pane when one camera is chosen. The last applied choice is kept per session (`ViewParameters.multi_stream_entity_ids`) only to pre-check the picker.
+The Select button in the video panes' shared header opens a picker (`EntityVideoMultiPickerView`), pre-checked with what is shown. It goes to this view, or to the single-camera pane when one camera is chosen. A choice of two or more is kept per session (`ViewParameters.multi_stream_entity_ids`) for the side panel's Grid button (`EntityVideoGridView`), which redirects to this view's URL for that set, or for the first cameras when there is none.
 
 ## Stream Types
 
