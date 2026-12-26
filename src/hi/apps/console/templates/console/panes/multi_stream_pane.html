@@ -1,14 +1,16 @@
 <div class="hi-multi-stream-pane">
     {% include "console/panes/video_interface_header.html" with title="Live Streams" header_class="current-stream" active_tab="live" only %}
 
-    <div class="hi-multi-stream-grid" data-stream-count="{{ entity_list|length }}">
-        {% for entity in entity_list %}
-        <a href="{% url 'console_entity_video' entity.id %}"
-           class="hi-multi-stream-tile hi-video-fill"
-           data-async="#main-content"
-           aria-label="Open {{ entity.name }}">
-            {% include "console/panes/entity_live_view.html" with entity=entity video_quality=video_quality %}
-        </a>
-        {% endfor %}
+    <div class="hi-multi-stream-body">
+        <div class="hi-multi-stream-grid" data-stream-count="{{ entity_list|length }}">
+            {% for entity in entity_list %}
+            <a href="{% url 'console_entity_video' entity.id %}"
+               class="hi-multi-stream-tile hi-video-fill"
+               data-async="#main-content"
+               aria-label="Open {{ entity.name }}">
+                {% include "console/panes/entity_live_view.html" with entity=entity video_quality=video_quality %}
+            </a>
+            {% endfor %}
+        </div>
     </div>
 </div>

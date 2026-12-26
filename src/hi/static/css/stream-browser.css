@@ -760,32 +760,46 @@
     flex-direction: column;
     height: calc(100vh - var(--top-buttons-height) - var(--bottom-buttons-height));
 }
-.hi-multi-stream-grid {
-    --hi-multi-stream-columns: 1;
-    --hi-video-max-height: 100%;
+.hi-multi-stream-body {
     flex: 1;
     min-height: 0;
+    container-type: size;
+    container-name: hi-multi-stream;
+}
+/* The column count is the one that shows 16:9 video largest, which
+   depends on the shape of the space left for the grid. Five or six tiles
+   never drop to one column, where the gain is slight. Browsers without
+   container queries keep the counts set outside them. */
+.hi-multi-stream-grid {
+    --hi-multi-stream-columns: 2;
+    --hi-video-max-height: 100%;
+    height: 100%;
     display: grid;
     gap: 6px;
     grid-template-columns: repeat(var(--hi-multi-stream-columns), minmax(0, 1fr));
     grid-auto-rows: minmax(0, 1fr);
 }
-.hi-multi-stream-grid[data-stream-count="2"],
-.hi-multi-stream-grid[data-stream-count="3"],
-.hi-multi-stream-grid[data-stream-count="4"] {
-    --hi-multi-stream-columns: 2;
+.hi-multi-stream-grid[data-stream-count="1"],
+.hi-multi-stream-grid[data-stream-count="2"] {
+    --hi-multi-stream-columns: 1;
 }
-.hi-multi-stream-grid[data-stream-count="5"],
-.hi-multi-stream-grid[data-stream-count="6"] {
-    --hi-multi-stream-columns: 3;
-}
-@media (orientation: portrait) {
+@container hi-multi-stream (min-aspect-ratio: 16/9) {
     .hi-multi-stream-grid[data-stream-count="2"] {
-        --hi-multi-stream-columns: 1;
+        --hi-multi-stream-columns: 2;
     }
     .hi-multi-stream-grid[data-stream-count="5"],
     .hi-multi-stream-grid[data-stream-count="6"] {
-        --hi-multi-stream-columns: 2;
+        --hi-multi-stream-columns: 3;
+    }
+}
+@container hi-multi-stream (max-aspect-ratio: 32/27) {
+    .hi-multi-stream-grid[data-stream-count="3"] {
+        --hi-multi-stream-columns: 1;
+    }
+}
+@container hi-multi-stream (max-aspect-ratio: 8/9) {
+    .hi-multi-stream-grid[data-stream-count="4"] {
+        --hi-multi-stream-columns: 1;
     }
 }
 .hi-multi-stream-tile {
