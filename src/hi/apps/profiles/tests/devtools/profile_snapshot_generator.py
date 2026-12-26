@@ -188,7 +188,6 @@ class ProfileSnapshotGenerator:
             for view in location.views.order_by('order_id'):
                 view_dict = {
                     PC.LOCATION_VIEW_FIELD_NAME: view.name,
-                    PC.LOCATION_VIEW_FIELD_TYPE_STR: str(view.location_view_type),
                     PC.LOCATION_VIEW_FIELD_SVG_VIEW_BOX_STR: view.svg_view_box_str,
                     PC.LOCATION_VIEW_FIELD_SVG_STYLE_NAME_STR: str(view.svg_style_name),
                     PC.COMMON_FIELD_SVG_ROTATE: float( view.svg_rotate ),

@@ -10,7 +10,7 @@ from django.db import transaction
 from hi.apps.entity.models import Entity, EntityPosition, EntityPath, EntityView
 from hi.apps.entity.enums import EntityType
 from hi.apps.location.models import Location, LocationView
-from hi.apps.location.enums import LocationViewType, SvgStyleName
+from hi.apps.location.enums import SvgStyleName
 from hi.apps.collection.models import (
     Collection,
     CollectionEntity,
@@ -341,13 +341,6 @@ class ProfileManager:
             for view_data in location_data.get( PC.LOCATION_FIELD_VIEWS, [] ):
                 location_view_name = view_data[PC.LOCATION_VIEW_FIELD_NAME]
                 try:
-                    input_str = view_data[PC.LOCATION_VIEW_FIELD_TYPE_STR]
-                    location_view_type = LocationViewType.from_name( input_str )
-                except (KeyError, ValueError) as e:
-                    logger.error( f'Invalid location_view_type_str: {input_str}: {e}' )
-                    raise ValueError( f'Invalid location_view_type_str {input_str}' )
-                
-                try:
                     input_str = view_data[PC.LOCATION_VIEW_FIELD_SVG_STYLE_NAME_STR]
                     svg_style_name = SvgStyleName.from_name( input_str )
                 except (KeyError, ValueError) as e:
@@ -357,7 +350,6 @@ class ProfileManager:
                 LocationView.objects.create(
                     location = location,
                     name = location_view_name,
-                    location_view_type_str= str( location_view_type ),
                     svg_view_box_str = view_data[PC.LOCATION_VIEW_FIELD_SVG_VIEW_BOX_STR],
                     svg_style_name_str = str(svg_style_name),
                     svg_rotate = Decimal( str(view_data.get(PC.COMMON_FIELD_SVG_ROTATE, 0.0)) ),
@@ -789,16 +781,12 @@ class ProfileManager:
                 try:
                     location_view_name = view_data[PC.LOCATION_VIEW_FIELD_NAME]
                     
-                    input_str = view_data[PC.LOCATION_VIEW_FIELD_TYPE_STR]
-                    location_view_type = LocationViewType.from_name( input_str )
-                    
                     input_str = view_data[PC.LOCATION_VIEW_FIELD_SVG_STYLE_NAME_STR]
                     svg_style_name = SvgStyleName.from_name( input_str )
                     
                     LocationView.objects.create(
                         location = location,
                         name = location_view_name,
-                        location_view_type_str= str( location_view_type ),
                         svg_view_box_str = view_data[PC.LOCATION_VIEW_FIELD_SVG_VIEW_BOX_STR],
                         svg_style_name_str = str(svg_style_name),
                         svg_rotate = Decimal( str(view_data.get(PC.COMMON_FIELD_SVG_ROTATE, 0.0)) ),

@@ -567,8 +567,7 @@
 
 	    // Long-press already dispatched the status request; the
 	    // browser's trailing click on pointer-up must not also fire
-	    // the default action (which in AUTOMATION view would be the
-	    // one-click control).
+	    // the tap action (e.g., opening the control popover).
 	    if ( gSuppressNextClick ) {
 		gSuppressNextClick = false;
 		event.preventDefault();

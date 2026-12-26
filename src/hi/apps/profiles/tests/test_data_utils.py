@@ -37,17 +37,6 @@ class ProfileTestDataGenerator:
         
         return data
     
-    def create_invalid_location_view_types_data(self, profile_type: ProfileType = ProfileType.SINGLE_STORY) -> Dict[str, Any]:
-        """Create profile data with invalid location view type strings."""
-        data = self.load_base_profile_data(profile_type)
-        
-        # Corrupt first location view's type
-        if (data.get('locations') and len(data['locations']) > 0
-                and data['locations'][0].get('views') and len(data['locations'][0]['views']) > 0):
-            data['locations'][0]['views'][0]['location_view_type_str'] = 'INVALID_VIEW_TYPE'
-        
-        return data
-    
     def create_missing_required_fields_data(self, profile_type: ProfileType = ProfileType.SINGLE_STORY) -> Dict[str, Any]:
         """Create profile data with missing required fields."""
         data = self.load_base_profile_data(profile_type)

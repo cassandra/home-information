@@ -5,6 +5,8 @@ from hi.apps.collection.models import Collection, CollectionPath, CollectionPosi
 from hi.apps.common.svg_models import SvgIconItem, SvgPathItem
 from hi.apps.entity.entity_state_role_order import ENTITY_PRIMARY_STATE_ORDERING
 from hi.apps.entity.models import Entity, EntityPosition, EntityPath
+from hi.apps.location.entity_tap_policy import EntityTapPolicy
+from hi.apps.location.position_geometry import PositionGeometry
 from hi.apps.location.svg_item_factory import SvgItemFactory
 from hi.apps.monitor.display_data import EntityStateDisplayData
 from hi.apps.monitor.status_data import EntityStateStatusData
@@ -36,6 +38,7 @@ class LocationViewData:
         # styling updates on this entity's icon.
         self._latest_entity_state_status_data_map = self._get_latest_entity_state_status_data_map()
         self._state_id_map = self._get_state_id_map()
+        self._controllable_entities = self._get_controllable_entities()
         return
 
     def svg_icon_items(self) -> Generator[ SvgIconItem, None, None ]:
@@ -59,6 +62,7 @@ class LocationViewData:
                 position = entity_position,
                 state_id = state_id,
                 svg_status_style = svg_status_style,
+                has_control = bool( entity_position.entity in self._controllable_entities ),
             )
             yield svg_icon_item
             continue
@@ -88,11 +92,18 @@ class LocationViewData:
             else:
                 svg_status_style = None
 
+            if entity_path.entity in self._controllable_entities:
+                control_icon_size = PositionGeometry.default_icon_size(
+                    self.location_view.svg_view_box,
+                )
+            else:
+                control_icon_size = None
             svg_path_item = self._svg_item_factory.create_svg_path_item(
                 item = entity_path.entity,
                 path = entity_path,
                 state_id = state_id,
                 svg_status_style = svg_status_style,
+                control_icon_size = control_icon_size,
             )
             yield svg_path_item
             continue
@@ -105,6 +116,22 @@ class LocationViewData:
             yield svg_path_item
             continue
         return
+
+    def _get_controllable_entities(self):
+        # Entities that get the control cue: those a tap offers a control
+        # for. Works only from the already-loaded status data, which is
+        # absent in edit mode, so edit mode never shows the cue.
+        tap_policy = EntityTapPolicy()
+        controllable_entities = set()
+        for entity, status_data_list in self.entity_to_entity_state_status_data_list.items():
+            tap_control = tap_policy.get_tap_control(
+                entity = entity,
+                entity_state_status_data_list = status_data_list,
+            )
+            if tap_control:
+                controllable_entities.add( entity )
+            continue
+        return controllable_entities
 
     def _get_state_id_map(self):
         # One state id per entity — the primary state's id — so the SVG

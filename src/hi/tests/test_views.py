@@ -40,7 +40,6 @@ class TestStartView(SyncViewTestCase):
         LocationView.objects.create(
             location=location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             svg_style_name_str='DEFAULT'
@@ -90,7 +89,6 @@ class TestHomeView(SyncViewTestCase):
         LocationView.objects.create(
             location=location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             svg_style_name_str='DEFAULT'
@@ -128,7 +126,6 @@ class TestHomeView(SyncViewTestCase):
         LocationView.objects.create(
             location=location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             svg_style_name_str='DEFAULT'
@@ -155,7 +152,6 @@ class TestHomeView(SyncViewTestCase):
         LocationView.objects.create(
             location=location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             svg_style_name_str='DEFAULT'

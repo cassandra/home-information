@@ -32,7 +32,6 @@ class TestEditStartView(SyncViewTestCase):
         self.location_view = LocationView.objects.create(
             location=self.location,
             name='Test View',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0
         )
@@ -325,7 +324,6 @@ class TestReorderItemsView(SyncViewTestCase):
         location_view1 = LocationView.objects.create(
             location=self.location,
             name='View 1', 
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=0
@@ -333,7 +331,6 @@ class TestReorderItemsView(SyncViewTestCase):
         location_view2 = LocationView.objects.create(
             location=self.location,
             name='View 2',
-            location_view_type_str='MAIN', 
             svg_view_box_str='0 0 100 100',
             svg_rotate=0.0,
             order_id=1
@@ -341,7 +338,6 @@ class TestReorderItemsView(SyncViewTestCase):
         location_view3 = LocationView.objects.create(
             location=self.location,
             name='View 3',
-            location_view_type_str='MAIN',
             svg_view_box_str='0 0 100 100', 
             svg_rotate=0.0,
             order_id=2

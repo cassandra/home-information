@@ -1,0 +1,32 @@
+{% load icons %}{% comment %}
+  An entity's control popover, inserted into the popover container and
+  placed beside the item by entity-control-popover.js. ``data-item-html-id``
+  names the item to place it beside; ``data-close-after-ms`` asks for it
+  to close on its own.
+{% endcomment %}<div class="hi-control-popover-content"
+     data-item-html-id="{{ entity.html_id }}"
+     {% if is_done %}data-close-after-ms="1200"{% endif %}>
+  <div class="hi-control-popover-head">
+    <div aria-live="polite"><b>{{ entity.name }}</b>: {{ simple_control.current_label }}</div>
+    <button type="button" class="hi-control-popover-close" aria-label="Close">
+      {% icon "close" %}
+    </button>
+  </div>
+  <div class="hi-control-popover-actions">
+    <form action="{% url 'location_item_control' html_id=entity.html_id %}"
+          method="post" data-async="#{{ popover_id }}">
+      {% csrf_token %}
+      <input type="hidden" name="value" value="{{ simple_control.target_value }}">
+      <button type="submit" class="hi-control-popover-action"
+              data-sending-label="Sending…"
+              {% if is_done %}disabled{% endif %}>
+        {% if is_done %}Done{% else %}{{ simple_control.action_label }}{% endif %}
+      </button>
+    </form>
+    <a class="hi-control-popover-status"
+       href="{% url 'entity_status' entity_id=entity.id %}" data-async="modal">Status</a>
+  </div>
+  {% if error_message %}
+  <div class="hi-control-popover-error" role="alert">{{ error_message }}</div>
+  {% endif %}
+</div>

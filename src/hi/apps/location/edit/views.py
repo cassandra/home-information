@@ -362,7 +362,6 @@ class LocationViewAddView( HiModalView ):
             location_view = LocationManager().create_location_view(
                 location = current_location,
                 name = temp_location_view.name,
-                location_view_type = temp_location_view.location_view_type,
                 svg_style_name = temp_location_view.svg_style_name,
             )
         except ValueError as e:

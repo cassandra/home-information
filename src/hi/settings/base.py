@@ -349,6 +349,8 @@ PIPELINE = {
                 'js/svg-pan-zoom-core.js',
                 'js/svg-entity-edit.js',
                 'js/svg-entity-event-listeners.js',
+                'js/svg-control-badge.js',
+                'js/entity-control-popover.js',
             ),
             'output_filename': 'js/js_hi_grid_content.js',
         },

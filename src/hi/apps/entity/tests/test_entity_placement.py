@@ -286,12 +286,12 @@ class EntityPlacementServiceTests(BaseTestCase):
         self.view_a = LocationView.objects.create(
             location=self.location, name='Kitchen', order_id=1,
             svg_view_box_str='0 0 100 100', svg_rotate=0,
-            svg_style_name_str='COLOR', location_view_type_str='DEFAULT',
+            svg_style_name_str='COLOR',
         )
         self.view_b = LocationView.objects.create(
             location=self.location, name='Living Room', order_id=2,
             svg_view_box_str='0 0 100 100', svg_rotate=0,
-            svg_style_name_str='COLOR', location_view_type_str='DEFAULT',
+            svg_style_name_str='COLOR',
         )
 
         # Two unplaced for 'svc_a', one already placed; one unplaced

@@ -26,6 +26,10 @@ urlpatterns = [
              views.LocationItemStatusView.as_view(), 
              name='location_item_status' ),
 
+    re_path( r'^item/control/(?P<html_id>[\w\-]+)$',
+             views.LocationItemControlView.as_view(),
+             name='location_item_control' ),
+
     path( 'attribute/upload/<int:location_id>', 
           views.LocationAttributeUploadView.as_view(), 
           name='location_attribute_upload'),

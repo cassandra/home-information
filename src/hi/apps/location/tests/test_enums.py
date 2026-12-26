@@ -1,6 +1,6 @@
 import logging
 
-from hi.apps.location.enums import LocationViewType, SvgStyleName
+from hi.apps.location.enums import SvgStyleName
 from hi.testing.base_test_case import BaseTestCase
 
 logging.disable(logging.CRITICAL)
@@ -73,17 +73,6 @@ class TestSvgStyleName(BaseTestCase):
         
     def test_enum_string_conversion_consistency(self):
         """Test enum string representations work correctly for database storage."""
-        # Test LocationViewType string conversion
-        view_types = [LocationViewType.DEFAULT, LocationViewType.AUTOMATION]
-        
-        for view_type in view_types:
-            # String representation should be lowercase of enum name
-            self.assertEqual(str(view_type), view_type.name.lower())
-            
-            # from_name_safe should round-trip correctly
-            converted = LocationViewType.from_name_safe(str(view_type))
-            self.assertEqual(converted, view_type)
-        
         # Test SvgStyleName string conversion
         style_names = [SvgStyleName.COLOR, SvgStyleName.GREYSCALE]
         
@@ -96,10 +85,8 @@ class TestSvgStyleName(BaseTestCase):
             self.assertEqual(converted, style_name)
         
         # Test invalid string handling
-        invalid_view_type = LocationViewType.from_name_safe('INVALID_TYPE')
         invalid_style = SvgStyleName.from_name_safe('INVALID_STYLE')
         
         # Should handle invalid strings gracefully (implementation dependent)
-        self.assertIsNotNone(invalid_view_type)
         self.assertIsNotNone(invalid_style)
         return

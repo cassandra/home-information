@@ -1,10 +1,13 @@
+from typing import Dict
 import urllib.parse
 
 from django.core.exceptions import BadRequest
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
+from django.template.loader import render_to_string
 from django.urls import reverse
 
 import hi.apps.common.antinode as antinode
+from hi.apps.control.transient_models import SimpleControl
 from hi.apps.entity.models import Entity
 from hi.apps.location.location_manager import LocationManager
 from hi.apps.location.models import Location, LocationView
@@ -77,7 +80,43 @@ class LocationViewMixin:
 
     def get_entity_svg_update_response( self, entity : Entity ) -> HttpResponse:
         """ For updating a single entity in the location view via antinode response """
+        return antinode.response(
+            set_attributes_map = self.get_entity_svg_set_attributes_map( entity = entity ),
+        )
 
+    ENTITY_CONTROL_POPOVER_ID = 'hi-entity-control-popover'
+
+    def entity_control_popover_response( self,
+                                         request             : HttpRequest,
+                                         entity              : Entity,
+                                         simple_control      : SimpleControl,
+                                         is_done             : bool                            = False,
+                                         error_message       : str                             = None,
+                                         set_attributes_map  : Dict[ str, Dict[ str, str ]]    = None,
+                                         ) -> HttpResponse:
+        """ Shows the entity's control popover beside its item in the
+        location view: offering the action, confirming it was done
+        (``is_done``), or reporting why it failed (``error_message``).
+        Any ``set_attributes_map`` updates the page in the same response. """
+        popover_html = render_to_string(
+            'location/panes/entity_control_popover.html',
+            {
+                'entity': entity,
+                'simple_control': simple_control,
+                'is_done': is_done,
+                'error_message': error_message,
+                'popover_id': self.ENTITY_CONTROL_POPOVER_ID,
+            },
+            request = request,
+        )
+        return antinode.response(
+            insert_map = { self.ENTITY_CONTROL_POPOVER_ID: popover_html },
+            set_attributes_map = set_attributes_map,
+        )
+
+    def get_entity_svg_set_attributes_map( self, entity : Entity ) -> Dict[ str, Dict[ str, str ]]:
+        """ Attribute updates that show an entity's current status on its
+        location view items, for an antinode ``set_attributes_map``. """
         entity_status_data = StatusDisplayManager().get_entity_status_data(
             entity = entity,
         )
@@ -111,7 +150,5 @@ class LocationViewMixin:
                 }
             set_attributes_map[ path_selector ] = attribute_dict
             continue
-        return antinode.response(
-            set_attributes_map = set_attributes_map,
-        )
+        return set_attributes_map
         

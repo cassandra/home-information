@@ -13,6 +13,7 @@
        transform="rotate({{ svg_rotate_override|default:location_view.svg_rotate }})">
     <defs>
       {% include location_view.svg_style_name.svg_defs_template_name %}
+      {% include "location/panes/svg_control_badge_symbol.html" %}
     </defs>
     <g class="hi-location-view-base">
       {% include_media_template location_view.location.svg_fragment_filename %}
@@ -28,3 +29,8 @@
     </g>
   </svg>
 </div>
+{% comment %}
+  Outside #hi-location-view-main, whose pointer handlers capture events,
+  but inside the main pane, so it leaves with the view.
+{% endcomment %}
+<div id="hi-entity-control-popover" class="hi-control-popover" hidden></div>

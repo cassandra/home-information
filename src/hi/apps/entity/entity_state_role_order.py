@@ -8,10 +8,10 @@ Three module-level instances:
   value represents the entity's visual status (the ``status``
   attribute on the entity's rendered element). Used by rendering
   paths that show one entity element — initial location-view
-  render, full-entity re-render after a one-click action, etc.
+  render, full-entity re-render after a control action, etc.
 - ``ENTITY_CONTROL_STATE_ORDERING`` selects the state targeted by
-  one-click control. Distinct from the visual primary: a light's
-  visual primary is brightness, but the one-click target is its
+  an entity's simple control. Distinct from the visual primary: a
+  light's visual primary is brightness, but the control target is its
   on/off state. The default is intentionally short (just ``ON_OFF``)
   so unrecognized EntityTypes get a safe toggle-or-skip behavior.
 
@@ -234,7 +234,7 @@ ENTITY_PRIMARY_STATE_ORDERING = EntityStateRoleOrdering(
 )
 
 
-# Curated default for one-click control target selection. Each
+# Curated default for simple control target selection. Each
 # entry is a role with universally clear toggle semantics (binary
 # pair, or a min/max-bounded continuous slider). EntityTypes without
 # a specific override fall through this list in order. Binary roles
@@ -259,7 +259,7 @@ ENTITY_CONTROL_STATE_ENTITY_TYPE_OVERRIDES : Dict[ EntityType, List[ EntityState
     # (color bulbs carry LIGHT_BRIGHTNESS on a substate instead). It
     # must precede the default's generic ON_OFF, or a dimmer entity
     # that also has unrelated on/off states (e.g., a keypad dimmer's
-    # buttons) would one-click one of those instead of its light.
+    # buttons) would control one of those instead of its light.
     EntityType.LIGHT              : [ EntityStateRole.LIGHT_ON_OFF,
                                       EntityStateRole.LIGHT_BRIGHTNESS,
                                       EntityStateRole.LIGHT_DIMMER ],

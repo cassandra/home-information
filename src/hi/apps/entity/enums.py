@@ -356,7 +356,7 @@ class EntityStateRole(LabeledEnum):
     LIGHT_ON_OFF                       = ( 'On/Off'              , '' )
 
     # A device's additional on/off channel beyond its own load (e.g., a
-    # keypad's scene buttons). Kept out of one-click and ranked after
+    # keypad's scene buttons). Kept out of simple control and ranked after
     # ON_OFF so the device's load wins role-driven choices.
     SECONDARY_ON_OFF                   = ( 'On/Off'              , '' )
 

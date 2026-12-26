@@ -164,7 +164,6 @@ class TestLocation(BaseTestCase):
         # Create multiple location views
         default_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='DEFAULT',
             name='Default View',
             svg_view_box_str='0 0 50 50',
             svg_rotate=0,
@@ -172,7 +171,6 @@ class TestLocation(BaseTestCase):
         )
         security_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='AUTOMATION',
             name='Automation View',
             svg_view_box_str='0 0 75 75',
             svg_rotate=45,
@@ -204,7 +202,7 @@ class TestLocationView(BaseTestCase):
 
     def test_location_view_enum_property_conversions_complete(self):
         """Test LocationView enum property conversions - comprehensive business logic."""
-        from hi.apps.location.enums import LocationViewType, SvgStyleName
+        from hi.apps.location.enums import SvgStyleName
         
         location = Location.objects.create(
             name='Test Location',
@@ -214,7 +212,6 @@ class TestLocationView(BaseTestCase):
         
         location_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='AUTOMATION',
             name='Automation View',
             svg_view_box_str='0 0 50 50',
             svg_rotate=45,
@@ -222,19 +219,14 @@ class TestLocationView(BaseTestCase):
         )
         
         # Test getter conversions return proper enum objects
-        view_type = location_view.location_view_type
         style_name = location_view.svg_style_name
         
-        self.assertEqual(view_type, LocationViewType.AUTOMATION)
         self.assertEqual(style_name, SvgStyleName.GREYSCALE)
-        self.assertEqual(view_type.label, 'Automation')
         self.assertEqual(style_name.label, 'Grey Scale ')
         
         # Test setter conversions work correctly
-        location_view.location_view_type = LocationViewType.AUTOMATION
         location_view.svg_style_name = SvgStyleName.COLOR
 
-        self.assertEqual(location_view.location_view_type_str, 'automation')
         self.assertEqual(location_view.svg_style_name_str, 'color')
         return
 
@@ -360,7 +352,6 @@ class TestLocationAttribute(BaseTestCase):
         # Create view with different viewbox (zoomed in)
         zoomed_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='AUTOMATION',
             name='Zoomed Automation View',
             svg_view_box_str='100 100 200 200',
             svg_rotate=0,
@@ -370,7 +361,6 @@ class TestLocationAttribute(BaseTestCase):
         # Create view with different viewbox (different aspect ratio)
         wide_view = LocationView.objects.create(
             location=location,
-            location_view_type_str='DEFAULT',
             name='Wide Overview',
             svg_view_box_str='0 150 500 100',
             svg_rotate=0,
@@ -403,15 +393,14 @@ class TestLocationAttribute(BaseTestCase):
         
         # Create views of different types with varied configurations
         views_config = [
-            ('DEFAULT', 'Main View', '0 0 1000 800', 0, 'COLOR'),
-            ('AUTOMATION', 'Automation Zone', '200 200 600 400', 0, 'GREYSCALE'),
+            ('Main View', '0 0 1000 800', 0, 'COLOR'),
+            ('Automation Zone', '200 200 600 400', 0, 'GREYSCALE'),
         ]
         
         created_views = []
-        for i, (view_type, name, viewbox, rotate, style) in enumerate(views_config):
+        for i, (name, viewbox, rotate, style) in enumerate(views_config):
             view = LocationView.objects.create(
                 location=location,
-                location_view_type_str=view_type,
                 name=name,
                 svg_view_box_str=viewbox,
                 svg_rotate=rotate,
@@ -426,8 +415,7 @@ class TestLocationAttribute(BaseTestCase):
         
         # Verify each view maintains its distinct configuration
         for view, expected_config in zip(all_views, views_config):
-            view_type, name, viewbox, rotate, style = expected_config
-            self.assertEqual(view.location_view_type_str, view_type)
+            name, viewbox, rotate, style = expected_config
             self.assertEqual(view.name, name)
             self.assertEqual(view.svg_view_box_str, viewbox)
             self.assertEqual(float(view.svg_rotate), rotate)

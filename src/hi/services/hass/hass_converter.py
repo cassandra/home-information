@@ -955,7 +955,7 @@ class HassConverter:
         channel as its own HA state, numbered by ``insteon_group``;
         group 1 is the device's own load. Any other on/off channel
         (a keypad's scene buttons) is SECONDARY_ON_OFF so that
-        role-driven choices -- one-click target, primary status,
+        role-driven choices -- simple control target, primary status,
         listing order -- favor the load rather than whichever button
         sorts first. Applies only when the device's group-1 state is
         present, so a partially imported device keeps the defaults."""

@@ -33,10 +33,25 @@
 	},
 	snapAngle: function( angle, shiftHeld ) {
 	    return _snapAngle( angle, shiftHeld );
+	},
+	findItemGroup: function( target, svgDataType ) {
+	    return _findItemGroup( target, svgDataType );
 	}
     };
     
     window.Hi.svgUtils = HiSvgUtils;
+
+    /* The location item group (icon or path) of the given SVG data type
+       that contains the target, or null. Looks for the nearest group
+       that is an item, not just the nearest group: an item can contain
+       its own groups (e.g., the control cue's inner icon group), and an
+       event on any of its parts belongs to the item. */
+    function _findItemGroup( target, svgDataType ) {
+	var group = $( target ).closest( 'g[' + Hi.DATA_TYPE_ATTR + ']' );
+	if ( group.length === 0 ) { return null; }
+	if ( group.attr( Hi.DATA_TYPE_ATTR ) !== svgDataType ) { return null; }
+	return group[0];
+    }
 
     function getBaseSvgData( htmlId ) {
 

@@ -8,7 +8,6 @@
       "views": [
         {
           "name": "All",
-          "location_view_type_str": "default",
           "svg_view_box_str": "0 0 2000 2000",
           "svg_style_name_str": "color",
           "svg_rotate": 0.0,
@@ -16,7 +15,6 @@
         },
         {
           "name": "Exterior",
-          "location_view_type_str": "default",
           "svg_view_box_str": "0 40.896860020062064 2000 1912.5205753386745",
           "svg_style_name_str": "color",
           "svg_rotate": 0.0,

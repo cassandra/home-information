@@ -12,6 +12,7 @@
   --primary-color: #177072;
   --on-primary-color: #ffffff;
   --primary-highlight-color: #115354;
+  --control-plate-color: #e3f1f1;
   --secondary-color: #F45F36;
   --on-secondary-color: #ffffff;
   --secondary-highlight-color: #F8AD98;
@@ -1281,6 +1282,127 @@ g[status="health_error"] {
 
 g[hover] {
     filter: drop-shadow(0 0 10px var(--status-hover-color)) !important;
+}
+
+/* Control cue: marks entities whose tap offers a control. Icons sit on a
+ * raised plate with the badge at its corner; areas and lines carry the
+ * same badge. Dimensions are in the icon's own units (see
+ * SvgControlCue), so they scale with the icon. The item's state glow
+ * surrounds the whole unit; the inner .hi-control-icon also glows,
+ * except when dimmed, so a dimmed light stays visibly paler than on. */
+rect.hi-control-plate {
+    fill: var(--control-plate-color);
+    stroke: var(--primary-color);
+    stroke-width: 1.5;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+}
+.hi-control-icon[status="dim"] {
+    filter: none;
+}
+.hi-control-badge-disc {
+    fill: var(--primary-color);
+    stroke: var(--white);
+    stroke-width: 2;
+}
+/* Control popover: placed beside the tapped item by
+ * entity-control-popover.js, in viewport coordinates. Sits below
+ * Bootstrap modals (z-index 1050), which close it when they open. */
+.hi-control-popover {
+    position: fixed;
+    z-index: 1040;
+    width: 250px;
+    max-width: calc(100vw - 8px);
+    background: var(--white);
+    border: 1px solid #999;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+    padding: 10px;
+}
+.hi-control-popover[hidden] {
+    display: none;
+}
+.hi-control-popover-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 0.92rem;
+    margin-bottom: 9px;
+    overflow-wrap: anywhere;
+}
+.hi-control-popover-head > div {
+    flex: 1 1 auto;
+    padding-top: 2px;
+}
+/* Negative margins give the close button a larger touch target than
+ * its icon without growing the header. */
+.hi-control-popover-close {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin: -6px -6px 0 0;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--tertiary-highlight-color);
+    cursor: pointer;
+}
+.hi-control-popover-close:hover {
+    background: #eee;
+    color: var(--black);
+}
+.hi-control-popover-actions {
+    display: flex;
+    gap: 8px;
+}
+.hi-control-popover-actions form {
+    display: flex;
+    flex: 1 1 auto;
+    margin: 0;
+}
+.hi-control-popover-action,
+.hi-control-popover-status {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.hi-control-popover-action {
+    background: var(--primary-color);
+    border: 1px solid var(--primary-highlight-color);
+    color: var(--on-primary-color);
+}
+.hi-control-popover-action:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+.hi-control-popover-status,
+.hi-control-popover-status:hover {
+    background: var(--white);
+    border: 1px solid var(--primary-color);
+    color: var(--primary-color);
+    text-decoration: none;
+}
+.hi-control-popover-error {
+    font-size: 0.82rem;
+    margin-top: 8px;
+    color: var(--error-color);
+}
+.hi-control-badge-glyph {
+    fill: none;
+    stroke: var(--on-primary-color);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .display-only-svg-icon {

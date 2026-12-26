@@ -56,7 +56,7 @@ Home Information provides comprehensive tools for organizing, monitoring, and co
 - **Historical data** - device state change histories and usage patterns
 - **Automated rules** - create rules that raise alerts or run actions when entity states match defined conditions
 
-**Real-world benefit:** Instead of opening a separate app and navigating device lists, you see device status right on your home map and control them in context with a single tap.
+**Real-world benefit:** Instead of opening a separate app and navigating device lists, you see device status right on your home map and control devices in place: tap one to change it or see its status.
 
 <img src="img/screenshots/automation-view-1024x768.png" alt="Automation View Example" width="55%">
 

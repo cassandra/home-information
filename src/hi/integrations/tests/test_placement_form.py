@@ -48,12 +48,12 @@ class PlacementFormParserTests(TestCase):
         self.view_a = LocationView.objects.create(
             location=self.location, name='Kitchen', order_id=1,
             svg_view_box_str='0 0 100 100', svg_rotate=0,
-            svg_style_name_str='COLOR', location_view_type_str='DEFAULT',
+            svg_style_name_str='COLOR',
         )
         self.view_b = LocationView.objects.create(
             location=self.location, name='Living Room', order_id=2,
             svg_view_box_str='0 0 100 100', svg_rotate=0,
-            svg_style_name_str='COLOR', location_view_type_str='DEFAULT',
+            svg_style_name_str='COLOR',
         )
         self.entity_a = Entity.objects.create(
             name='Cam 1', entity_type_str=str(EntityType.CAMERA),
@@ -259,7 +259,7 @@ class PlacementFormParserTests(TestCase):
             new_view = LocationView.objects.create(
                 location=self.location, name='Parser Test', order_id=99,
                 svg_view_box_str='0 0 100 100', svg_rotate=0,
-                svg_style_name_str='COLOR', location_view_type_str='DEFAULT',
+                svg_style_name_str='COLOR',
             )
             instance.create_location_view.return_value = new_view
 

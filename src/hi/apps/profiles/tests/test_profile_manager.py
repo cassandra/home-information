@@ -129,9 +129,6 @@ class TestProfileManager(BaseTestCase):
         # Verify location views have lowercase enum values
         if location_view_count > 0:
             first_location_view = LocationView.objects.first()
-            self.assertEqual(first_location_view.location_view_type_str, 
-                             first_location_view.location_view_type_str.lower(),
-                             "LocationView type should be stored as lowercase")
             self.assertEqual(first_location_view.svg_style_name_str,
                              first_location_view.svg_style_name_str.lower(),
                              "SVG style name should be stored as lowercase")
