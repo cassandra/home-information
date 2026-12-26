@@ -1,0 +1,55 @@
+{% load icons %}
+{% comment %}
+Header shared by the video panes: a title and the Live / Event History tabs.
+A tab that is neither active nor given a URL is shown disabled.
+
+Parameters:
+  title             : Header text.
+  header_class      : Color class for the header.
+  active_tab        : "live" or "event-history".
+  live_url          : Optional URL of the live view.
+  event_history_url : Optional URL of the event history view.
+{% endcomment %}
+<div class="video-interface-header {{ header_class }} mb-3">
+    <div class="d-flex justify-content-between align-items-center">
+        <div class="d-flex align-items-center">
+            <h5 class="entity-title mb-0 mr-3">{{ title }}</h5>
+        </div>
+        <div class="video-nav-tabs" role="tablist">
+            {% if active_tab == "live" %}
+            <span class="video-nav-tab active" role="tab" aria-selected="true">
+                {% icon "video" css_class="hi-icon-left" %}Live
+            </span>
+            {% elif live_url %}
+            <a href="{{ live_url }}"
+               class="video-nav-tab"
+               data-async="#main-content"
+               aria-label="Return to live view"
+               role="tab">
+                {% icon "video" css_class="hi-icon-left" %}Live
+            </a>
+            {% else %}
+            <span class="video-nav-tab disabled" role="tab" aria-disabled="true">
+                {% icon "video" css_class="hi-icon-left" %}Live
+            </span>
+            {% endif %}
+            {% if active_tab == "event-history" %}
+            <span class="video-nav-tab active" role="tab" aria-selected="true">
+                {% icon "history" css_class="hi-icon-left" %}Event History
+            </span>
+            {% elif event_history_url %}
+            <a href="{{ event_history_url }}"
+               class="video-nav-tab"
+               data-async="#main-content"
+               onclick="sessionStorage.setItem('navigatingFromLiveStream', 'true');"
+               role="tab">
+                {% icon "history" css_class="hi-icon-left" %}Event History
+            </a>
+            {% else %}
+            <span class="video-nav-tab disabled" role="tab" aria-disabled="true">
+                {% icon "history" css_class="hi-icon-left" %}Event History
+            </span>
+            {% endif %}
+        </div>
+    </div>
+</div>

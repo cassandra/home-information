@@ -1,30 +1,13 @@
 {% load common_tags %}
 {% load video_tags %}
 {% load tz %}
-{% load icons %}
 
 {% timezone USER_TIMEZONE %}
 <div class="entity-video-sensor-history">
-    <!-- Unified Tab-Style Header -->
-    <div class="video-interface-header event-history mb-3">
-        <div class="d-flex justify-content-between align-items-center">
-            <div class="d-flex align-items-center">
-                <h5 class="entity-title mb-0 mr-3">{{ entity.name }}</h5>
-            </div>
-            <div class="video-nav-tabs" role="tablist">
-                <a href="{% url 'console_entity_video' entity.id %}" 
-                   class="video-nav-tab"
-                   data-async="#main-content"
-                   aria-label="Return to live camera stream"
-                   role="tab">
-                    {% icon "video" css_class="hi-icon-left" %}Current Stream
-                </a>
-                <span class="video-nav-tab active" role="tab">
-                    {% icon "history" css_class="hi-icon-left" %}Event History
-                </span>
-            </div>
-        </div>
-    </div>
+    {% if entity.has_live_view %}
+    {% url 'console_entity_video' entity.id as live_url %}
+    {% endif %}
+    {% include "console/panes/video_interface_header.html" with title=entity.name header_class="event-history" active_tab="event-history" live_url=live_url only %}
 
     <!-- Main content area split into timeline and video -->
     <div class="row">

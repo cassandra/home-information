@@ -1,4 +1,6 @@
 import logging
+import re
+from typing import Dict, Optional, Tuple
 from unittest.mock import Mock
 
 from django.urls import reverse
@@ -13,7 +15,9 @@ from hi.apps.console.transient_models import EntitySensorHistoryData
 from hi.apps.entity.models import Entity, EntityState
 from hi.apps.sense.models import Sensor, SensorHistory
 from hi.apps.sense.enums import CorrelationRole
+from hi.constants import DIVID
 from hi.testing.base_test_case import BaseTestCase
+from hi.testing.view_test_base import AsyncViewTestCase
 
 logging.disable(logging.CRITICAL)
 
@@ -674,3 +678,88 @@ class TestEntityVideoSensorHistoryView(BaseTestCase):
             self.assertIn('label', group)
             self.assertIn('items', group)
             self.assertIsInstance(group['items'], list)
+
+
+class TestVideoInterfaceHeader( AsyncViewTestCase ):
+    """ The Live and Event History tabs shared by the video panes. """
+
+    TAB_PATTERN = re.compile(
+        r'<(?:a href="(?P<href>[^"]*)"|span)\s+class="video-nav-tab ?(?P<state>[^"]*)"'
+        r'.*?</svg>\s*(?P<label>[^<]*?)\s*</(?:a|span)>',
+        re.DOTALL,
+    )
+
+    def setUp( self ):
+        super().setUp()
+        self.entity = self._create_camera( has_video_stream = True )
+
+    def _create_camera( self, **kwargs ) -> Entity:
+        return Entity.objects.create(
+            name = 'Porch',
+            entity_type_str = 'camera',
+            **kwargs,
+        )
+
+    def _create_video_sensor( self, entity : Entity ) -> Sensor:
+        entity_state = EntityState.objects.create(
+            entity = entity,
+            entity_state_type_str = 'movement',
+            name = 'Motion',
+        )
+        return Sensor.objects.create(
+            name = 'Motion',
+            entity_state = entity_state,
+            sensor_type_str = 'default',
+            provides_event_video_clip = True,
+        )
+
+    def _get_tabs( self, url : str ) -> Dict[ str, Tuple[ str, Optional[ str ] ] ]:
+        """ Tab label -> ( state class, link URL ) """
+        response = self.async_get( url )
+        self.assertSuccessResponse( response )
+        html = response.json()['insert'][DIVID['MAIN']]
+        return { match['label']: ( match['state'], match['href'] )
+                 for match in self.TAB_PATTERN.finditer( html ) }
+
+    def _live_url( self, entity : Entity ) -> str:
+        return reverse( 'console_entity_video', kwargs = { 'entity_id': entity.id } )
+
+    def _event_history_url( self, entity : Entity, sensor : Sensor ) -> str:
+        return reverse( 'console_entity_video_sensor_history',
+                        kwargs = { 'entity_id': entity.id, 'sensor_id': sensor.id } )
+
+    def test_live_view_links_to_event_history( self ):
+        sensor = self._create_video_sensor( self.entity )
+
+        self.assertEqual( self._get_tabs( self._live_url( self.entity )), {
+            'Live': ( 'active', None ),
+            'Event History': ( '', self._event_history_url( self.entity, sensor )),
+        })
+
+    def test_live_view_without_timeline_disables_event_history( self ):
+        self.assertEqual( self._get_tabs( self._live_url( self.entity )), {
+            'Live': ( 'active', None ),
+            'Event History': ( 'disabled', None ),
+        })
+
+    def test_snapshot_view_uses_the_same_live_label( self ):
+        entity = self._create_camera( has_video_snapshot = True )
+
+        self.assertEqual( self._get_tabs( self._live_url( entity ))['Live'], ( 'active', None ))
+
+    def test_event_history_links_to_live_view( self ):
+        sensor = self._create_video_sensor( self.entity )
+
+        self.assertEqual( self._get_tabs( self._event_history_url( self.entity, sensor )), {
+            'Live': ( '', self._live_url( self.entity )),
+            'Event History': ( 'active', None ),
+        })
+
+    def test_event_history_without_live_view_disables_live( self ):
+        entity = self._create_camera()
+        sensor = self._create_video_sensor( entity )
+
+        self.assertEqual( self._get_tabs( self._event_history_url( entity, sensor )), {
+            'Live': ( 'disabled', None ),
+            'Event History': ( 'active', None ),
+        })

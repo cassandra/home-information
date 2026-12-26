@@ -683,6 +683,14 @@
     opacity: 0.6;
 }
 
+.video-interface-header.current-stream .video-nav-tab.disabled,
+.video-interface-header.event-history .video-nav-tab.disabled,
+.video-interface-header.bg-primary .video-nav-tab.disabled {
+    background-color: transparent;
+    color: inherit;
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
 /* Responsive adjustments */
 @media (max-width: 768px) {
     .video-interface-header .d-flex {

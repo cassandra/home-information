@@ -110,16 +110,8 @@ class ConsoleManager( Singleton, SettingsMixin, SensorResponseMixin, WeatherMixi
         return
 
     def _build_camera_control_display_list(self) -> List[CameraControlDisplayData]:
-        """Build camera control display data with status entity states.
-
-        The displayable-live-view set is owned by the entity-domain
-        manager; this method adds display-specific prefetching and
-        ordering."""
-        entity_list = list(
-            EntityManager().get_displayable_live_view_entities()
-            .prefetch_related('states')
-            .order_by('name')
-        )
+        """Build camera control display data with status entity states."""
+        entity_list = self._get_ordered_camera_entities()
 
         short_name_map = ConsoleSettingsHelper.compute_camera_short_names( entity_list )
 
@@ -134,6 +126,18 @@ class ConsoleManager( Singleton, SettingsMixin, SensorResponseMixin, WeatherMixi
             display_data_list.append(display_data)
 
         return display_data_list
+
+    def _get_ordered_camera_entities(self) -> List[Entity]:
+        """The cameras to show, in the order every camera listing uses.
+
+        The displayable-live-view set is owned by the entity-domain
+        manager; this method adds display-specific prefetching and
+        ordering."""
+        return list(
+            EntityManager().get_displayable_live_view_entities()
+            .prefetch_related('states')
+            .order_by('name')
+        )
 
     def _find_priority_entity_state(self, entity: Entity) -> Optional[EntityState]:
         """Find the highest priority entity state for the given entity."""

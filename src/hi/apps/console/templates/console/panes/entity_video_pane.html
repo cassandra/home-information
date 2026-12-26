@@ -1,30 +1,9 @@
-{% load video_tags %}
-{% load icons %}
 {% load integration_tags %}
 <div class="entity-video-pane">
-    <div class="video-interface-header {% if entity.has_live_feed %}current-stream{% else %}bg-primary{% endif %} mb-3">
-        <div class="d-flex justify-content-between align-items-center">
-            <div class="d-flex align-items-center">
-                <h5 class="entity-title mb-0 mr-3">{{ entity.name }}</h5>
-            </div>
-            <div class="video-nav-tabs" role="tablist">
-                {% if entity.has_live_view %}
-                <span class="video-nav-tab active" role="tab">
-                    {% icon "video" css_class="hi-icon-left" %}{% if entity.has_live_feed %}Live Stream{% else %}Snapshot{% endif %}
-                </span>
-                {% endif %}
-                {% if video_sensor %}
-                <a href="{% url 'console_entity_video_sensor_history' entity.id video_sensor.id %}"
-                   class="video-nav-tab"
-                   data-async="#main-content"
-                   onclick="sessionStorage.setItem('navigatingFromLiveStream', 'true');"
-                   role="tab">
-                    {% icon "history" css_class="hi-icon-left" %}Event History
-                </a>
-                {% endif %}
-            </div>
-        </div>
-    </div>
+    {% if video_sensor %}
+    {% url 'console_entity_video_sensor_history' entity.id video_sensor.id as event_history_url %}
+    {% endif %}
+    {% include "console/panes/video_interface_header.html" with title=entity.name header_class=entity.has_live_feed|yesno:"current-stream,bg-primary" active_tab="live" event_history_url=event_history_url only %}
 
     {% integration_health_banner entity.integration_id "Live view may be stale or unavailable until the integration recovers." %}
 
