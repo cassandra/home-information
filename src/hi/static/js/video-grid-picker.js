@@ -8,8 +8,6 @@
 (function() {
     'use strict';
 
-    window.Hi = window.Hi || {};
-
     const PICKER_SELECTOR = `[${Hi.VIDEO_GRID_PICKER_MAX_ATTR}]`;
     const CHECKBOX_SELECTOR = 'input[type="checkbox"]';
 
@@ -52,8 +50,4 @@
 
     $( document ).ready( syncAllPickers );
     AN.addAfterModalRenderFunction( syncAllPickers );
-
-    window.Hi.videoGridPicker = {
-        syncAllPickers: syncAllPickers,
-    };
 })();

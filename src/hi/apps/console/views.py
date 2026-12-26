@@ -99,8 +99,7 @@ class EntityVideoMultiView( HiGridView, ConsoleMixin ):
         return 'console/panes/multi_stream_pane.html'
 
     def get_main_template_context( self, request, *args, **kwargs ):
-        entity_list = self.console_manager().get_camera_entities( kwargs['entity_ids'] )
-        entity_list = entity_list[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ]
+        entity_list = self.console_manager().get_multi_stream_entities( kwargs['entity_ids'] )
         if not entity_list:
             raise Http404( 'None of the requested cameras are available.' )
 
@@ -120,10 +119,8 @@ class EntityVideoGridView( View, ConsoleMixin ):
     """
 
     def get( self, request, *args, **kwargs ):
-        entity_list = self.console_manager().get_camera_entities(
+        entity_list = self.console_manager().get_grid_entities(
             request.view_parameters.multi_stream_entity_ids )
-        if len( entity_list ) < ConsoleConstants.MULTI_STREAM_MIN_ENTITIES:
-            entity_list = self.console_manager().get_default_multi_stream_entities()
         if not entity_list:
             raise Http404( 'No cameras are available.' )
         return HttpResponseRedirect( reverse(

@@ -723,8 +723,11 @@
     white-space: nowrap;
 }
 .video-interface-header .video-select-button {
+    display: inline-flex;
+    align-items: center;
     flex-shrink: 0;
     width: auto;
+    min-height: 44px;
     padding: 0.5rem 0.75rem;
     border-color: rgba(255, 255, 255, 0.75);
     color: var(--white);
@@ -852,9 +855,9 @@
 .hi-video-grid-picker-message [data-for-selection] {
     display: none;
 }
-[data-selection-state="empty"] [data-for-selection="empty"],
-[data-selection-state="open"] [data-for-selection="open"],
-[data-selection-state="full"] [data-for-selection="full"] {
+[data-selection-state="empty"] .hi-video-grid-picker-message [data-for-selection="empty"],
+[data-selection-state="open"] .hi-video-grid-picker-message [data-for-selection="open"],
+[data-selection-state="full"] .hi-video-grid-picker-message [data-for-selection="full"] {
     display: inline;
 }
 .hi-video-grid-picker-options {

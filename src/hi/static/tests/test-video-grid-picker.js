@@ -6,10 +6,16 @@
 (function() {
     'use strict';
 
-    QUnit.module( 'Hi video grid picker', function() {
+    QUnit.module( 'Hi video grid picker', function( hooks ) {
 
         const MAX_COUNT = 3;
         let $modal;
+
+        hooks.afterEach( closePicker );
+
+        function closePicker() {
+            $( '.modal' ).has( '.test-picker' ).remove();
+        }
 
         function openPicker( checkedCount, totalCount = 5 ) {
             let options = '';
@@ -17,10 +23,18 @@
                 const checked = ( i < checkedCount ) ? 'checked' : '';
                 options += `<label><input type="checkbox" name="entity_id" value="${i}" ${checked}></label>`;
             }
-            $modal = $( `<div><form data-video-grid-picker-max="${MAX_COUNT}">${options}
-                         <button type="submit">APPLY</button></form></div>` );
-            $modal.appendTo( '#qunit-fixture' );
-            Hi.videoGridPicker.syncAllPickers();
+            const html = `<div class="test-picker"><form data-video-grid-picker-max="${MAX_COUNT}">${options}
+                         <button type="submit">APPLY</button></form></div>`;
+            // Delivered by antinode, whose after-render hook starts the picker.
+            const originalAjax = $.ajax;
+            $.ajax = ( config ) => config.success(
+                { modal: html }, 'success', { getResponseHeader: () => 'application/json' } );
+            try {
+                AN.get( '/test/picker' );
+            } finally {
+                $.ajax = originalAjax;
+            }
+            $modal = $( '.test-picker' );
         }
 
         function summary() {
@@ -38,11 +52,11 @@
         QUnit.test( 'initial state follows the pre-checked count', function( assert ) {
             openPicker( 0 );
             assert.deepEqual( summary(), { state: 'empty', canApply: false, disabledCount: 0 } );
-            $modal.remove();
+            closePicker();
 
             openPicker( 1 );
             assert.deepEqual( summary(), { state: 'open', canApply: true, disabledCount: 0 } );
-            $modal.remove();
+            closePicker();
 
             openPicker( MAX_COUNT );
             assert.deepEqual( summary(), { state: 'full', canApply: true, disabledCount: 2 } );

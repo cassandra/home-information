@@ -14,9 +14,9 @@ from hi.apps.console.views import (
     EntityVideoSensorHistoryEarlierView, EntityVideoSensorHistoryLaterView
 )
 from hi.apps.console.transient_models import EntitySensorHistoryData
-from hi.apps.entity.enums import VideoQuality
+from hi.apps.entity.enums import VideoQuality, VideoStreamType
 from hi.apps.entity.models import Entity, EntityState
-from hi.apps.entity.transient_models import VideoSnapshot
+from hi.apps.entity.transient_models import VideoSnapshot, VideoStream
 from hi.apps.sense.models import Sensor, SensorHistory
 from hi.apps.sense.enums import CorrelationRole
 from hi.constants import DIVID
@@ -706,21 +706,6 @@ class VideoPaneTestCase( AsyncViewTestCase ):
     def _live_url( self, entity : Entity ) -> str:
         return reverse( 'console_entity_video', kwargs = { 'entity_id': entity.id } )
 
-
-class TestVideoInterfaceHeader( VideoPaneTestCase ):
-    """ The Live and Event History tabs shared by the video panes. """
-
-    def setUp( self ):
-        super().setUp()
-        self.entity = self._create_camera( has_video_stream = True )
-
-    def _create_camera( self, **kwargs ) -> Entity:
-        return Entity.objects.create(
-            name = 'Porch',
-            entity_type_str = 'camera',
-            **kwargs,
-        )
-
     def _create_video_sensor( self, entity : Entity ) -> Sensor:
         entity_state = EntityState.objects.create(
             entity = entity,
@@ -737,6 +722,21 @@ class TestVideoInterfaceHeader( VideoPaneTestCase ):
     def _event_history_url( self, entity : Entity, sensor : Sensor ) -> str:
         return reverse( 'console_entity_video_sensor_history',
                         kwargs = { 'entity_id': entity.id, 'sensor_id': sensor.id } )
+
+
+class TestVideoInterfaceHeader( VideoPaneTestCase ):
+    """ The Live and Event History tabs shared by the video panes. """
+
+    def setUp( self ):
+        super().setUp()
+        self.entity = self._create_camera( has_video_stream = True )
+
+    def _create_camera( self, **kwargs ) -> Entity:
+        return Entity.objects.create(
+            name = 'Porch',
+            entity_type_str = 'camera',
+            **kwargs,
+        )
 
     def test_live_view_links_to_event_history( self ):
         sensor = self._create_video_sensor( self.entity )
@@ -763,6 +763,15 @@ class TestVideoInterfaceHeader( VideoPaneTestCase ):
         self.assertEqual( self._get_tabs( self._event_history_url( self.entity, sensor )), {
             'Live': ( '', self._live_url( self.entity )),
             'Event History': ( 'active', None ),
+        })
+
+    def test_live_tab_is_disabled_without_live_view( self ):
+        entity = self._create_camera()
+        sensor = self._create_video_sensor( entity )
+
+        self.assertEqual( self._get_tabs( self._live_url( entity )), {
+            'Live': ( 'disabled', None ),
+            'Event History': ( '', self._event_history_url( entity, sensor )),
         })
 
     def test_event_history_without_live_view_disables_live( self ):
@@ -795,7 +804,7 @@ class CameraListTestCase( VideoPaneTestCase ):
 
         # Created out of display order.
         self.porch, self.attic, self.garage = [
-            self._create_camera( name ) for name in [ 'Porch', 'Attic', 'Garage' ]
+            self._create_camera( name ) for name in [ 'Porch Camera', 'Attic Camera', 'Garage Camera' ]
         ]
 
     def _create_camera( self, name : str, **kwargs ) -> Entity:
@@ -808,6 +817,15 @@ class CameraListTestCase( VideoPaneTestCase ):
 
     def _multi_url( self, entity_ids : List[ int ] ) -> str:
         return reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': entity_ids } )
+
+    def _save_set( self, *entities : Entity ):
+        session = self.client.session
+        session['multi_stream_entity_ids'] = [ entity.id for entity in entities ]
+        session.save()
+
+    def _assert_saved_set( self, *entities : Entity ):
+        self.assertEqual( self.client.session.get( 'multi_stream_entity_ids', [] ),
+                          [ entity.id for entity in entities ] )
 
 
 class TestEntityVideoMultiView( CameraListTestCase ):
@@ -879,10 +897,35 @@ class TestEntityVideoMultiView( CameraListTestCase ):
 
         self.assertTemplateRendered( response, 'console/panes/entity_video_pane.html' )
 
-    def test_viewing_does_not_change_the_saved_choice( self ):
+    def test_native_streams_are_requested_at_reduced_quality( self ):
+        self.connector.get_entity_video_stream.return_value = VideoStream(
+            stream_type = VideoStreamType.MJPEG,
+            source_url = 'http://test/stream',
+        )
+        yard = self._create_camera( 'Yard', has_video_stream = True )
+
+        self._get_main_html( self._multi_url( [ yard.id ] ))
+
+        self.connector.get_entity_video_stream.assert_called_once_with(
+            yard, video_quality = VideoQuality.REDUCED )
+
+    def test_one_remaining_camera_is_shown_without_redirecting( self ):
+        self._assert_tiles( [ 999999, self.attic.id ], [ self.attic ] )
+
+    def test_full_page_load_shows_the_tiles( self ):
+        response = self.client.get( self._multi_url( [ self.attic.id, self.porch.id ] ))
+
+        self.assertSuccessResponse( response )
+        self.assertTemplateRendered( response, 'pages/hi_grid.html' )
+        self.assertEqual( self.TILE_PATTERN.findall( response.content.decode() ),
+                          [ self._live_url( self.attic ), self._live_url( self.porch ) ] )
+
+    def test_viewing_does_not_change_the_saved_set( self ):
+        self._save_set( self.garage, self.porch )
+
         self._get_main_html( self._multi_url( [ self.attic.id, self.porch.id ] ))
 
-        self.assertEqual( self.client.session['multi_stream_entity_ids'], [] )
+        self._assert_saved_set( self.garage, self.porch )
 
 
 class TestEntityVideoMultiPickerView( CameraListTestCase ):
@@ -901,14 +944,18 @@ class TestEntityVideoMultiPickerView( CameraListTestCase ):
         checked_ids = re.findall( r'value="(\d+)"\s+checked', response.json()['modal'] )
         self.assertEqual( checked_ids, [ str( entity.id ) for entity in expected ] )
 
-    def _assert_not_saved( self ):
-        self.assertFalse( self.client.session.get( 'multi_stream_entity_ids' ))
-
     def test_lists_side_panel_cameras_in_order( self ):
         response = self.async_get( self._picker_url( self.attic ))
 
         self.assertEqual( re.findall( r'<span>([^<]*)</span>', response.json()['modal'] ),
                           [ 'Attic', 'Garage', 'Porch' ] )
+
+    def test_script_receives_the_selection_limit( self ):
+        response = self.async_get( self._picker_url( self.attic ))
+
+        self.assertIn(
+            f'{DIVID["VIDEO_GRID_PICKER_MAX_ATTR"]}="{ConsoleConstants.MULTI_STREAM_MAX_ENTITIES}"',
+            response.json()['modal'] )
 
     def test_shown_cameras_are_checked( self ):
         self._assert_checked( shown = [ self.porch ], expected = [ self.porch ] )
@@ -943,7 +990,7 @@ class TestEntityVideoMultiPickerView( CameraListTestCase ):
 
         self.assertEqual( self._apply().status_code, 400 )
         self.assertEqual( self._apply( *cameras ).status_code, 400 )
-        self._assert_not_saved()
+        self._assert_saved_set()
 
         self.assertSuccessResponse( self._apply( *cameras[ 1 : ] ))
 
@@ -951,25 +998,21 @@ class TestEntityVideoMultiPickerView( CameraListTestCase ):
         response = self.async_post( self._picker_url( self.attic ), { 'entity_id': [ 'x' ] } )
 
         self.assertEqual( response.status_code, 400 )
-        self._assert_not_saved()
+        self._assert_saved_set()
 
-    def test_opening_the_picker_saves_nothing( self ):
-        self.async_get( self._picker_url( self.attic ))
+    def test_opening_the_picker_does_not_change_the_saved_set( self ):
+        self._save_set( self.garage, self.porch )
 
-        self._assert_not_saved()
+        self.assertSuccessResponse( self.async_get( self._picker_url( self.attic )))
+
+        self._assert_saved_set( self.garage, self.porch )
 
     def test_every_video_pane_opens_the_picker_for_what_it_shows( self ):
-        entity_state = EntityState.objects.create(
-            entity = self.attic, entity_state_type_str = 'movement', name = 'Motion' )
-        sensor = Sensor.objects.create(
-            name = 'Motion', entity_state = entity_state, sensor_type_str = 'default',
-            provides_event_video_clip = True )
-        history_url = reverse( 'console_entity_video_sensor_history',
-                               kwargs = { 'entity_id': self.attic.id, 'sensor_id': sensor.id } )
+        sensor = self._create_video_sensor( self.attic )
 
         for url, shown in [
                 ( self._live_url( self.attic ), [ self.attic ] ),
-                ( history_url, [ self.attic ] ),
+                ( self._event_history_url( self.attic, sensor ), [ self.attic ] ),
                 ( self._multi_url( [ self.attic.id, self.porch.id ] ), [ self.attic, self.porch ] ),
         ]:
             with self.subTest( url = url ):
@@ -977,11 +1020,6 @@ class TestEntityVideoMultiPickerView( CameraListTestCase ):
 
 
 class TestEntityVideoGridView( CameraListTestCase ):
-
-    def _save_set( self, *entities : Entity ):
-        session = self.client.session
-        session['multi_stream_entity_ids'] = [ entity.id for entity in entities ]
-        session.save()
 
     def _assert_goes_to( self, expected : List[ Entity ] ):
         response = self.async_get( reverse( 'console_entity_video_grid' ))
@@ -1017,8 +1055,10 @@ class TestEntityVideoGridView( CameraListTestCase ):
 
     def test_button_needs_at_least_two_cameras( self ):
         grid_link = f'href="{reverse( "console_entity_video_grid" )}"'
+        self.garage.delete()
+        ConsoleManager()._invalidate_camera_control_cache()
         self.assertContains( self.client.get( self._live_url( self.attic )), grid_link )
 
-        Entity.objects.exclude( id = self.attic.id ).delete()
+        self.porch.delete()
         ConsoleManager()._invalidate_camera_control_cache()
         self.assertNotContains( self.client.get( self._live_url( self.attic )), grid_link )
