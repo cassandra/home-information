@@ -48,6 +48,7 @@ AVAILABLE_ICONS = {
     'forecast',
     'fullscreen',
     'fullscreen-exit',
+    'grid',
     'history',
     'home',
     'info-circle',

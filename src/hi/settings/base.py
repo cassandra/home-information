@@ -330,6 +330,7 @@ PIPELINE = {
                 'bootstrap/js/bootstrap.js',
                 'js/entity-picker.js',
                 'js/pairing-state-grid.js',
+                'js/video-grid-picker.js',
                 'js/keypad-entry.js',
                 'js/file-viewer-pdf.js',
                 'js/file-viewer.js',

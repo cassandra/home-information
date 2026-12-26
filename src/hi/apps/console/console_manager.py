@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, List, Optional
+from typing import Container, Dict, List, Optional
 from cachetools import TTLCache
 
 from django.http import HttpRequest
@@ -103,6 +103,12 @@ class ConsoleManager( Singleton, SettingsMixin, SensorResponseMixin, WeatherMixi
         self._camera_control_cache[cache_key] = display_data_list
         
         return display_data_list
+
+    def get_camera_entities( self, entity_ids : Container[ int ] ) -> List[ Entity ]:
+        """The current cameras among the given ids, in display order."""
+        return [ display_data.entity
+                 for display_data in self.get_camera_control_display_list()
+                 if display_data.entity.id in entity_ids ]
 
     def _invalidate_camera_control_cache(self):
         """Invalidate cache when entity data changes."""

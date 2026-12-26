@@ -7,7 +7,7 @@
     {% if entity.has_live_view %}
     {% url 'console_entity_video' entity.id as live_url %}
     {% endif %}
-    {% include "console/panes/video_interface_header.html" with title=entity.name header_class="event-history" active_tab="event-history" live_url=live_url only %}
+    {% include "console/panes/video_interface_header.html" with title=entity.name header_class="event-history" active_tab="event-history" live_url=live_url shown_entity_ids=shown_entity_ids only %}
 
     <!-- Main content area split into timeline and video -->
     <div class="row">

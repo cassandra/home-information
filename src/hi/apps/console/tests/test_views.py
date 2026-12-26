@@ -775,9 +775,7 @@ class TestVideoInterfaceHeader( VideoPaneTestCase ):
         })
 
 
-class TestEntityVideoMultiView( VideoPaneTestCase ):
-
-    TILE_PATTERN = re.compile( r'<a href="([^"]*)"\s+class="hi-multi-stream-tile' )
+class CameraListTestCase( VideoPaneTestCase ):
 
     def setUp( self ):
         super().setUp()
@@ -810,6 +808,11 @@ class TestEntityVideoMultiView( VideoPaneTestCase ):
 
     def _multi_url( self, entity_ids : List[ int ] ) -> str:
         return reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': entity_ids } )
+
+
+class TestEntityVideoMultiView( CameraListTestCase ):
+
+    TILE_PATTERN = re.compile( r'<a href="([^"]*)"\s+class="hi-multi-stream-tile' )
 
     def _assert_tiles( self, entity_ids : List[ int ], expected : List[ Entity ] ):
         html = self._get_main_html( self._multi_url( entity_ids ))
@@ -875,3 +878,109 @@ class TestEntityVideoMultiView( VideoPaneTestCase ):
             reverse( 'console_entity_video_dispatch', kwargs = { 'entity_id': self.attic.id } ))
 
         self.assertTemplateRendered( response, 'console/panes/entity_video_pane.html' )
+
+    def test_viewing_does_not_change_the_saved_choice( self ):
+        self._get_main_html( self._multi_url( [ self.attic.id, self.porch.id ] ))
+
+        self.assertEqual( self.client.session['multi_stream_entity_ids'], [] )
+
+
+class TestEntityVideoMultiPickerView( CameraListTestCase ):
+
+    def _picker_url( self, *shown : Entity ) -> str:
+        return reverse( 'console_entity_video_multi_picker',
+                        kwargs = { 'shown_entity_ids': [ entity.id for entity in shown ] } )
+
+    def _apply( self, *entities : Entity ):
+        return self.async_post( self._picker_url( self.attic ),
+                                { 'entity_id': [ entity.id for entity in entities ] } )
+
+    def _assert_checked( self, shown : List[ Entity ], expected : List[ Entity ] ):
+        response = self.async_get( self._picker_url( *shown ))
+        self.assertSuccessResponse( response )
+        checked_ids = re.findall( r'value="(\d+)"\s+checked', response.json()['modal'] )
+        self.assertEqual( checked_ids, [ str( entity.id ) for entity in expected ] )
+
+    def _assert_not_saved( self ):
+        self.assertFalse( self.client.session.get( 'multi_stream_entity_ids' ))
+
+    def test_lists_side_panel_cameras_in_order( self ):
+        response = self.async_get( self._picker_url( self.attic ))
+
+        self.assertEqual( re.findall( r'<span>([^<]*)</span>', response.json()['modal'] ),
+                          [ 'Attic', 'Garage', 'Porch' ] )
+
+    def test_shown_cameras_are_checked_when_nothing_is_saved( self ):
+        self._assert_checked( shown = [ self.porch ], expected = [ self.porch ] )
+        self._assert_checked( shown = [ self.porch, self.attic ],
+                              expected = [ self.attic, self.porch ] )
+
+    def test_saved_choice_is_checked_whatever_is_shown( self ):
+        self._apply( self.garage, self.attic )
+
+        self._assert_checked( shown = [ self.porch ], expected = [ self.attic, self.garage ] )
+
+    def test_cameras_no_longer_listed_are_dropped_from_saved_choice( self ):
+        self._apply( self.garage, self.attic )
+        self._remove_camera( self.garage )
+        self._assert_checked( shown = [ self.porch ], expected = [ self.attic ] )
+
+        self._remove_camera( self.attic )
+        self._assert_checked( shown = [ self.porch ], expected = [ self.porch ] )
+
+    def _remove_camera( self, entity : Entity ):
+        entity.is_disabled = True
+        entity.save()
+        ConsoleManager()._invalidate_camera_control_cache()
+
+    def test_applying_several_opens_multi_stream_view( self ):
+        response = self._apply( self.porch, self.attic )
+
+        self.assertEqual( response.json(),
+                          { 'location': self._multi_url( [ self.attic.id, self.porch.id ] ) } )
+        self.assertEqual( self.client.session['multi_stream_entity_ids'],
+                          [ self.attic.id, self.porch.id ] )
+
+    def test_applying_one_opens_and_saves_single_view( self ):
+        response = self._apply( self.porch )
+
+        self.assertEqual( response.json(), { 'location': self._live_url( self.porch ) } )
+        self.assertEqual( self.client.session['multi_stream_entity_ids'], [ self.porch.id ] )
+
+    def test_selection_limits_are_enforced( self ):
+        cameras = [ self._create_camera( f'Yard {idx}' )
+                    for idx in range( ConsoleConstants.MULTI_STREAM_MAX_ENTITIES + 1 ) ]
+
+        self.assertEqual( self._apply().status_code, 400 )
+        self.assertEqual( self._apply( *cameras ).status_code, 400 )
+        self._assert_not_saved()
+
+        self.assertSuccessResponse( self._apply( *cameras[ 1 : ] ))
+
+    def test_malformed_selection_is_rejected( self ):
+        response = self.async_post( self._picker_url( self.attic ), { 'entity_id': [ 'x' ] } )
+
+        self.assertEqual( response.status_code, 400 )
+        self._assert_not_saved()
+
+    def test_opening_the_picker_saves_nothing( self ):
+        self.async_get( self._picker_url( self.attic ))
+
+        self._assert_not_saved()
+
+    def test_every_video_pane_opens_the_picker_for_what_it_shows( self ):
+        entity_state = EntityState.objects.create(
+            entity = self.attic, entity_state_type_str = 'movement', name = 'Motion' )
+        sensor = Sensor.objects.create(
+            name = 'Motion', entity_state = entity_state, sensor_type_str = 'default',
+            provides_event_video_clip = True )
+        history_url = reverse( 'console_entity_video_sensor_history',
+                               kwargs = { 'entity_id': self.attic.id, 'sensor_id': sensor.id } )
+
+        for url, shown in [
+                ( self._live_url( self.attic ), [ self.attic ] ),
+                ( history_url, [ self.attic ] ),
+                ( self._multi_url( [ self.attic.id, self.porch.id ] ), [ self.attic, self.porch ] ),
+        ]:
+            with self.subTest( url = url ):
+                self.assertIn( f'href="{self._picker_url( *shown )}"', self._get_main_html( url ))

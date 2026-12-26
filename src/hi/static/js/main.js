@@ -64,6 +64,8 @@
         VIDEO_LIVE_SNAPSHOT_CLASS: 'hi-live-player-snapshot',
         VIDEO_CLIP_CLASS: 'hi-video-clip',
         VIDEO_CLIP_REPLAY_CLASS: 'hi-video-clip-replay',
+        VIDEO_GRID_PICKER_MAX_ATTR: 'data-video-grid-picker-max',
+        VIDEO_GRID_PICKER_STATE_ATTR: 'data-selection-state',
 
         DATA_TYPE_ATTR: 'data-type',
         DATA_TYPE_ICON_VALUE: 'svg-icon',

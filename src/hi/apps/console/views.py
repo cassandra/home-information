@@ -11,7 +11,6 @@ from django.utils import timezone
 import hi.apps.common.antinode as antinode
 from hi.apps.common.keypad_spec import KeypadEntry, KeypadField
 from hi.apps.entity.enums import VideoQuality
-from hi.apps.entity.models import Entity
 from hi.apps.entity.view_mixins import EntityViewMixin
 from hi.apps.sense.models import Sensor
 from hi.apps.sense.view_mixins import SenseViewMixin
@@ -84,6 +83,7 @@ class EntityVideoView( HiGridView, EntityViewMixin ):
         request.view_parameters.to_session( request )
         return {
             'entity': entity,
+            'shown_entity_ids': [ entity.id ],
             'video_sensor': video_sensor,
         }
 
@@ -99,7 +99,8 @@ class EntityVideoMultiView( HiGridView, ConsoleMixin ):
         return 'console/panes/multi_stream_pane.html'
 
     def get_main_template_context( self, request, *args, **kwargs ):
-        entity_list = self._get_entity_list( entity_ids = kwargs['entity_ids'] )
+        entity_list = self.console_manager().get_camera_entities( kwargs['entity_ids'] )
+        entity_list = entity_list[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ]
         if not entity_list:
             raise Http404( 'None of the requested cameras are available.' )
 
@@ -107,14 +108,61 @@ class EntityVideoMultiView( HiGridView, ConsoleMixin ):
         request.view_parameters.to_session( request )
         return {
             'entity_list': entity_list,
+            'shown_entity_ids': [ entity.id for entity in entity_list ],
             'video_quality': VideoQuality.REDUCED,
         }
 
-    def _get_entity_list( self, entity_ids : List[ int ] ) -> List[ Entity ]:
-        entity_list = [ display_data.entity
-                        for display_data in self.console_manager().get_camera_control_display_list()
-                        if display_data.entity.id in entity_ids ]
-        return entity_list[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ]
+
+class EntityVideoMultiPickerView( HiModalView, ConsoleMixin ):
+    """
+    Chooses the cameras to show live. The URL holds the entities shown now,
+    which are pre-checked until a choice has been applied in this session.
+    """
+
+    ENTITY_ID_FIELD = 'entity_id'
+
+    def get_template_name( self ) -> str:
+        return 'console/modals/video_grid_picker.html'
+
+    def get( self, request, *args, **kwargs ):
+        console_manager = self.console_manager()
+        selected_entities = (
+            console_manager.get_camera_entities( request.view_parameters.multi_stream_entity_ids )
+            or console_manager.get_camera_entities( kwargs['shown_entity_ids'] )
+        )
+        context = {
+            'camera_control_display_list': console_manager.get_camera_control_display_list(),
+            'selected_entity_ids': { entity.id for entity in selected_entities },
+            'max_entities': ConsoleConstants.MULTI_STREAM_MAX_ENTITIES,
+            'entity_id_field': self.ENTITY_ID_FIELD,
+        }
+        return self.modal_response( request, context = context )
+
+    def post( self, request, *args, **kwargs ):
+        entity_ids = self._get_chosen_entity_ids( request )
+        request.view_parameters.multi_stream_entity_ids = entity_ids
+        request.view_parameters.to_session( request )
+
+        if len( entity_ids ) == 1:
+            url = reverse( 'console_entity_video', kwargs = { 'entity_id': entity_ids[0] } )
+        else:
+            url = reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': entity_ids } )
+        return self.redirect_response( request, url )
+
+    def _get_chosen_entity_ids( self, request ) -> List[ int ]:
+        try:
+            submitted_ids = { int( value ) for value in request.POST.getlist( self.ENTITY_ID_FIELD ) }
+        except ValueError:
+            raise BadRequest( 'Invalid camera selection.' )
+
+        entity_ids = [ entity.id
+                       for entity in self.console_manager().get_camera_entities( submitted_ids ) ]
+        if not entity_ids:
+            raise BadRequest( 'Choose at least one camera.' )
+        if len( entity_ids ) > ConsoleConstants.MULTI_STREAM_MAX_ENTITIES:
+            raise BadRequest(
+                f'Choose at most {ConsoleConstants.MULTI_STREAM_MAX_ENTITIES} cameras.' )
+        return entity_ids
 
 
 class EntityVideoHistoryView( View, EntityViewMixin ):
@@ -163,6 +211,7 @@ class BaseEntityVideoSensorHistoryView( HiGridView, EntityViewMixin, SenseViewMi
         
         return {
             'entity': entity,
+            'shown_entity_ids': [ entity.id ],
             'sensor': sensor,
             'sensor_history_data': sensor_history_data,
         }

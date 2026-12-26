@@ -710,8 +710,35 @@
     border-color: rgba(255, 255, 255, 0.3);
 }
 
+/* An action, not a tab: set apart from the tabs, solid and rounded. */
+.video-header-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+.video-interface-header .video-grid-button {
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--white);
+    border-radius: 2rem;
+    background-color: var(--white);
+    color: var(--black);
+    font-size: 0.9rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.video-interface-header .video-grid-button:hover,
+.video-interface-header .video-grid-button:focus {
+    background-color: var(--control-plate-color);
+    color: var(--black);
+    text-decoration: none;
+}
+
 /* Responsive adjustments */
 @media (max-width: 768px) {
+    .video-header-controls {
+        width: 100%;
+    }
+
     .video-interface-header .d-flex {
         flex-direction: column;
         align-items: flex-start !important;
@@ -812,6 +839,51 @@
 .hi-multi-stream-tile .video-placeholder {
     height: 100%;
     min-height: 0;
+}
+
+/* Camera picker (video_grid_picker.html). video-grid-picker.js sets the
+   selection state; only the message for that state shows. */
+.hi-video-grid-picker-message {
+    min-height: 3rem;
+}
+.hi-video-grid-picker-message [data-for-selection] {
+    display: none;
+}
+[data-selection-state="empty"] [data-for-selection="empty"],
+[data-selection-state="open"] [data-for-selection="open"],
+[data-selection-state="full"] [data-for-selection="full"] {
+    display: inline;
+}
+.hi-video-grid-picker-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+.hi-video-grid-picker-option {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 48px;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line-color);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.hi-video-grid-picker-option input {
+    flex-shrink: 0;
+    width: 1.4rem;
+    height: 1.4rem;
+}
+.hi-video-grid-picker-option span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.hi-video-grid-picker-option input:disabled,
+.hi-video-grid-picker-option input:disabled + span {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 /* ==========================================
