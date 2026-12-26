@@ -1,21 +1,26 @@
 import logging
 import re
-from typing import Dict, Optional, Tuple
-from unittest.mock import Mock
+from typing import Dict, List, Optional, Tuple
+from unittest.mock import Mock, patch
 
 from django.urls import reverse
 from django.utils import timezone
 from django.core.exceptions import BadRequest
 
+from hi.apps.console.console_manager import ConsoleManager
+from hi.apps.console.constants import ConsoleConstants
 from hi.apps.console.views import (
     EntityVideoView, EntityVideoSensorHistoryView,
     EntityVideoSensorHistoryEarlierView, EntityVideoSensorHistoryLaterView
 )
 from hi.apps.console.transient_models import EntitySensorHistoryData
+from hi.apps.entity.enums import VideoQuality
 from hi.apps.entity.models import Entity, EntityState
+from hi.apps.entity.transient_models import VideoSnapshot
 from hi.apps.sense.models import Sensor, SensorHistory
 from hi.apps.sense.enums import CorrelationRole
 from hi.constants import DIVID
+from hi.enums import ViewType
 from hi.testing.base_test_case import BaseTestCase
 from hi.testing.view_test_base import AsyncViewTestCase
 
@@ -680,14 +685,30 @@ class TestEntityVideoSensorHistoryView(BaseTestCase):
             self.assertIsInstance(group['items'], list)
 
 
-class TestVideoInterfaceHeader( AsyncViewTestCase ):
-    """ The Live and Event History tabs shared by the video panes. """
+class VideoPaneTestCase( AsyncViewTestCase ):
 
     TAB_PATTERN = re.compile(
         r'<(?:a href="(?P<href>[^"]*)"|span)\s+class="video-nav-tab ?(?P<state>[^"]*)"'
         r'.*?</svg>\s*(?P<label>[^<]*?)\s*</(?:a|span)>',
         re.DOTALL,
     )
+
+    def _get_main_html( self, url : str ) -> str:
+        response = self.async_get( url )
+        self.assertSuccessResponse( response )
+        return response.json()['insert'][DIVID['MAIN']]
+
+    def _get_tabs( self, url : str ) -> Dict[ str, Tuple[ str, Optional[ str ] ] ]:
+        """ Tab label -> ( state class, link URL ) """
+        return { match['label']: ( match['state'], match['href'] )
+                 for match in self.TAB_PATTERN.finditer( self._get_main_html( url )) }
+
+    def _live_url( self, entity : Entity ) -> str:
+        return reverse( 'console_entity_video', kwargs = { 'entity_id': entity.id } )
+
+
+class TestVideoInterfaceHeader( VideoPaneTestCase ):
+    """ The Live and Event History tabs shared by the video panes. """
 
     def setUp( self ):
         super().setUp()
@@ -712,17 +733,6 @@ class TestVideoInterfaceHeader( AsyncViewTestCase ):
             sensor_type_str = 'default',
             provides_event_video_clip = True,
         )
-
-    def _get_tabs( self, url : str ) -> Dict[ str, Tuple[ str, Optional[ str ] ] ]:
-        """ Tab label -> ( state class, link URL ) """
-        response = self.async_get( url )
-        self.assertSuccessResponse( response )
-        html = response.json()['insert'][DIVID['MAIN']]
-        return { match['label']: ( match['state'], match['href'] )
-                 for match in self.TAB_PATTERN.finditer( html ) }
-
-    def _live_url( self, entity : Entity ) -> str:
-        return reverse( 'console_entity_video', kwargs = { 'entity_id': entity.id } )
 
     def _event_history_url( self, entity : Entity, sensor : Sensor ) -> str:
         return reverse( 'console_entity_video_sensor_history',
@@ -763,3 +773,105 @@ class TestVideoInterfaceHeader( AsyncViewTestCase ):
             'Live': ( 'disabled', None ),
             'Event History': ( 'active', None ),
         })
+
+
+class TestEntityVideoMultiView( VideoPaneTestCase ):
+
+    TILE_PATTERN = re.compile( r'<a href="([^"]*)"\s+class="hi-multi-stream-tile' )
+
+    def setUp( self ):
+        super().setUp()
+        # The singleton's cache outlives a test. Its invalidation listener
+        # runs on commit, which a TestCase transaction never reaches.
+        ConsoleManager()._invalidate_camera_control_cache()
+        self.addCleanup( ConsoleManager()._invalidate_camera_control_cache )
+
+        self.connector = Mock()
+        self.connector.get_entity_video_snapshot.return_value = VideoSnapshot(
+            source_url = 'http://test/live.jpg',
+        )
+        patcher = patch( 'hi.apps.console.templatetags.video_tags.IntegrationManager' )
+        gateway = patcher.start().return_value.get_integration_gateway.return_value
+        gateway.get_connector.return_value = self.connector
+        self.addCleanup( patcher.stop )
+
+        # Created out of display order.
+        self.porch, self.attic, self.garage = [
+            self._create_camera( name ) for name in [ 'Porch', 'Attic', 'Garage' ]
+        ]
+
+    def _create_camera( self, name : str, **kwargs ) -> Entity:
+        return Entity.objects.create(
+            name = name,
+            entity_type_str = 'camera',
+            has_video_snapshot = True,
+            **kwargs,
+        )
+
+    def _multi_url( self, entity_ids : List[ int ] ) -> str:
+        return reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': entity_ids } )
+
+    def _assert_tiles( self, entity_ids : List[ int ], expected : List[ Entity ] ):
+        html = self._get_main_html( self._multi_url( entity_ids ))
+        self.assertEqual( self.TILE_PATTERN.findall( html ),
+                          [ self._live_url( entity ) for entity in expected ] )
+
+    def test_tiles_follow_display_order_and_link_to_live_view( self ):
+        self._assert_tiles( [ self.porch.id, self.garage.id, self.attic.id ],
+                            [ self.attic, self.garage, self.porch ] )
+
+    def test_only_requested_cameras_are_shown_once( self ):
+        self._assert_tiles( [ self.porch.id, self.attic.id, self.porch.id ],
+                            [ self.attic, self.porch ] )
+
+    def test_ids_that_are_not_current_cameras_are_ignored( self ):
+        disabled = self._create_camera( 'Barn', is_disabled = True )
+        lamp = Entity.objects.create( name = 'Lamp', entity_type_str = 'light' )
+
+        self._assert_tiles( [ disabled.id, lamp.id, 999999, self.attic.id, self.porch.id ],
+                            [ self.attic, self.porch ] )
+
+    def test_excess_cameras_are_dropped_in_display_order( self ):
+        cameras = [ self._create_camera( f'Yard {idx}' )
+                    for idx in range( ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ) ]
+        all_in_order = [ self.attic, self.garage, self.porch ] + cameras
+
+        self._assert_tiles( [ entity.id for entity in reversed( all_in_order ) ],
+                            all_in_order[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ] )
+
+    def test_no_current_cameras_is_not_found( self ):
+        response = self.async_get( self._multi_url( [ 999999 ] ))
+        self.assertEqual( response.status_code, 404 )
+
+    def test_malformed_url_is_not_found( self ):
+        base_url = self._multi_url( [ self.attic.id ] )
+        for suffix in [ ',', ',x', ',,2' ]:
+            with self.subTest( suffix = suffix ):
+                self.assertEqual( self.async_get( base_url + suffix ).status_code, 404 )
+
+    def test_reduced_quality_is_requested( self ):
+        self._get_main_html( self._multi_url( [ self.attic.id, self.porch.id ] ))
+
+        self.assertEqual(
+            [ call.kwargs['video_quality']
+              for call in self.connector.get_entity_video_snapshot.call_args_list ],
+            [ VideoQuality.REDUCED, VideoQuality.REDUCED ],
+        )
+
+    def test_header_disables_event_history( self ):
+        url = self._multi_url( [ self.attic.id, self.porch.id ] )
+
+        self.assertIn( 'Live Streams', self._get_main_html( url ))
+        self.assertEqual( self._get_tabs( url ), {
+            'Live': ( 'active', None ),
+            'Event History': ( 'disabled', None ),
+        })
+
+    def test_camera_buttons_open_live_view_after_leaving_event_history( self ):
+        self.setSessionViewType( ViewType.SENSOR_VIDEO_BROWSE )
+        self._get_main_html( self._multi_url( [ self.attic.id, self.porch.id ] ))
+
+        response = self.async_get(
+            reverse( 'console_entity_video_dispatch', kwargs = { 'entity_id': self.attic.id } ))
+
+        self.assertTemplateRendered( response, 'console/panes/entity_video_pane.html' )

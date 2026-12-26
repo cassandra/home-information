@@ -3,7 +3,7 @@
 {# Chip prefers object_data over motion_data — see modal.html.         #}
 <div class="hi-state-panel-camera hi-state-panel-camera--tile">
 
-  <div class="stream">
+  <div class="stream hi-video-fill">
     {% if entity.has_live_view %}
       {% include "console/panes/entity_live_view_w_link.html" with entity=entity video_quality=video_quality %}
     {% else %}

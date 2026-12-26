@@ -11,6 +11,7 @@ class ViewType(LabeledEnum):
     COLLECTION     = ('Collection', '' )
     CONFIGURATION  = ('Configuration', '' )
     ENTITY_VIDEO  = ('Entity Video', '' )
+    MULTI_ENTITY_VIDEO  = ('Multi Entity Video', '' )
     SENSOR_VIDEO_BROWSE  = ('Sensor Video Browse', '' )
 
     @property

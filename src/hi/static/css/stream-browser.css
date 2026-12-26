@@ -177,6 +177,25 @@
     object-fit: contain;
 }
 
+/* Fills a box whose size comes from its own context (camera panels,
+   multi-stream tiles), instead of the video setting the height. Every
+   element between that box and the video must carry height: 100%, or the
+   video falls back to its intrinsic height and overflows. ``contain``
+   letterboxes rather than cropping part of a camera's picture. */
+.hi-video-fill .video-container {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+.hi-video-fill .video-container img,
+.hi-video-fill .video-container video,
+.hi-video-fill img.img-fluid {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
 /* Alert details: media sized to its own aspect, without the minimum height
    the live view and placeholder have elsewhere. */
 .hi-alert-visual .video-container,
@@ -729,6 +748,56 @@
         padding: 0.4rem 0.5rem;
         font-size: 0.8rem;
     }
+}
+
+/* ==========================================
+   Multi-Stream View (multi_stream_pane.html)
+   ========================================== */
+
+/* Tiles share the main pane's visible height, so nothing scrolls. */
+.hi-multi-stream-pane {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - var(--top-buttons-height) - var(--bottom-buttons-height));
+}
+.hi-multi-stream-grid {
+    --hi-multi-stream-columns: 1;
+    --hi-video-max-height: 100%;
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: 6px;
+    grid-template-columns: repeat(var(--hi-multi-stream-columns), minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+}
+.hi-multi-stream-grid[data-stream-count="2"],
+.hi-multi-stream-grid[data-stream-count="3"],
+.hi-multi-stream-grid[data-stream-count="4"] {
+    --hi-multi-stream-columns: 2;
+}
+.hi-multi-stream-grid[data-stream-count="5"],
+.hi-multi-stream-grid[data-stream-count="6"] {
+    --hi-multi-stream-columns: 3;
+}
+@media (orientation: portrait) {
+    .hi-multi-stream-grid[data-stream-count="2"] {
+        --hi-multi-stream-columns: 1;
+    }
+    .hi-multi-stream-grid[data-stream-count="5"],
+    .hi-multi-stream-grid[data-stream-count="6"] {
+        --hi-multi-stream-columns: 2;
+    }
+}
+.hi-multi-stream-tile {
+    display: block;
+    overflow: hidden;
+}
+.hi-multi-stream-tile .video-container {
+    max-width: none;
+}
+.hi-multi-stream-tile .video-placeholder {
+    height: 100%;
+    min-height: 0;
 }
 
 /* ==========================================

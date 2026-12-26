@@ -31,38 +31,14 @@
     min-height: 60px;
 }
 
-/* The live-view wrapper renders an anchor that wraps a
- * .video-container around the <img>. Both intermediate elements
- * must carry height:100% so the <img>'s height:100% / object-fit
- * resolves against the .stream box's aspect-ratio rather than the
- * image's intrinsic height (which would otherwise overflow the
- * 16:9 area and get bottom-clipped by overflow:hidden). */
+/* The live-view wrapper renders an anchor around the video; it must
+ * carry the height for .hi-video-fill (stream-browser.css) to resolve
+ * against the .stream box. */
 .hi-state-panel-camera .stream a {
     display: block;
     text-decoration: none;
     width: 100%;
     height: 100%;
-}
-.hi-state-panel-camera .stream .video-container {
-    width: 100%;
-    height: 100%;
-    /* Override the main video pane's 400px collapse-guard — panels  */
-    /* size their stream box from their own context (tile cell or    */
-    /* modal stream rule below), not from the container itself.      */
-    min-height: 0;
-}
-.hi-state-panel-camera .stream .video-container img,
-.hi-state-panel-camera .stream .video-container video,
-.hi-state-panel-camera .stream img.img-fluid {
-    width: 100%;
-    height: 100%;
-    /* ``contain`` rather than ``cover``: integrations produce
-     * arbitrary aspect ratios, and silently cropping pixels from
-     * the user's camera feed is the wrong default. Grid/list cards
-     * keep their fixed aspect-ratio cell for layout consistency;
-     * the image is letterboxed inside. */
-    object-fit: contain;
-    display: block;
 }
 
 /* ============================================================== */

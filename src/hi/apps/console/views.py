@@ -5,11 +5,13 @@ from django.urls import reverse
 from django.views.generic import View
 import dataclasses
 from datetime import datetime
-from typing import Tuple
+from typing import List, Tuple
 from django.utils import timezone
 
 import hi.apps.common.antinode as antinode
 from hi.apps.common.keypad_spec import KeypadEntry, KeypadField
+from hi.apps.entity.enums import VideoQuality
+from hi.apps.entity.models import Entity
 from hi.apps.entity.view_mixins import EntityViewMixin
 from hi.apps.sense.models import Sensor
 from hi.apps.sense.view_mixins import SenseViewMixin
@@ -22,6 +24,7 @@ from hi.hi_grid_view import HiGridView
 from .away_lock_release import AwayLockRelease
 from .console_helper import ConsoleSettingsHelper
 from .console_lock_state import ConsoleLockState
+from .console_mixins import ConsoleMixin
 from .constants import ConsoleConstants
 from .device_capabilities import DeviceCapabilitiesCodec, DeviceCapabilitiesCookie
 from .enums import VideoDispatchType
@@ -84,7 +87,36 @@ class EntityVideoView( HiGridView, EntityViewMixin ):
             'video_sensor': video_sensor,
         }
 
-    
+
+class EntityVideoMultiView( HiGridView, ConsoleMixin ):
+    """
+    Several live streams at once. The URL alone defines which: ids that are
+    not current cameras are ignored, and the tiles follow the camera
+    display order, not the order in the URL.
+    """
+
+    def get_main_template_name( self ) -> str:
+        return 'console/panes/multi_stream_pane.html'
+
+    def get_main_template_context( self, request, *args, **kwargs ):
+        entity_list = self._get_entity_list( entity_ids = kwargs['entity_ids'] )
+        if not entity_list:
+            raise Http404( 'None of the requested cameras are available.' )
+
+        request.view_parameters.view_type = ViewType.MULTI_ENTITY_VIDEO
+        request.view_parameters.to_session( request )
+        return {
+            'entity_list': entity_list,
+            'video_quality': VideoQuality.REDUCED,
+        }
+
+    def _get_entity_list( self, entity_ids : List[ int ] ) -> List[ Entity ]:
+        entity_list = [ display_data.entity
+                        for display_data in self.console_manager().get_camera_control_display_list()
+                        if display_data.entity.id in entity_ids ]
+        return entity_list[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ]
+
+
 class EntityVideoHistoryView( View, EntityViewMixin ):
     """For sensor history for an entity's default sensor (with video).
        Note: An entity having a video stream is independent of whether
