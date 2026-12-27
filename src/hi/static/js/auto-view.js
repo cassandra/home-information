@@ -110,13 +110,18 @@
                 return;
             }
             
-            // If already in transient view, switch to new suggestion and reset timer
-            if (this.isTransientView) {
-                this.clearRevertTimer();
-                this.hideTransientViewIndicator();
+            // Reloading the view already showing would reconnect its streams.
+            if (this.isShowingTransientUrl(suggestion.url)) {
+                this.startRevertTimer(suggestion.durationSeconds);
+                return;
             }
             
             this.navigateToTransientView(suggestion);
+        },
+
+        isShowingTransientUrl: function(url) {
+            return this.isTransientView
+                && this.transientUrls[this.transientUrls.length - 1] === url;
         },
 
         shouldAutoSwitch: function(suggestion) {
@@ -164,10 +169,7 @@
             // Load content asynchronously using antinode pattern
             this.loadContentAsync(url);
             
-            // Set revert timer
-            this.revertTimer = setTimeout(() => {
-                this.revertToOriginalView();
-            }, durationSeconds * 1000);
+            this.startRevertTimer(durationSeconds);
             
             // Show visual indicator
             this.showTransientViewIndicator(suggestion.triggerReason);
@@ -329,6 +331,13 @@
         },
 
         // ===== HELPER METHODS =====
+        startRevertTimer: function(durationSeconds) {
+            this.clearRevertTimer();
+            this.revertTimer = setTimeout(() => {
+                this.revertToOriginalView();
+            }, durationSeconds * 1000);
+        },
+
         clearRevertTimer: function() {
             if (this.revertTimer) {
                 clearTimeout(this.revertTimer);
