@@ -30,9 +30,14 @@ Execute the complete PR creation workflow:
    - Testing performed
    - Documentation updates needed
 
-4. **Create PR using GitHub CLI** - Follow exact template from `.github/PULL_REQUEST_TEMPLATE.md`:
+4. **Write the PR body from the repo's template** - Read `.github/PULL_REQUEST_TEMPLATE.md` now, every time. It is the only source for the body's structure:
+   - Keep all of its sections, in order, and add no others.
+   - Replace every placeholder and instruction with real content, including the title and issue number.
+   - Check a category or checklist box only if it is true of this change.
+   - Report only testing that was actually done, and say what was not tested.
+   - Write the result to a file in the session's scratchpad directory, using the Write tool. This avoids shell escaping problems.
 
-   **CRITICAL**: Use file-based approach to prevent escaping failures:
+5. **Create PR using GitHub CLI**:
    ```bash
    # Detect the correct base branch from remote HEAD
    BASE_BRANCH=$(git remote show origin | grep 'HEAD branch:' | cut -d' ' -f5)
@@ -42,91 +47,21 @@ Execute the complete PR creation workflow:
    fi
    echo "Using base branch: $BASE_BRANCH"
 
-   # Write PR body to temporary file first
-   cat > /tmp/pr_body.md <<'EOF'
-   ## Pull Request: [TITLE]
-
-   ### Issue Link
-   Closes #[ISSUE_NUMBER]
-
-   ---
-
-   ## Category
-   - [ ] **Feature** (New functionality)
-   - [ ] **Bugfix** (Fixes an issue)
-   - [ ] **Docs** (Documentation updates)
-   - [ ] **Ops** (Infrastructure, CI/CD, build tools)
-   - [ ] **Tests** (Adding/improving tests)
-   - [ ] **Refactor** (Code improvements without changing functionality)
-   - [ ] **Tweak** (Minor UI or code improvements)
-
-   ---
-
-   ## Changes Summary
-   - [Describe changes made]
-
-   ---
-
-   ## How to Test
-   1. [Testing steps]
-
-   ---
-
-   ## Checklist
-   - [x] Code follows the project's style guidelines.
-   - [x] Unit tests added or updated if necessary.
-   - [x] All tests pass (`./manage.py test`).
-   - [ ] Docs updated if applicable.
-   - [x] No breaking changes introduced.
-
-   ---
-
-   ## Related PRs
-
-   ---
-
-   ## Screenshots (if applicable)
-
-   ---
-
-   ## Additional Notes
-
-   ---
-
-   ### **Ready for Review?**
-   - [x] This PR is ready for review and merge.
-   - [ ] This PR requires more work before approval.
-
-   ---
-
-   ### **Reviewer(s)**
-   @cassandra
-   EOF
-
-   # Update placeholders in the file
-   sed -i '' "s/\[TITLE\]/$0/g" /tmp/pr_body.md
-   sed -i '' "s/\[ISSUE_NUMBER\]/ISSUE_NUMBER/g" /tmp/pr_body.md
-
-   # Create PR using file reference with detected base branch
-   gh pr create --title "$0" --body-file /tmp/pr_body.md --base "$BASE_BRANCH"
-
-   # Clean up temporary file
-   rm -f /tmp/pr_body.md
+   gh pr create --title "$0" --body-file <path-to-body-file> --base "$BASE_BRANCH"
    ```
 
-5. **Verify PR creation** - Check that:
+6. **Verify PR creation** - Check that:
    - PR was created successfully
-   - Template formatting is correct
-   - All required sections are filled
+   - Sections match the template, with no placeholders left
    - Proper category is selected
    - Issue is properly linked
 
 **Requirements:**
 - Follow exact workflow from `docs/dev/workflow/workflow-guidelines.md`
-- Use exact template from `.github/PULL_REQUEST_TEMPLATE.md`
+- Read the template from `.github/PULL_REQUEST_TEMPLATE.md`; never reproduce it from memory or keep a copy in this file
 - **Automatically detect base branch** - Never assume 'main' or 'master', always detect from remote HEAD
 - Must pass all pre-PR checks before creation
-- Use HEREDOC syntax to prevent formatting issues
+- Pass the body with `--body-file` to prevent formatting issues
 - No Claude attribution in PR description
 
 **PR Title:** "$0"
