@@ -1,14 +1,16 @@
 ---
 allowed-tools: Bash, Read, Edit, Write, TodoWrite, Grep, Glob, Task
-description: Take a GitHub issue from its current stage to a pull request, with the user involved only at final review
+description: Take a GitHub issue from its current stage to a pull request, with the user reviewing at the pull request
 argument-hint: "[issue-number]"
 ---
 
 # Execute GitHub issue #$0
 
-Take issue #$0 from wherever it stands to an open pull request. The user is involved at the final review, and earlier only when the issue is not settled enough to build without them.
+Take issue #$0 from wherever it stands to an open pull request. The user reviews the result at the pull request, and is involved earlier only when the issue is not settled enough to build without them, or the work has to depart from the plan.
 
 This command composes the stage commands rather than restating them. Where it says to follow another command's section, follow that section as written.
+
+**No checkpoints.** Running this command approves its commits, pushes and pull request. The "Review Checkpoint" in `docs/dev/workflow/workflow-guidelines.md` does not apply.
 
 ## Workflow
 
@@ -32,17 +34,17 @@ This command composes the stage commands rather than restating them. Where it sa
    > Approved automatically by `/execute`. The user reviews the result at the pull request.
    ```
 
-6. **Implement.** Follow the "Phases" and "Review" sections of `.claude/commands/implement.md`, including its rule for when a deviation requires stopping.
+6. **Implement.** For each phase in order, follow "Building a Phase" in `.claude/commands/implement.md`, including its rule for when a deviation requires stopping. Then commit the phase, staging and writing the message per `.claude/commands/commit.md`, and continue without pausing.
 
-7. **Final review checkpoint.** Present:
+7. **Review.** Follow "Reviewing the Branch" in `.claude/commands/implement.md`. Commit the fixes and push the branch.
+
+8. **Create the pull request** with `/pr`. Confirm it was created and check that its CI runs pass.
+
+9. **Report**, with the pull request's URL:
    - What was built, phase by phase
    - Assumptions and design decisions made inline
    - Deviations from the plan
    - Review findings and how they were addressed
-   - Confirmation that lint and tests pass
-
-   Wait for the user's approval. Make any requested changes, re-running lint and tests.
-
-8. **Create the pull request** after approval, with `/pr`. Confirm it was created, check that its CI runs pass, and give the URL.
+   - Confirmation that lint and tests pass, and what was not tested by hand
 
 **Execution target:** GitHub issue #$0

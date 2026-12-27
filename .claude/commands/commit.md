@@ -8,7 +8,7 @@ Create commit with message "$0" following our standards from `docs/dev/workflow/
 
 ## Smart Commit Creation Process
 
-Execute standardized commit workflow:
+Running this command approves the commit and push. Execute standardized commit workflow:
 
 1. **Use TodoWrite to plan commit steps** - Track commit preparation
 
@@ -26,9 +26,9 @@ Execute standardized commit workflow:
    - Avoid mixing unrelated changes in single commit
    ```bash
    git add [specific-files]
-   # OR for all relevant changes:
-   git add .
    ```
+   - Stage files by name, never with `git add .` or a whole directory
+   - Check every untracked file in `git status`: leave out test databases, logs and other generated files, and tell the user about them
 
 4. **Validate commit message** - Ensure follows our standards:
    - **GOOD**: Focus on **what** changed and **why**

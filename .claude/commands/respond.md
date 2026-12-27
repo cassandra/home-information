@@ -76,8 +76,8 @@ Focus on responding to feedback on GitHub pull request #$0:
 
    **Option A: Implement requested change**
    - Make the code/test/documentation change
-   - Commit with clear message referencing feedback
    - Verify change addresses the concern completely
+   - Leave it uncommitted for the review checkpoint (step 11)
 
    **Option B: Implement alternative solution**
    - Propose and implement better approach
@@ -97,17 +97,11 @@ Focus on responding to feedback on GitHub pull request #$0:
     - Documentation is updated if needed
     - No regressions introduced
 
-11. **Commit and push updates** - Document feedback responses:
-    ```bash
-    # Stage and commit changes
-    git add .
-    git commit -m "Address PR feedback: [summary of changes]"
+11. **Stop at the review checkpoint** - Per "Review Checkpoint" in `docs/dev/workflow/workflow-guidelines.md`:
+    - Include how each feedback item was answered, and draft replies for any that need one
+    - After approval, commit with a message such as "Address PR feedback: [summary of changes]", and push
 
-    # Push updates to PR
-    git push origin
-    ```
-
-12. **Follow up on PR** - Ensure review completion:
+12. **Follow up on PR** - After the user approves, ensure review completion:
     - Reply to individual comments as needed
     - Add general PR comment summarizing changes made
     - Request re-review if significant changes made

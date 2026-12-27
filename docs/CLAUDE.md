@@ -17,8 +17,8 @@ Stages and shared steps: `docs/dev/workflow/issue-workflow.md`.
 - **`/investigate 123`** - Refine requirements, informed by the code; decide scope and next step
 - **`/design 123 [ui|arch]`** - UI design with HTML mockup, or data and module architecture
 - **`/pickup 123`** - Check readiness, create branch, propose phased work breakdown
-- **`/implement 123`** - Implement an approved work breakdown hands-off, to PR-ready
-- **`/execute 123`** - Issue to PR end to end, user involved at final review
+- **`/implement 123`** - Implement an approved work breakdown one phase at a time, with a review checkpoint after each
+- **`/execute 123`** - Issue to PR end to end without checkpoints, user reviews at the PR
 - **`/createissue type "title"`** - Create GitHub issues with proper templates
 
 ### Quality & Maintenance Commands
@@ -59,6 +59,7 @@ Stages and shared steps: `docs/dev/workflow/issue-workflow.md`.
 - **When in doubt:** Check `docs/dev/workflow/workflow-guidelines.md` for process questions
 
 ### AI Behavior Patterns
+- **Never commit or push without the user's approval** - stop at the Review Checkpoint in `docs/dev/workflow/workflow-guidelines.md`, unless the command being run says otherwise
 - **Quality over speed** - use well-factored solutions, not fastest working code
 - **Reference documentation** - commands point to authoritative sources
 - **Escalate when stuck** - pause after 3 attempts on difficult problems
@@ -77,7 +78,7 @@ Stages and shared steps: `docs/dev/workflow/issue-workflow.md`.
 - **Use project templates** for Issues and follow those in `.github/ISSUE_TEMPLATE/*`
 
 ### Workflow Integration
-- **Start with commands** - `/investigate` and `/pickup` for supervised work, `/execute 123` for hands-off work
+- **Start with commands** - `/investigate`, `/pickup` and `/implement` for supervised work, `/execute 123` for hands-off work
 - **Use individual commands** for precise control or unusual cases
 - **Follow command guidance** - they reference authoritative documentation
 - **Trust the process** - commands implement project best practices

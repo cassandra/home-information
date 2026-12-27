@@ -59,13 +59,17 @@ Execute comprehensive review preparation:
    - Performance optimizations
    - Breaking change documentation
 
-7. **Generate review summary** - Provide comprehensive overview:
+7. **Fix the findings worth acting on** - Then re-run `make lint` and `make test`, and leave the fixes uncommitted
+
+8. **Generate review summary** - Provide comprehensive overview:
    - Summary of changes made
    - Key components modified
    - Business impact assessment
    - Quality metrics (tests passing, lint clean)
    - Potential risks or concerns
    - Reviewer guidance and focus areas
+
+9. **Stop at the review checkpoint** - If anything was fixed, per "Review Checkpoint" in `docs/dev/workflow/workflow-guidelines.md`
 
 **Review preparation goals:**
 - Ensure code meets our quality standards

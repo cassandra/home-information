@@ -8,7 +8,7 @@ argument-hint: "[issue-number]"
 
 Prepare issue #$0 for supervised, incremental implementation: check the requirements are settled enough, set up the branch, and produce a **proposed phased work breakdown** for the user to review and refine before implementation begins.
 
-This command does not write code. After the user approves the breakdown, implementation proceeds either interactively ("go to the next phase") or hands-off with `/implement $0`.
+This command does not write code. After the user approves the breakdown, `/implement $0` builds it one phase at a time, stopping after each for review.
 
 ## Workflow
 
@@ -45,6 +45,8 @@ This command does not write code. After the user approves the breakdown, impleme
    > **Proposed, pending user review.** Phases may be added, removed, merged, reordered or rewritten before implementation begins.
    ```
 
-8. **Report and stop.** Summarize the branch, the findings and the posted breakdown. The next step is for the user to review and refine it. Do not begin implementation.
+8. **Report and stop.** Summarize the branch, the findings and the posted breakdown. The next step is for the user to review and refine it, then run `/implement $0`. Do not begin implementation.
+
+If the user asks for a phase directly ("start phase 1") instead of running `/implement`, read `.claude/commands/implement.md` and follow it.
 
 **Issue to pick up:** #$0

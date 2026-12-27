@@ -12,9 +12,11 @@ Work on an issue moves through stages. Each stage posts its output as an issue c
 | Requirements | `/investigate` | What should be built, and is it one issue? | `## Requirements (from /investigate)` |
 | Design | `/design ui` or `/design arch` | How should it be shaped? | `## Design: UI (from /design)` or `## Design: Architecture (from /design)` |
 | Work breakdown | `/pickup` | In what order should it be built? | `## Work Breakdown (from /pickup)` |
-| Implementation | `/implement`, or interactively | Build the plan | (commits, not a comment) |
+| Implementation | `/implement` | Build the plan, one reviewed phase at a time | (commits, not a comment) |
 
-`/execute` runs every stage, skipping or condensing the ones the issue does not need (see [Assessing Readiness](#assessing-readiness)).
+`/implement` stops after each phase at the [Review Checkpoint](workflow-guidelines.md#review-checkpoint), before anything is committed. A request to build a phase without the command ("start phase 1") follows the same process.
+
+`/execute` runs every stage through to an open pull request without checkpoints, skipping or condensing the ones the issue does not need (see [Assessing Readiness](#assessing-readiness)).
 
 Not every issue needs every stage. A well-specified bug fix can go straight to `/pickup`.
 
@@ -94,5 +96,5 @@ When stopping, stop before creating a branch, and say which command to run next 
 
 ## Related Documentation
 
-- [Workflow Guidelines](workflow-guidelines.md) - Branching, commits, implementation principles, pre-PR checks
+- [Workflow Guidelines](workflow-guidelines.md) - Branching, commits, implementation principles, review checkpoint, pre-PR checks
 - [Design Workflow](design-workflow.md) - Design deliverables and mockups

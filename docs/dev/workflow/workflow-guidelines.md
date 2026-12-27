@@ -32,6 +32,7 @@ git checkout -b feature/42-entity-icons
 ```
 
 ### 3. Development and Commits
+- Commit only after the [Review Checkpoint](#review-checkpoint)
 - Make logical commits with clear messages
 - Focus on **what** changed and **why**, not implementation details
 - Keep commits focused and atomic
@@ -81,6 +82,24 @@ Refactoring is not a separate activity; it is part of every feature and fix. Whe
 - Keep the reshaping scoped to the code the change touches. Note wider problems found along the way, rather than expanding the change to fix them.
 - When the reshaping is substantial, plan it as its own behavior-preserving phase before the phase that adds behavior, so each can be reviewed on its own terms.
 
+## Review Checkpoint
+
+The user reviews changes locally before they are committed. This applies to each phase of an issue, and to any later set of changes, such as review fixes or responses to feedback.
+
+When the changes are complete and `make lint` and `make test` pass:
+
+1. Leave them uncommitted in the working tree.
+2. Report what changed, what to verify by hand, any untracked files, and the proposed commit message.
+3. Stop, and ask for approval to commit.
+
+Commit and push only after the user approves:
+
+- **Moving on is approval.** "Proceed to the next phase" means commit and push the current phase, then start the next one.
+- **Feedback is not approval.** Make the requested changes, then stop at the checkpoint again.
+- **Holding a commit is the exception.** When the user asks to hold it, carry the changes into the next phase. This suits small phases; commit any non-trivial phase before starting the next.
+
+**Exception:** `/execute` runs without checkpoints. The user reviews its result at the pull request.
+
 ## Multi-Phase Implementation Strategy
 
 For complex issues involving multiple aspects or trade-offs:
@@ -93,8 +112,7 @@ For complex issues involving multiple aspects or trade-offs:
 
 2. **Implement Incrementally**: Complete phases sequentially  
    - Complete Phase 1 first - ensure issue is FULLY RESOLVED
-   - Commit and push each phase (but don't create PR yet)
-   - When implementing interactively, wait for feedback before proceeding to the next phase. `/implement` and `/execute` proceed through an approved plan without pausing.
+   - End each phase at the [Review Checkpoint](#review-checkpoint), then commit and push it (but don't create PR yet)
 
 3. **Communication**: Post investigation findings and phase breakdown to GitHub issue
 
