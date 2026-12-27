@@ -1,8 +1,7 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
+import math
 from typing import Dict, List, Optional
-
-import hi.apps.common.datetimeproxy as datetimeproxy
 
 from hi.apps.entity.models import Entity, EntityState
 from hi.apps.sense.models import Sensor
@@ -10,26 +9,20 @@ from hi.apps.sense.transient_models import SensorResponse
 from .enums import VideoDispatchType
 
 
-@dataclass
+@dataclass( frozen = True )
 class TransientViewSuggestion:
-    """
-    Data container for transient view change suggestions.
-    Contains URL and metadata for automatic view switching.
-    """
-    url: str
-    duration_seconds: int
-    priority: int = 0
-    trigger_reason: str = ""
-    timestamp: Optional[datetime] = None
-    
-    def __post_init__(self):
-        if self.timestamp is None:
-            self.timestamp = datetimeproxy.now()
+    """ A view for idle consoles to switch to, until it is time to revert. """
+
+    url              : str
+    timestamp        : datetime
+    revert_datetime  : datetime
 
     def is_expired( self, at_datetime : datetime ) -> bool:
-        """Past its own view duration: a console switching now would
-        show the view after it would already have reverted."""
-        return at_datetime >= self.timestamp + timedelta( seconds = self.duration_seconds )
+        return bool( at_datetime >= self.revert_datetime )
+
+    def get_remaining_seconds( self, at_datetime : datetime ) -> int:
+        remaining_timedelta = self.revert_datetime - at_datetime
+        return max( 0, math.ceil( remaining_timedelta.total_seconds() ))
 
 
 @dataclass

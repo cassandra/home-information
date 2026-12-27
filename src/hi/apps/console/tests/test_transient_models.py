@@ -1,88 +1,10 @@
 import logging
 
-from hi.apps.console.transient_models import TransientViewSuggestion
 from hi.apps.entity.enums import VideoStreamType
 from hi.apps.entity.transient_models import VideoStream
 from hi.testing.base_test_case import BaseTestCase
 
 logging.disable(logging.CRITICAL)
-
-
-class TestTransientViewSuggestion(BaseTestCase):
-    """Test TransientViewSuggestion model for auto-view functionality."""
-
-    def test_transient_view_suggestion_creation(self):
-        """Test creating a TransientViewSuggestion with basic parameters."""
-        suggestion = TransientViewSuggestion(
-            url='/console/entity/video/123/',
-            duration_seconds=30,
-            priority=5,
-            trigger_reason='motion_detected'
-        )
-        
-        self.assertEqual(suggestion.url, '/console/entity/video/123/')
-        self.assertEqual(suggestion.duration_seconds, 30)
-        self.assertEqual(suggestion.priority, 5)
-        self.assertEqual(suggestion.trigger_reason, 'motion_detected')
-
-    def test_transient_view_suggestion_is_dataclass(self):
-        """Test that TransientViewSuggestion behaves as a proper dataclass."""
-        suggestion = TransientViewSuggestion(
-            url='/test/url/',
-            duration_seconds=60,
-            priority=3,
-            trigger_reason='test'
-        )
-        
-        # Should be able to access fields
-        self.assertTrue(hasattr(suggestion, 'url'))
-        self.assertTrue(hasattr(suggestion, 'duration_seconds'))
-        self.assertTrue(hasattr(suggestion, 'priority'))
-        self.assertTrue(hasattr(suggestion, 'trigger_reason'))
-        
-        # Should have string representation
-        suggestion_str = str(suggestion)
-        self.assertIn('TransientViewSuggestion', suggestion_str)
-        self.assertIn('/test/url/', suggestion_str)
-
-    def test_transient_view_suggestion_with_different_priorities(self):
-        """Test TransientViewSuggestion with different priority values."""
-        high_priority = TransientViewSuggestion(
-            url='/high/priority/url/',
-            duration_seconds=45,
-            priority=10,
-            trigger_reason='critical_alert'
-        )
-        
-        low_priority = TransientViewSuggestion(
-            url='/low/priority/url/',
-            duration_seconds=15,
-            priority=1, 
-            trigger_reason='info_update'
-        )
-        
-        self.assertEqual(high_priority.priority, 10)
-        self.assertEqual(low_priority.priority, 1)
-        self.assertGreater(high_priority.priority, low_priority.priority)
-
-    def test_transient_view_suggestion_with_various_trigger_reasons(self):
-        """Test TransientViewSuggestion with different trigger reasons."""
-        reasons = [
-            'motion_detected',
-            'door_opened', 
-            'alarm_triggered',
-            'weather_alert',
-            'security_breach'
-        ]
-        
-        for reason in reasons:
-            suggestion = TransientViewSuggestion(
-                url=f'/console/view/{reason}/',
-                duration_seconds=30,
-                priority=5,
-                trigger_reason=reason
-            )
-            self.assertEqual(suggestion.trigger_reason, reason)
 
 
 class TestVideoStream(BaseTestCase):

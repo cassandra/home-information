@@ -508,8 +508,7 @@
         function suggest(url, durationSeconds) {
             Hi.autoView.handleTransientViewSuggestion({
                 url: url,
-                durationSeconds: durationSeconds,
-                triggerReason: 'event_alert'
+                durationSeconds: durationSeconds
             });
         }
 

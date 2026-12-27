@@ -41,8 +41,6 @@ class StatusView( View,
     TransientViewSuggestionAttr = 'transientViewSuggestion'
     TransientViewUrlAttr = 'url'
     TransientViewDurationSecondsAttr = 'durationSeconds'
-    TransientViewPriorityAttr = 'priority'
-    TransientViewTriggerReasonAttr = 'triggerReason'
 
     def get( self, request, *args, **kwargs ):
 
@@ -58,6 +56,12 @@ class StatusView( View,
                 logger.warning( msg )
                 raise BadRequest( msg )
             
+        # Before taking the response time, so that a suggestion this creates
+        # is delivered in this response rather than the next.
+        TransientViewManager().update_from_alerts(
+            alert_list = self.alert_manager().unacknowledged_alert_list,
+        )
+
         server_start_datetime = self.settings_manager().get_server_start_datetime()
         server_datetime = datetimeproxy.now()
 
@@ -105,9 +109,9 @@ class StatusView( View,
         if suggestion:
             data[self.TransientViewSuggestionAttr] = {
                 self.TransientViewUrlAttr: suggestion.url,
-                self.TransientViewDurationSecondsAttr: suggestion.duration_seconds,
-                self.TransientViewPriorityAttr: suggestion.priority,
-                self.TransientViewTriggerReasonAttr: suggestion.trigger_reason
+                self.TransientViewDurationSecondsAttr: suggestion.get_remaining_seconds(
+                    at_datetime = server_datetime,
+                ),
             }
         
         # Development testing injection point

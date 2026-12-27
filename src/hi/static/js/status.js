@@ -45,8 +45,6 @@
     const TransientViewSuggestionAttr = 'transientViewSuggestion';
     const TransientViewUrlAttr = 'url';
     const TransientViewDurationSecondsAttr = 'durationSeconds';
-    const TransientViewPriorityAttr = 'priority';
-    const TransientViewTriggerReasonAttr = 'triggerReason';
 
     const AlertStatusDataAttr = 'alertData';
     const MaxAudioSignalNameAttr = 'maxAudioSignalName';
@@ -355,9 +353,7 @@
         // Build suggestion object using constants
         const suggestion = {
             url: suggestionData[TransientViewUrlAttr],
-            durationSeconds: suggestionData[TransientViewDurationSecondsAttr],
-            priority: suggestionData[TransientViewPriorityAttr],
-            triggerReason: suggestionData[TransientViewTriggerReasonAttr]
+            durationSeconds: suggestionData[TransientViewDurationSecondsAttr]
         };
 
         // Delegate to the auto-view module

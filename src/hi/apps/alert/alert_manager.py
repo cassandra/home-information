@@ -5,7 +5,6 @@ from typing import Dict
 from django.http import HttpRequest
 
 from hi.apps.common.singleton import Singleton
-from hi.apps.console.transient_view_manager import TransientViewManager
 from hi.apps.security.security_mixins import SecurityMixin
 from hi.apps.notify.notify_mixins import NotificationMixin
 from hi.constants import DIVID
@@ -66,11 +65,6 @@ class AlertManager( Singleton, NotificationMixin, SecurityMixin ):
         if new_alert:
             logger.debug(f'New Alert = {new_alert}')
             
-        # Delegate auto-view decisions to TransientViewManager
-        # If there's a new alert, consider it for auto-view switching
-        if new_alert:
-            TransientViewManager().consider_alert_for_auto_view(new_alert)
-        
         return AlertStatusData(
             max_audio_signal = max_alert.audio_signal if max_alert else None,
             new_audio_signal = new_alert.audio_signal if new_alert else None,

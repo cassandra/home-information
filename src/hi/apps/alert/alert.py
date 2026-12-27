@@ -163,22 +163,3 @@ class Alert:
             title = self.title,
             source_obj = self,
         )
-    
-    def get_view_url(self) -> str:
-        """
-        Get a view URL associated with this alert if one can be determined.
-        
-        This method extracts a relevant view URL from the alert's alarms,
-        typically for auto-view switching to show relevant camera feeds or
-        other contextual views when alerts occur.
-        
-        Returns:
-            A Django view URL string, or None if no view can be determined.
-        """
-        # For now, we'll use the first alarm's view URL
-        # In the future, we might have more sophisticated logic for
-        # choosing between multiple alarms' views
-        if self._first_alarm:
-            return self._first_alarm.get_view_url()
-        return None
-    

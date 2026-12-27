@@ -29,6 +29,7 @@ from .device_capabilities import DeviceCapabilitiesCodec, DeviceCapabilitiesCook
 from .enums import VideoDispatchType
 from .unlock_throttle import UnlockThrottle
 from .video_stream_browsing_helper import VideoStreamBrowsingHelper
+from .view_url_utils import ViewUrlUtils
 
 
 class EntityVideoDispatchView( View, EntityViewMixin ):
@@ -152,13 +153,10 @@ class EntityVideoMultiPickerView( HiModalView, ConsoleMixin ):
 
     def post( self, request, *args, **kwargs ):
         entity_ids = self._get_chosen_entity_ids( request )
-        if len( entity_ids ) < ConsoleConstants.MULTI_STREAM_MIN_ENTITIES:
-            url = reverse( 'console_entity_video', kwargs = { 'entity_id': entity_ids[0] } )
-        else:
+        if len( entity_ids ) >= ConsoleConstants.MULTI_STREAM_MIN_ENTITIES:
             request.view_parameters.multi_stream_entity_ids = entity_ids
             request.view_parameters.to_session( request )
-            url = reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': entity_ids } )
-        return self.redirect_response( request, url )
+        return self.redirect_response( request, ViewUrlUtils.get_live_view_url( entity_ids ) )
 
     def _get_chosen_entity_ids( self, request ) -> List[ int ]:
         try:

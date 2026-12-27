@@ -151,7 +151,7 @@
             const durationSeconds = suggestion.durationSeconds;
             
             if (Hi.DEBUG) {
-                console.log(`Auto-switching to: ${url} for ${durationSeconds}s (reason: ${suggestion.triggerReason})`);
+                console.log(`Auto-switching to: ${url} for ${durationSeconds}s`);
             }
             
             // Store current content and URL for potential revert
@@ -172,7 +172,7 @@
             this.startRevertTimer(durationSeconds);
             
             // Show visual indicator
-            this.showTransientViewIndicator(suggestion.triggerReason);
+            this.showTransientViewIndicator();
         },
 
         loadContentAsync: function(url) {
@@ -268,7 +268,7 @@
         },
 
         // ===== VISUAL INDICATORS =====
-        showTransientViewIndicator: function(reason) {
+        showTransientViewIndicator: function() {
             // Remove any existing indicator
             this.hideTransientViewIndicator();
             
@@ -276,11 +276,11 @@
             const $mainContent = $(Hi.MAIN_AREA_SELECTOR);
             $mainContent.addClass('auto-view-active');
             
-            // Create corner badge with reason and subtle animation
+            // Create corner badge
             const indicator = $(`
                 <div id="auto-view-indicator" class="auto-view-corner-badge">
                     <div class="auto-view-badge-icon">↻</div>
-                    <div class="auto-view-badge-text">Auto-view: ${this.formatReason(reason)}</div>
+                    <div class="auto-view-badge-text">Auto-view</div>
                 </div>
             `);
             
@@ -316,18 +316,6 @@
                     zIndex: 9999
                 });
             }
-        },
-        
-        formatReason: function(reason) {
-            // Convert technical reasons to user-friendly text
-            const reasonMap = {
-                'motion_alert': 'Motion Detected',
-                'security_alert': 'Security Alert',
-                'camera_alert': 'Camera Alert',
-                'sensor_alert': 'Sensor Alert'
-            };
-            
-            return reasonMap[reason] || reason.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
         },
 
         // ===== HELPER METHODS =====
