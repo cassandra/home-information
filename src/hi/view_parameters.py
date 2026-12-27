@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any, List
 
 from django.http import HttpRequest
 
@@ -50,6 +51,10 @@ class ViewParameters:
     # User preference: which rule types the Activity History modal shows,
     # remembered for the session.
     event_history_filter        : EventHistoryFilter = None
+
+    # Cameras last chosen together in the camera picker, for the side
+    # panel's Grid button. Not what is on screen: the URL alone defines that.
+    multi_stream_entity_ids     : List[ int ] = field( default_factory = list )
 
     def __post_init__(self):
         if self.view_type is None:
@@ -184,6 +189,7 @@ class ViewParameters:
         request.session['last_svg_rotate'] = self.last_svg_rotate
         request.session['svg_snap_grid_pixels'] = self.svg_snap_grid_pixels
         request.session['event_history_filter'] = str(self.event_history_filter)
+        request.session['multi_stream_entity_ids'] = self.multi_stream_entity_ids
         return
 
     @staticmethod
@@ -235,5 +241,14 @@ class ViewParameters:
             svg_snap_grid_pixels = svg_snap_grid_pixels,
             event_history_filter = EventHistoryFilter.from_name_or_default(
                 request.session.get( 'event_history_filter' )),
+            multi_stream_entity_ids = ViewParameters._parse_entity_ids(
+                request.session.get( 'multi_stream_entity_ids' )),
         )
+
+    @staticmethod
+    def _parse_entity_ids( value : Any ) -> List[ int ]:
+        try:
+            return [ int( entity_id ) for entity_id in value ]
+        except ( TypeError, ValueError ):
+            return []
     

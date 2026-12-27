@@ -1,0 +1,46 @@
+{% extends "modals/action_2_with_cancel.html" %}
+{% load icons %}
+{% comment %}
+Chooses the cameras for the multi-stream view. video-grid-picker.js
+enforces the selection limits and sets the selection state attribute; CSS
+shows the message matching it.
+{% endcomment %}
+
+{% block modal_dialog_class %}hi-modal-dialog-600{% endblock %}
+
+{% block preamble %}
+<form action="{{ request.path }}" method="post" class="form" data-async="true"
+      {{ DIVID.VIDEO_GRID_PICKER_MAX_ATTR }}="{{ max_entities }}">
+  {% csrf_token %}
+{% endblock %}
+
+  {% block title_text %}
+  Choose Live Streams
+  {% endblock %}
+
+  {% block body %}
+  <div class="hi-video-grid-picker-message" aria-live="polite">
+    <span data-for-selection="empty">Choose at least one camera.</span>
+    <span data-for-selection="open">Choose up to {{ max_entities }} cameras.</span>
+    <span data-for-selection="full">{{ max_entities }} cameras is the most that can be shown. Uncheck one to choose another.</span>
+  </div>
+  <div class="hi-video-grid-picker-options">
+    {% for display_data in camera_control_display_list %}
+    <label class="hi-video-grid-picker-option" title="{{ display_data.entity.name }}">
+      <input type="checkbox" name="{{ entity_id_field }}" value="{{ display_data.entity.id }}"
+             {% if display_data.entity.id in selected_entity_ids %}checked{% endif %}>
+      <span>{{ display_data.short_name }}</span>
+    </label>
+    {% endfor %}
+  </div>
+  {% endblock %}
+
+  {% block action_right %}
+  <button type="submit" class="btn btn-primary">
+    {% icon "check" css_class="hi-icon-left" %}APPLY
+  </button>
+  {% endblock %}
+
+{% block postamble %}
+</form>
+{% endblock %}

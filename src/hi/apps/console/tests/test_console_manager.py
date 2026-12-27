@@ -1,6 +1,7 @@
 import logging
 
 from hi.apps.console.console_manager import ConsoleManager
+from hi.apps.entity.models import Entity
 from hi.testing.base_test_case import BaseTestCase
 
 logging.disable(logging.CRITICAL)
@@ -62,3 +63,28 @@ class TestConsoleManager(BaseTestCase):
         # List reference should remain the same due to TTL caching (no unnecessary rebuilds)
         self.assertIs(first_list, second_list)
         return
+
+
+class TestCameraControlDisplayList(BaseTestCase):
+
+    def setUp(self):
+        super().setUp()
+        # The singleton's cache outlives a test. Its invalidation listener
+        # runs on commit, which a TestCase transaction never reaches.
+        ConsoleManager()._invalidate_camera_control_cache()
+        self.addCleanup( ConsoleManager()._invalidate_camera_control_cache )
+
+    def test_cameras_are_ordered_by_name_with_short_names(self):
+        for name in [ 'Porch Camera', 'Attic Camera', 'Garage Camera' ]:
+            Entity.objects.create(
+                name = name,
+                entity_type_str = 'camera',
+                has_video_stream = True,
+            )
+
+        display_list = ConsoleManager().get_camera_control_display_list()
+
+        self.assertEqual( [ ( data.entity.name, data.short_name ) for data in display_list ],
+                          [ ( 'Attic Camera', 'Attic' ),
+                            ( 'Garage Camera', 'Garage' ),
+                            ( 'Porch Camera', 'Porch' ) ] )

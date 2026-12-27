@@ -18,6 +18,13 @@ class ConsoleConstants:
     CONSOLE_LOCK_AWAY_EPISODE_SESSION_VAR = 'console_lock_away_episode'
     AWAY_LOCK_RELEASE_CACHE_KEY = 'hi.console.away.lock_release_timestamp'
 
+    # Fewer than this is a single camera's view, not a multi-stream one.
+    MULTI_STREAM_MIN_ENTITIES = 2
+
+    # Many browsers allow only about 6 HTTP/1.1 connections per host, and
+    # each MJPEG stream holds one.
+    MULTI_STREAM_MAX_ENTITIES = 6
+
     DEVICE_CAPABILITIES_COOKIE_NAME = 'hi_device_capabilities'
     DEVICE_CAPABILITIES_COOKIE_MAX_AGE_SECS = 10 * 365 * 24 * 60 * 60
 

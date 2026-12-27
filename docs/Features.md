@@ -83,11 +83,12 @@ Home Information provides comprehensive tools for organizing, monitoring, and co
 
 **Real-world benefit:** At a glance, see which areas of your home are secured and quickly identify any issues without navigating through security system menus. Set up different alerting rules for when you are home, away or at night.
 
-### Frigate and ZoneMinder Camera Integration
+### Camera Integration
 - **Camera positioning** - place camera icons exactly where cameras are located and define the areas they cover
 - **Live stream access** - click on camera icons to view live feeds
 - **Event browsing** - review object and motion detection events and recordings
 - **Auto-viewing** - automatically display relevant camera feeds when alarms trigger
+- **Frigate** and **ZoneMinder** - currently supported platforms
 
 **Use case example:** Motion sensor triggers in the backyard. The system automatically shows you the backyard camera feed while logging the event and can send email alerts with relevant information.
 

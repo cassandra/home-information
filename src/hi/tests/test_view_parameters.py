@@ -142,3 +142,23 @@ class TestViewParametersEventHistoryFilter(BaseTestCase):
         self.assertEqual(
             ViewParameters.from_session( request ).event_history_filter,
             EventHistoryFilter.ALL )
+
+
+class TestViewParametersMultiStreamEntityIds(BaseTestCase):
+
+    def test_round_trip_preserves_value(self):
+        view_parameters = ViewParameters( multi_stream_entity_ids = [ 7, 3 ] )
+        request = MockRequest()
+        view_parameters.to_session( request )
+        self.assertEqual(
+            ViewParameters.from_session( request ).multi_stream_entity_ids, [ 7, 3 ] )
+
+    def test_missing_or_malformed_is_empty(self):
+        self.assertEqual(
+            ViewParameters.from_session( MockRequest() ).multi_stream_entity_ids, [] )
+        for value in [ 5, 'bogus', [ None ], [ 'x' ] ]:
+            with self.subTest( value = value ):
+                request = MockRequest()
+                request.session['multi_stream_entity_ids'] = value
+                self.assertEqual(
+                    ViewParameters.from_session( request ).multi_stream_entity_ids, [] )

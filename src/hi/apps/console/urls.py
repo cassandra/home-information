@@ -1,6 +1,9 @@
-from django.urls import path
+from django.urls import path, register_converter
 
 from . import views
+from .url_converters import EntityIdListConverter
+
+register_converter( EntityIdListConverter, 'entity_id_list' )
 
 
 urlpatterns = [
@@ -12,6 +15,18 @@ urlpatterns = [
     path( 'entity/video/<int:entity_id>',
           views.EntityVideoView.as_view(),
           name='console_entity_video'),
+
+    path( 'entity/video-multi/<entity_id_list:entity_ids>',
+          views.EntityVideoMultiView.as_view(),
+          name='console_entity_video_multi'),
+
+    path( 'entity/video-grid',
+          views.EntityVideoGridView.as_view(),
+          name='console_entity_video_grid'),
+
+    path( 'entity/video-multi/picker/<entity_id_list:shown_entity_ids>',
+          views.EntityVideoMultiPickerView.as_view(),
+          name='console_entity_video_multi_picker'),
 
     path( 'entity/video-history/<int:entity_id>',
           views.EntityVideoHistoryView.as_view(),

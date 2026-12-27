@@ -9,7 +9,7 @@
 {# of which one the camera carries.                                    #}
 <div class="hi-state-panel-camera hi-state-panel-camera--modal">
 
-  <div class="stream">
+  <div class="stream hi-video-fill">
     {% if entity.has_live_view %}
       {% include "console/panes/entity_live_view_w_link.html" with entity=entity video_quality=video_quality %}
     {% else %}

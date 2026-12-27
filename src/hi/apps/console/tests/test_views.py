@@ -1,19 +1,28 @@
 import logging
-from unittest.mock import Mock
+import re
+from typing import Dict, List, Optional, Tuple
+from unittest.mock import Mock, patch
 
 from django.urls import reverse
 from django.utils import timezone
 from django.core.exceptions import BadRequest
 
+from hi.apps.console.console_manager import ConsoleManager
+from hi.apps.console.constants import ConsoleConstants
 from hi.apps.console.views import (
     EntityVideoView, EntityVideoSensorHistoryView,
     EntityVideoSensorHistoryEarlierView, EntityVideoSensorHistoryLaterView
 )
 from hi.apps.console.transient_models import EntitySensorHistoryData
+from hi.apps.entity.enums import VideoQuality, VideoStreamType
 from hi.apps.entity.models import Entity, EntityState
+from hi.apps.entity.transient_models import VideoSnapshot, VideoStream
 from hi.apps.sense.models import Sensor, SensorHistory
 from hi.apps.sense.enums import CorrelationRole
+from hi.constants import DIVID
+from hi.enums import ViewType
 from hi.testing.base_test_case import BaseTestCase
+from hi.testing.view_test_base import AsyncViewTestCase
 
 logging.disable(logging.CRITICAL)
 
@@ -674,3 +683,382 @@ class TestEntityVideoSensorHistoryView(BaseTestCase):
             self.assertIn('label', group)
             self.assertIn('items', group)
             self.assertIsInstance(group['items'], list)
+
+
+class VideoPaneTestCase( AsyncViewTestCase ):
+
+    TAB_PATTERN = re.compile(
+        r'<(?:a href="(?P<href>[^"]*)"|span)\s+class="video-nav-tab ?(?P<state>[^"]*)"'
+        r'.*?</svg>\s*(?P<label>[^<]*?)\s*</(?:a|span)>',
+        re.DOTALL,
+    )
+
+    def _get_main_html( self, url : str ) -> str:
+        response = self.async_get( url )
+        self.assertSuccessResponse( response )
+        return response.json()['insert'][DIVID['MAIN']]
+
+    def _get_tabs( self, url : str ) -> Dict[ str, Tuple[ str, Optional[ str ] ] ]:
+        """ Tab label -> ( state class, link URL ) """
+        return { match['label']: ( match['state'], match['href'] )
+                 for match in self.TAB_PATTERN.finditer( self._get_main_html( url )) }
+
+    def _live_url( self, entity : Entity ) -> str:
+        return reverse( 'console_entity_video', kwargs = { 'entity_id': entity.id } )
+
+    def _create_video_sensor( self, entity : Entity ) -> Sensor:
+        entity_state = EntityState.objects.create(
+            entity = entity,
+            entity_state_type_str = 'movement',
+            name = 'Motion',
+        )
+        return Sensor.objects.create(
+            name = 'Motion',
+            entity_state = entity_state,
+            sensor_type_str = 'default',
+            provides_event_video_clip = True,
+        )
+
+    def _event_history_url( self, entity : Entity, sensor : Sensor ) -> str:
+        return reverse( 'console_entity_video_sensor_history',
+                        kwargs = { 'entity_id': entity.id, 'sensor_id': sensor.id } )
+
+
+class TestVideoInterfaceHeader( VideoPaneTestCase ):
+    """ The Live and Event History tabs shared by the video panes. """
+
+    def setUp( self ):
+        super().setUp()
+        self.entity = self._create_camera( has_video_stream = True )
+
+    def _create_camera( self, **kwargs ) -> Entity:
+        return Entity.objects.create(
+            name = 'Porch',
+            entity_type_str = 'camera',
+            **kwargs,
+        )
+
+    def test_live_view_links_to_event_history( self ):
+        sensor = self._create_video_sensor( self.entity )
+
+        self.assertEqual( self._get_tabs( self._live_url( self.entity )), {
+            'Live': ( 'active', None ),
+            'Event History': ( '', self._event_history_url( self.entity, sensor )),
+        })
+
+    def test_live_view_without_timeline_disables_event_history( self ):
+        self.assertEqual( self._get_tabs( self._live_url( self.entity )), {
+            'Live': ( 'active', None ),
+            'Event History': ( 'disabled', None ),
+        })
+
+    def test_snapshot_view_uses_the_same_live_label( self ):
+        entity = self._create_camera( has_video_snapshot = True )
+
+        self.assertEqual( self._get_tabs( self._live_url( entity ))['Live'], ( 'active', None ))
+
+    def test_event_history_links_to_live_view( self ):
+        sensor = self._create_video_sensor( self.entity )
+
+        self.assertEqual( self._get_tabs( self._event_history_url( self.entity, sensor )), {
+            'Live': ( '', self._live_url( self.entity )),
+            'Event History': ( 'active', None ),
+        })
+
+    def test_live_tab_is_disabled_without_live_view( self ):
+        entity = self._create_camera()
+        sensor = self._create_video_sensor( entity )
+
+        self.assertEqual( self._get_tabs( self._live_url( entity )), {
+            'Live': ( 'disabled', None ),
+            'Event History': ( '', self._event_history_url( entity, sensor )),
+        })
+
+    def test_event_history_without_live_view_disables_live( self ):
+        entity = self._create_camera()
+        sensor = self._create_video_sensor( entity )
+
+        self.assertEqual( self._get_tabs( self._event_history_url( entity, sensor )), {
+            'Live': ( 'disabled', None ),
+            'Event History': ( 'active', None ),
+        })
+
+
+class CameraListTestCase( VideoPaneTestCase ):
+
+    def setUp( self ):
+        super().setUp()
+        # The singleton's cache outlives a test. Its invalidation listener
+        # runs on commit, which a TestCase transaction never reaches.
+        ConsoleManager()._invalidate_camera_control_cache()
+        self.addCleanup( ConsoleManager()._invalidate_camera_control_cache )
+
+        self.connector = Mock()
+        self.connector.get_entity_video_snapshot.return_value = VideoSnapshot(
+            source_url = 'http://test/live.jpg',
+        )
+        patcher = patch( 'hi.apps.console.templatetags.video_tags.IntegrationManager' )
+        gateway = patcher.start().return_value.get_integration_gateway.return_value
+        gateway.get_connector.return_value = self.connector
+        self.addCleanup( patcher.stop )
+
+        # Created out of display order.
+        self.porch, self.attic, self.garage = [
+            self._create_camera( name ) for name in [ 'Porch Camera', 'Attic Camera', 'Garage Camera' ]
+        ]
+
+    def _create_camera( self, name : str, **kwargs ) -> Entity:
+        return Entity.objects.create(
+            name = name,
+            entity_type_str = 'camera',
+            has_video_snapshot = True,
+            **kwargs,
+        )
+
+    def _multi_url( self, entity_ids : List[ int ] ) -> str:
+        return reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': entity_ids } )
+
+    def _save_set( self, *entities : Entity ):
+        session = self.client.session
+        session['multi_stream_entity_ids'] = [ entity.id for entity in entities ]
+        session.save()
+
+    def _assert_saved_set( self, *entities : Entity ):
+        self.assertEqual( self.client.session.get( 'multi_stream_entity_ids', [] ),
+                          [ entity.id for entity in entities ] )
+
+
+class TestEntityVideoMultiView( CameraListTestCase ):
+
+    TILE_PATTERN = re.compile( r'<a href="([^"]*)"\s+class="hi-multi-stream-tile' )
+
+    def _assert_tiles( self, entity_ids : List[ int ], expected : List[ Entity ] ):
+        html = self._get_main_html( self._multi_url( entity_ids ))
+        self.assertEqual( self.TILE_PATTERN.findall( html ),
+                          [ self._live_url( entity ) for entity in expected ] )
+
+    def test_tiles_follow_display_order_and_link_to_live_view( self ):
+        self._assert_tiles( [ self.porch.id, self.garage.id, self.attic.id ],
+                            [ self.attic, self.garage, self.porch ] )
+
+    def test_only_requested_cameras_are_shown_once( self ):
+        self._assert_tiles( [ self.porch.id, self.attic.id, self.porch.id ],
+                            [ self.attic, self.porch ] )
+
+    def test_ids_that_are_not_current_cameras_are_ignored( self ):
+        disabled = self._create_camera( 'Barn', is_disabled = True )
+        lamp = Entity.objects.create( name = 'Lamp', entity_type_str = 'light' )
+
+        self._assert_tiles( [ disabled.id, lamp.id, 999999, self.attic.id, self.porch.id ],
+                            [ self.attic, self.porch ] )
+
+    def test_excess_cameras_are_dropped_in_display_order( self ):
+        cameras = [ self._create_camera( f'Yard {idx}' )
+                    for idx in range( ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ) ]
+        all_in_order = [ self.attic, self.garage, self.porch ] + cameras
+
+        self._assert_tiles( [ entity.id for entity in reversed( all_in_order ) ],
+                            all_in_order[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ] )
+
+    def test_no_current_cameras_is_not_found( self ):
+        response = self.async_get( self._multi_url( [ 999999 ] ))
+        self.assertEqual( response.status_code, 404 )
+
+    def test_malformed_url_is_not_found( self ):
+        base_url = self._multi_url( [ self.attic.id ] )
+        for suffix in [ ',', ',x', ',,2' ]:
+            with self.subTest( suffix = suffix ):
+                self.assertEqual( self.async_get( base_url + suffix ).status_code, 404 )
+
+    def test_reduced_quality_is_requested( self ):
+        self._get_main_html( self._multi_url( [ self.attic.id, self.porch.id ] ))
+
+        self.assertEqual(
+            [ call.kwargs['video_quality']
+              for call in self.connector.get_entity_video_snapshot.call_args_list ],
+            [ VideoQuality.REDUCED, VideoQuality.REDUCED ],
+        )
+
+    def test_header_disables_event_history( self ):
+        url = self._multi_url( [ self.attic.id, self.porch.id ] )
+
+        self.assertIn( 'Live Streams', self._get_main_html( url ))
+        self.assertEqual( self._get_tabs( url ), {
+            'Live': ( 'active', None ),
+            'Event History': ( 'disabled', None ),
+        })
+
+    def test_camera_buttons_open_live_view_after_leaving_event_history( self ):
+        self.setSessionViewType( ViewType.SENSOR_VIDEO_BROWSE )
+        self._get_main_html( self._multi_url( [ self.attic.id, self.porch.id ] ))
+
+        response = self.async_get(
+            reverse( 'console_entity_video_dispatch', kwargs = { 'entity_id': self.attic.id } ))
+
+        self.assertTemplateRendered( response, 'console/panes/entity_video_pane.html' )
+
+    def test_native_streams_are_requested_at_reduced_quality( self ):
+        self.connector.get_entity_video_stream.return_value = VideoStream(
+            stream_type = VideoStreamType.MJPEG,
+            source_url = 'http://test/stream',
+        )
+        yard = self._create_camera( 'Yard', has_video_stream = True )
+
+        self._get_main_html( self._multi_url( [ yard.id ] ))
+
+        self.connector.get_entity_video_stream.assert_called_once_with(
+            yard, video_quality = VideoQuality.REDUCED )
+
+    def test_one_remaining_camera_is_shown_without_redirecting( self ):
+        self._assert_tiles( [ 999999, self.attic.id ], [ self.attic ] )
+
+    def test_full_page_load_shows_the_tiles( self ):
+        response = self.client.get( self._multi_url( [ self.attic.id, self.porch.id ] ))
+
+        self.assertSuccessResponse( response )
+        self.assertTemplateRendered( response, 'pages/hi_grid.html' )
+        self.assertEqual( self.TILE_PATTERN.findall( response.content.decode() ),
+                          [ self._live_url( self.attic ), self._live_url( self.porch ) ] )
+
+    def test_viewing_does_not_change_the_saved_set( self ):
+        self._save_set( self.garage, self.porch )
+
+        self._get_main_html( self._multi_url( [ self.attic.id, self.porch.id ] ))
+
+        self._assert_saved_set( self.garage, self.porch )
+
+
+class TestEntityVideoMultiPickerView( CameraListTestCase ):
+
+    def _picker_url( self, *shown : Entity ) -> str:
+        return reverse( 'console_entity_video_multi_picker',
+                        kwargs = { 'shown_entity_ids': [ entity.id for entity in shown ] } )
+
+    def _apply( self, *entities : Entity ):
+        return self.async_post( self._picker_url( self.attic ),
+                                { 'entity_id': [ entity.id for entity in entities ] } )
+
+    def _assert_checked( self, shown : List[ Entity ], expected : List[ Entity ] ):
+        response = self.async_get( self._picker_url( *shown ))
+        self.assertSuccessResponse( response )
+        checked_ids = re.findall( r'value="(\d+)"\s+checked', response.json()['modal'] )
+        self.assertEqual( checked_ids, [ str( entity.id ) for entity in expected ] )
+
+    def test_lists_side_panel_cameras_in_order( self ):
+        response = self.async_get( self._picker_url( self.attic ))
+
+        self.assertEqual( re.findall( r'<span>([^<]*)</span>', response.json()['modal'] ),
+                          [ 'Attic', 'Garage', 'Porch' ] )
+
+    def test_script_receives_the_selection_limit( self ):
+        response = self.async_get( self._picker_url( self.attic ))
+
+        self.assertIn(
+            f'{DIVID["VIDEO_GRID_PICKER_MAX_ATTR"]}="{ConsoleConstants.MULTI_STREAM_MAX_ENTITIES}"',
+            response.json()['modal'] )
+
+    def test_shown_cameras_are_checked( self ):
+        self._assert_checked( shown = [ self.porch ], expected = [ self.porch ] )
+        self._assert_checked( shown = [ self.porch, self.attic ],
+                              expected = [ self.attic, self.porch ] )
+
+    def test_saved_set_does_not_affect_what_is_checked( self ):
+        self._apply( self.garage, self.attic )
+
+        self._assert_checked( shown = [ self.porch ], expected = [ self.porch ] )
+
+    def test_applying_several_opens_multi_stream_view( self ):
+        response = self._apply( self.porch, self.attic )
+
+        self.assertEqual( response.json(),
+                          { 'location': self._multi_url( [ self.attic.id, self.porch.id ] ) } )
+        self.assertEqual( self.client.session['multi_stream_entity_ids'],
+                          [ self.attic.id, self.porch.id ] )
+
+    def test_applying_one_opens_single_view_and_keeps_saved_set( self ):
+        self._apply( self.garage, self.attic )
+
+        response = self._apply( self.porch )
+
+        self.assertEqual( response.json(), { 'location': self._live_url( self.porch ) } )
+        self.assertEqual( self.client.session['multi_stream_entity_ids'],
+                          [ self.attic.id, self.garage.id ] )
+
+    def test_selection_limits_are_enforced( self ):
+        cameras = [ self._create_camera( f'Yard {idx}' )
+                    for idx in range( ConsoleConstants.MULTI_STREAM_MAX_ENTITIES + 1 ) ]
+
+        self.assertEqual( self._apply().status_code, 400 )
+        self.assertEqual( self._apply( *cameras ).status_code, 400 )
+        self._assert_saved_set()
+
+        self.assertSuccessResponse( self._apply( *cameras[ 1 : ] ))
+
+    def test_malformed_selection_is_rejected( self ):
+        response = self.async_post( self._picker_url( self.attic ), { 'entity_id': [ 'x' ] } )
+
+        self.assertEqual( response.status_code, 400 )
+        self._assert_saved_set()
+
+    def test_opening_the_picker_does_not_change_the_saved_set( self ):
+        self._save_set( self.garage, self.porch )
+
+        self.assertSuccessResponse( self.async_get( self._picker_url( self.attic )))
+
+        self._assert_saved_set( self.garage, self.porch )
+
+    def test_every_video_pane_opens_the_picker_for_what_it_shows( self ):
+        sensor = self._create_video_sensor( self.attic )
+
+        for url, shown in [
+                ( self._live_url( self.attic ), [ self.attic ] ),
+                ( self._event_history_url( self.attic, sensor ), [ self.attic ] ),
+                ( self._multi_url( [ self.attic.id, self.porch.id ] ), [ self.attic, self.porch ] ),
+        ]:
+            with self.subTest( url = url ):
+                self.assertIn( f'href="{self._picker_url( *shown )}"', self._get_main_html( url ))
+
+
+class TestEntityVideoGridView( CameraListTestCase ):
+
+    def _assert_goes_to( self, expected : List[ Entity ] ):
+        response = self.async_get( reverse( 'console_entity_video_grid' ))
+        self.assertRedirects( response,
+                              self._multi_url( [ entity.id for entity in expected ] ),
+                              fetch_redirect_response = False )
+
+    def test_goes_to_saved_set( self ):
+        self._save_set( self.porch, self.attic )
+
+        self._assert_goes_to( [ self.attic, self.porch ] )
+
+    def test_goes_to_first_cameras_when_nothing_is_saved( self ):
+        cameras = [ self._create_camera( f'Yard {idx}' )
+                    for idx in range( ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ) ]
+        all_in_order = [ self.attic, self.garage, self.porch ] + cameras
+
+        self._assert_goes_to( all_in_order[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ] )
+
+    def test_removed_cameras_are_dropped_while_two_remain( self ):
+        barn = self._create_camera( 'Barn', is_disabled = True )
+
+        self._save_set( barn, self.porch, self.attic )
+        self._assert_goes_to( [ self.attic, self.porch ] )
+
+        self._save_set( barn, self.porch )
+        self._assert_goes_to( [ self.attic, self.garage, self.porch ] )
+
+    def test_no_cameras_is_not_found( self ):
+        Entity.objects.all().delete()
+
+        self.assertEqual( self.async_get( reverse( 'console_entity_video_grid' )).status_code, 404 )
+
+    def test_button_needs_at_least_two_cameras( self ):
+        grid_link = f'href="{reverse( "console_entity_video_grid" )}"'
+        self.garage.delete()
+        ConsoleManager()._invalidate_camera_control_cache()
+        self.assertContains( self.client.get( self._live_url( self.attic )), grid_link )
+
+        self.porch.delete()
+        ConsoleManager()._invalidate_camera_control_cache()
+        self.assertNotContains( self.client.get( self._live_url( self.attic )), grid_link )

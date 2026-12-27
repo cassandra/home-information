@@ -15,14 +15,21 @@ An entity may have either, both or neither. The console live view (`console/pane
 
 `VideoQuality` (`FULL`, the default, or `REDUCED`) says whether a view shows the camera large or as a small preview. It is a preference: an integration with a lower-resolution variant uses it for `REDUCED` (Frigate plays the camera's sub stream and scales its snapshot down), and others ignore it. Views choose a quality, never a stream: integrations do not see view names, and templates do not see stream names.
 
-The quality is decided in Python, by display context: `StatePanelDispatcher.VIDEO_QUALITY_BY_DISPLAY_CONTEXT` maps each `DisplayContext` to a `VideoQuality` and puts it in every state panel's context as `video_quality`. Panel templates pass it to the `entity_video_stream` and `entity_video_snapshot` tags (`video_tags.py`), directly or down the include chain as the optional `video_quality` parameter: `entity_live_view_w_link.html` → `entity_live_view.html` → `entity_video_stream.html` → `video_live_player.html`, covering the stream and every snapshot along the way. Outside a state panel the variable is not set, and the tags use `FULL`.
+The quality is decided in Python, by display context: `StatePanelDispatcher.VIDEO_QUALITY_BY_DISPLAY_CONTEXT` maps each `DisplayContext` to a `VideoQuality` and puts it in every state panel's context as `video_quality`. Panel templates pass it to the `entity_video_stream` and `entity_video_snapshot` tags (`video_tags.py`), directly or down the include chain as the optional `video_quality` parameter: `entity_live_view_w_link.html` → `entity_live_view.html` → `entity_video_stream.html` → `video_live_player.html`, covering the stream and every snapshot along the way. Outside a state panel, a view that wants `REDUCED` puts `video_quality` in its own context; when the variable is not set, the tags use `FULL`.
 
 | View | Quality |
 |---|---|
 | State panels: collection tiles and rows, entity modals | `REDUCED` |
+| Multi-stream view (`EntityVideoMultiView`) | `REDUCED` |
 | Single-camera live pane, alert live view (not state panels) | `FULL` |
 
 Recorded clips have no quality choice.
+
+## Multi-Stream View
+
+`EntityVideoMultiView` (`console_entity_video_multi`) shows up to `ConsoleConstants.MULTI_STREAM_MAX_ENTITIES` live views at once. Its URL is the only state that defines what is shown, so code that needs the view builds the URL: `reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': [ 3, 7, 12 ] } )`. Ids that are not current cameras are ignored, and tiles follow the side panel's camera order rather than the URL's.
+
+The Select button in the video panes' shared header opens a picker (`EntityVideoMultiPickerView`), pre-checked with what is shown. It goes to this view, or to the single-camera pane when one camera is chosen. A choice of two or more is kept per session (`ViewParameters.multi_stream_entity_ids`) for the side panel's Grid button (`EntityVideoGridView`), which redirects to this view's URL for that set, or for the first cameras when there is none.
 
 ## Stream Types
 

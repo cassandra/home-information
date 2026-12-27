@@ -24,6 +24,7 @@ __pycache__/
 /src/*json
 /src/*csv
 /src/*txt
+/src/*sqlite3
 
 /*.html
 /docs/**/*.html

@@ -177,6 +177,25 @@
     object-fit: contain;
 }
 
+/* Fills a box whose size comes from its own context (camera panels,
+   multi-stream tiles), instead of the video setting the height. Every
+   element between that box and the video must carry height: 100%, or the
+   video falls back to its intrinsic height and overflows. ``contain``
+   letterboxes rather than cropping part of a camera's picture. */
+.hi-video-fill .video-container {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+.hi-video-fill .video-container img,
+.hi-video-fill .video-container video,
+.hi-video-fill img.img-fluid {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
 /* Alert details: media sized to its own aspect, without the minimum height
    the live view and placeholder have elsewhere. */
 .hi-alert-visual .video-container,
@@ -541,8 +560,7 @@
 .video-interface-header {
     border-bottom: 2px solid #e9ecef;
     padding: 0.75rem;
-    margin: -0.75rem -0.75rem 0.75rem -0.75rem;
-    border-radius: 0.5rem 0.5rem 0 0;
+    margin: 0 -0.75rem 0.75rem -0.75rem;
 }
 
 /* Page-specific header backgrounds */
@@ -593,6 +611,7 @@
 
 .video-nav-tabs {
     display: flex;
+    flex-shrink: 0;
     gap: 0;
 }
 
@@ -683,8 +702,49 @@
     opacity: 0.6;
 }
 
+.video-interface-header.current-stream .video-nav-tab.disabled,
+.video-interface-header.event-history .video-nav-tab.disabled,
+.video-interface-header.bg-primary .video-nav-tab.disabled {
+    background-color: transparent;
+    color: inherit;
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+.video-header-title {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    margin-right: 1rem;
+}
+.video-header-title .entity-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.video-interface-header .video-select-button {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: auto;
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+    border-color: rgba(255, 255, 255, 0.75);
+    color: var(--white);
+}
+.video-interface-header .video-select-button:hover,
+.video-interface-header .video-select-button:focus {
+    background-color: rgba(255, 255, 255, 0.2);
+    color: var(--white);
+}
+
 /* Responsive adjustments */
 @media (max-width: 768px) {
+    .video-header-title {
+        max-width: 100%;
+        margin-right: 0;
+    }
+
     .video-interface-header .d-flex {
         flex-direction: column;
         align-items: flex-start !important;
@@ -721,6 +781,115 @@
         padding: 0.4rem 0.5rem;
         font-size: 0.8rem;
     }
+}
+
+/* ==========================================
+   Multi-Stream View (multi_stream_pane.html)
+   ========================================== */
+
+/* Tiles share the main pane's visible height, so nothing scrolls. */
+.hi-multi-stream-pane {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - var(--top-buttons-height) - var(--bottom-buttons-height));
+}
+.hi-multi-stream-body {
+    flex: 1;
+    min-height: 0;
+    container-type: size;
+    container-name: hi-multi-stream;
+}
+/* The column count is the one that shows 16:9 video largest, which
+   depends on the shape of the space left for the grid. Five or six tiles
+   never drop to one column, where the gain is slight. Browsers without
+   container queries keep the counts set outside them. */
+.hi-multi-stream-grid {
+    --hi-multi-stream-columns: 2;
+    --hi-video-max-height: 100%;
+    height: 100%;
+    display: grid;
+    gap: 6px;
+    grid-template-columns: repeat(var(--hi-multi-stream-columns), minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+}
+.hi-multi-stream-grid[data-stream-count="1"],
+.hi-multi-stream-grid[data-stream-count="2"] {
+    --hi-multi-stream-columns: 1;
+}
+@container hi-multi-stream (min-aspect-ratio: 16/9) {
+    .hi-multi-stream-grid[data-stream-count="2"] {
+        --hi-multi-stream-columns: 2;
+    }
+    .hi-multi-stream-grid[data-stream-count="5"],
+    .hi-multi-stream-grid[data-stream-count="6"] {
+        --hi-multi-stream-columns: 3;
+    }
+}
+@container hi-multi-stream (max-aspect-ratio: 32/27) {
+    .hi-multi-stream-grid[data-stream-count="3"] {
+        --hi-multi-stream-columns: 1;
+    }
+}
+@container hi-multi-stream (max-aspect-ratio: 8/9) {
+    .hi-multi-stream-grid[data-stream-count="4"] {
+        --hi-multi-stream-columns: 1;
+    }
+}
+.hi-multi-stream-tile {
+    display: block;
+    overflow: hidden;
+}
+.hi-multi-stream-tile .video-container {
+    max-width: none;
+}
+.hi-multi-stream-tile .video-placeholder {
+    height: 100%;
+    min-height: 0;
+}
+
+/* Camera picker (video_grid_picker.html). video-grid-picker.js sets the
+   selection state; only the message for that state shows. */
+.hi-video-grid-picker-message {
+    min-height: 3rem;
+}
+.hi-video-grid-picker-message [data-for-selection] {
+    display: none;
+}
+[data-selection-state="empty"] .hi-video-grid-picker-message [data-for-selection="empty"],
+[data-selection-state="open"] .hi-video-grid-picker-message [data-for-selection="open"],
+[data-selection-state="full"] .hi-video-grid-picker-message [data-for-selection="full"] {
+    display: inline;
+}
+.hi-video-grid-picker-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+.hi-video-grid-picker-option {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 48px;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line-color);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.hi-video-grid-picker-option input {
+    flex-shrink: 0;
+    width: 1.4rem;
+    height: 1.4rem;
+}
+.hi-video-grid-picker-option span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.hi-video-grid-picker-option input:disabled,
+.hi-video-grid-picker-option input:disabled + span {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 /* ==========================================
