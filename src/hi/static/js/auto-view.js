@@ -171,7 +171,6 @@
             
             this.startRevertTimer(durationSeconds);
             
-            // Show visual indicator
             this.showTransientViewIndicator();
         },
 
@@ -268,54 +267,15 @@
         },
 
         // ===== VISUAL INDICATORS =====
+        // CSS shows the video header's alert banner in place of its usual
+        // content while this class is set. On the main area rather than the
+        // header, because the view's content has yet to load.
         showTransientViewIndicator: function() {
-            // Remove any existing indicator
-            this.hideTransientViewIndicator();
-            
-            // Add border/frame effect to main content area
-            const $mainContent = $(Hi.MAIN_AREA_SELECTOR);
-            $mainContent.addClass('auto-view-active');
-            
-            // Create corner badge
-            const indicator = $(`
-                <div id="auto-view-indicator" class="auto-view-corner-badge">
-                    <div class="auto-view-badge-icon">↻</div>
-                    <div class="auto-view-badge-text">Auto-view</div>
-                </div>
-            `);
-            
-            // Portal approach: append to body and calculate position
-            $('body').append(indicator);
-            this.positionCornerBadge();
-            
-            // Reposition on window resize
-            $(window).on('resize.auto-view', () => {
-                this.positionCornerBadge();
-            });
+            $(Hi.MAIN_AREA_SELECTOR).addClass('auto-view-active');
         },
 
         hideTransientViewIndicator: function() {
-            $('#auto-view-indicator').remove();
             $(Hi.MAIN_AREA_SELECTOR).removeClass('auto-view-active');
-            $(window).off('resize.auto-view');
-        },
-        
-        positionCornerBadge: function() {
-            const $indicator = $('#auto-view-indicator');
-            const $mainContent = $(Hi.MAIN_AREA_SELECTOR);
-            
-            if ($indicator.length && $mainContent.length) {
-                const mainRect = $mainContent[0].getBoundingClientRect();
-                
-                // Position in bottom-right corner of main content area, flush to boundary
-                $indicator.css({
-                    position: 'fixed',
-                    bottom: $(window).height() - mainRect.bottom,
-                    right: $(window).width() - mainRect.right,
-                    maxWidth: mainRect.width,
-                    zIndex: 9999
-                });
-            }
         },
 
         // ===== HELPER METHODS =====

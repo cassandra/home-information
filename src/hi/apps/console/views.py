@@ -109,6 +109,7 @@ class EntityVideoMultiView( HiGridView, ConsoleMixin ):
         return {
             'entity_list': entity_list,
             'shown_entity_ids': [ entity.id for entity in entity_list ],
+            'entity_names': ', '.join( entity.name for entity in entity_list ),
             'video_quality': VideoQuality.REDUCED,
         }
 

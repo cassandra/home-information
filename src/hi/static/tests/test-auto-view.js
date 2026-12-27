@@ -512,6 +512,10 @@
             });
         }
 
+        function isIndicatorShowing() {
+            return mainArea.classList.contains('auto-view-active');
+        }
+
         function activeTimers() {
             return timers.filter(timer => !timer.cleared);
         }
@@ -574,7 +578,7 @@
             assert.deepEqual(activeTimers().map(timer => timer.delayMs), [45000],
                              'only the new duration is pending');
             assert.true(Hi.autoView.isTransientView, 'still transient');
-            assert.strictEqual($('#auto-view-indicator').length, 1, 'indicator still showing');
+            assert.true(isIndicatorShowing(), 'indicator still showing');
         });
 
         QUnit.test('different URL loads and keeps the original view as the revert target', function(assert) {
@@ -585,7 +589,7 @@
             assert.deepEqual(activeTimers().map(timer => timer.delayMs), [20000],
                              'first revert timer replaced');
             assert.strictEqual(Hi.autoView.originalContent, ORIGINAL_HTML, 'original view kept');
-            assert.strictEqual($('#auto-view-indicator').length, 1, 'one indicator showing');
+            assert.true(isIndicatorShowing(), 'indicator still showing');
         });
 
         QUnit.test('returning to an earlier URL in the session loads it again', function(assert) {
@@ -601,6 +605,7 @@
             Hi.autoView.originalUrl = null;
             activeTimers()[0].callback();
             assert.strictEqual(mainArea.innerHTML, ORIGINAL_HTML, 'reverted');
+            assert.false(isIndicatorShowing(), 'indicator removed');
 
             suggest(URL_A, 30);
             assert.deepEqual(loadedUrls, [URL_A, URL_A]);
@@ -610,6 +615,7 @@
             suggest(URL_A, 30);
             Hi.autoView.recordInteraction();
             assert.strictEqual(activeTimers().length, 0, 'interaction cancels the revert');
+            assert.false(isIndicatorShowing(), 'indicator removed');
 
             suggest(URL_A, 30);
             assert.deepEqual(loadedUrls, [URL_A], 'ignored while the user is active');

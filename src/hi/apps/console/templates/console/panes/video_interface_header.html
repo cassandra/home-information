@@ -11,6 +11,8 @@ Parameters:
   live_url          : Optional URL of the live view.
   event_history_url : Optional URL of the event history view.
   shown_entity_ids  : Ids of the entities the pane shows.
+  alert_subject     : Optional camera names, for the banner that covers the
+                      header while auto-view shows this pane for an alert.
 {% endcomment %}
 <div class="video-interface-header {{ header_class }} mb-3">
     <div class="d-flex justify-content-between align-items-center">
@@ -61,4 +63,10 @@ Parameters:
             {% endif %}
         </div>
     </div>
+    {% if alert_subject %}
+    <div class="video-alert-banner">
+        {% icon "warning" size="lg" %}
+        <span class="video-alert-banner-title">Alert: {{ alert_subject }}</span>
+    </div>
+    {% endif %}
 </div>

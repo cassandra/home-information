@@ -879,6 +879,11 @@ class TestEntityVideoMultiView( CameraListTestCase ):
             [ VideoQuality.REDUCED, VideoQuality.REDUCED ],
         )
 
+    def test_alert_banner_names_the_cameras_in_tile_order( self ):
+        url = self._multi_url( [ self.porch.id, self.attic.id ] )
+
+        self.assertIn( f'{self.attic.name}, {self.porch.name}', self._get_main_html( url ))
+
     def test_header_disables_event_history( self ):
         url = self._multi_url( [ self.attic.id, self.porch.id ] )
 
