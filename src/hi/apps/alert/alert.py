@@ -147,11 +147,6 @@ class Alert:
         self._latest_alarms.appendleft( alarm )
         return True
         
-    def get_latest_alarm(self) -> Alarm:
-        if len(self._latest_alarms) > 0:
-            return self._latest_alarms[0]
-        return None
-    
     def to_notification_item(self):
         # NotificationItem.signature is the notify-side dedup key
         # (string). AlarmSignature.__str__ produces a stable, unique
@@ -163,22 +158,3 @@ class Alert:
             title = self.title,
             source_obj = self,
         )
-    
-    def get_view_url(self) -> str:
-        """
-        Get a view URL associated with this alert if one can be determined.
-        
-        This method extracts a relevant view URL from the alert's alarms,
-        typically for auto-view switching to show relevant camera feeds or
-        other contextual views when alerts occur.
-        
-        Returns:
-            A Django view URL string, or None if no view can be determined.
-        """
-        # For now, we'll use the first alarm's view URL
-        # In the future, we might have more sophisticated logic for
-        # choosing between multiple alarms' views
-        if self._first_alarm:
-            return self._first_alarm.get_view_url()
-        return None
-    

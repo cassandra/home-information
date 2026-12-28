@@ -45,8 +45,6 @@
     const TransientViewSuggestionAttr = 'transientViewSuggestion';
     const TransientViewUrlAttr = 'url';
     const TransientViewDurationSecondsAttr = 'durationSeconds';
-    const TransientViewPriorityAttr = 'priority';
-    const TransientViewTriggerReasonAttr = 'triggerReason';
 
     const AlertStatusDataAttr = 'alertData';
     const MaxAudioSignalNameAttr = 'maxAudioSignalName';
@@ -57,7 +55,7 @@
     let gIsServerErrorShowing = false;
     let gIsSigninRequiredShowing = false;
     let gLastStartServerDate = null;
-    let gLastServerDate = null;
+    let gLastServerTimestamp = null;
     let gServerTimeOffsetMs = 0;  // Server clock minus this client's clock
     let gLayoutChangeTimestamp = Hi.layoutChangeTimestamp;
     let gWasConsoleLocked = false;
@@ -93,8 +91,8 @@
         clearServerPollingTimer();
         
         let url = ServerPollingUrl;
-        if ( gLastServerDate ) {
-            const lastTimestampString = encodeURIComponent( gLastServerDate.toISOString() );
+        if ( gLastServerTimestamp ) {
+            const lastTimestampString = encodeURIComponent( gLastServerTimestamp );
             url += `?${LastServerTimestampAttr}=${lastTimestampString}`;
         }
         
@@ -155,8 +153,10 @@
         }
         
         if ( ServerTimestampAttr in respObj ) {
-            gLastServerDate = new Date( respObj[ServerTimestampAttr] );
-            gServerTimeOffsetMs = gLastServerDate.getTime() - Date.now();
+            // Sent back as received. A Date would drop the microseconds, and
+            // the server would repeat what it sent in that millisecond.
+            gLastServerTimestamp = respObj[ServerTimestampAttr];
+            gServerTimeOffsetMs = new Date( gLastServerTimestamp ).getTime() - Date.now();
         }
         if ( AlertStatusDataAttr in respObj ) {
             handleAlertStatusData( respObj[AlertStatusDataAttr] );
@@ -355,9 +355,7 @@
         // Build suggestion object using constants
         const suggestion = {
             url: suggestionData[TransientViewUrlAttr],
-            durationSeconds: suggestionData[TransientViewDurationSecondsAttr],
-            priority: suggestionData[TransientViewPriorityAttr],
-            triggerReason: suggestionData[TransientViewTriggerReasonAttr]
+            durationSeconds: suggestionData[TransientViewDurationSecondsAttr]
         };
 
         // Delegate to the auto-view module

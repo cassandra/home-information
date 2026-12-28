@@ -372,45 +372,6 @@ class TestAlertQueue(BaseTestCase):
         self.assertIsNone(most_important)
         return
 
-    def test_alert_queue_get_most_recent_alarm(self):
-        """Test get_most_recent_alarm - critical for alarm tracking."""
-        # Create alarms with different timestamps
-        import time
-        
-        older_alarm = Alarm(
-            alarm_source=AlarmSource.EVENT,
-            alarm_type='older_test',
-            alarm_level=AlarmLevel.WARNING,
-            title='Older Alarm',
-            sensor_response_list=[],
-            security_level=SecurityLevel.LOW,
-            alarm_lifetime_secs=300,
-            timestamp=datetimeproxy.now(),
-        )
-        
-        # Small delay to ensure different timestamps
-        time.sleep(0.01)
-        
-        newer_alarm = Alarm(
-            alarm_source=AlarmSource.EVENT,
-            alarm_type='newer_test',
-            alarm_level=AlarmLevel.INFO,
-            title='Newer Alarm',
-            sensor_response_list=[],
-            security_level=SecurityLevel.LOW,
-            alarm_lifetime_secs=300,
-            timestamp=datetimeproxy.now(),
-        )
-        
-        # Add alarms
-        self.queue.add_alarm(older_alarm)
-        self.queue.add_alarm(newer_alarm)
-        
-        # Should return most recent alarm
-        most_recent = self.queue.get_most_recent_alarm()
-        self.assertEqual(most_recent, newer_alarm)
-        return
-
     def test_alert_queue_remove_expired_alerts(self):
         """Expired alerts are removed; not-yet-expired alerts survive."""
         from datetime import timedelta

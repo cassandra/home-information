@@ -494,6 +494,219 @@
         });
     });
 
+    // ===== SUGGESTION HANDLING TESTS =====
+    QUnit.module('AutoView Suggestion Handling', function(hooks) {
+        const URL_A = '/console/entity/video/1';
+        const URL_B = '/console/entity/video-multi/1,2';
+        const ORIGINAL_HTML = '<div class="original-marker">Original</div>';
+
+        let original;
+        let mainArea;
+        let loads;
+        let timers;
+
+        function suggestWithoutLoading(url, durationSeconds) {
+            Hi.autoView.handleTransientViewSuggestion({
+                url: url,
+                durationSeconds: durationSeconds
+            });
+        }
+
+        function suggest(url, durationSeconds) {
+            const previousLoadCount = loads.length;
+            suggestWithoutLoading(url, durationSeconds);
+            loads.slice(previousLoadCount).forEach(load => load.finish());
+        }
+
+        function loadedUrls() {
+            return loads.map(load => load.url);
+        }
+
+        // Stands in for AN.loadAsyncContent, answering when a test says so.
+        function startLoad(config) {
+            const load = { url: config.url, isAborted: false };
+            const xhr = {
+                status: 0,
+                abort: function() {
+                    load.isAborted = true;
+                    config.error(xhr, 'abort', 'abort');
+                }
+            };
+            load.finish = function() {
+                if (!load.isAborted) {
+                    mainArea.innerHTML = `<div class="transient-marker">${config.url}</div>`;
+                    config.success();
+                }
+            };
+            load.fail = function() {
+                config.error(xhr, 'error', 'Not Found');
+            };
+            loads.push(load);
+            config.beforeSend(xhr);
+        }
+
+        function isIndicatorShowing() {
+            return mainArea.classList.contains('auto-view-active');
+        }
+
+        function activeTimers() {
+            return timers.filter(timer => !timer.cleared);
+        }
+
+        hooks.beforeEach(function() {
+            original = {
+                mainSelector: Hi.MAIN_AREA_SELECTOR,
+                lastInteractionTime: Hi.autoView.lastInteractionTime,
+                suppressors: Hi.autoView.suppressors,
+                loadAsyncContent: AN.loadAsyncContent,
+                setTimeout: window.setTimeout,
+                clearTimeout: window.clearTimeout
+            };
+            Hi.autoView.resetTransientState();
+
+            mainArea = document.createElement('div');
+            mainArea.id = 'test-auto-view-suggestion-main';
+            mainArea.innerHTML = ORIGINAL_HTML;
+            document.getElementById('qunit-fixture').appendChild(mainArea);
+            Hi.MAIN_AREA_SELECTOR = '#test-auto-view-suggestion-main';
+
+            Hi.autoView.lastInteractionTime = 0;
+            Hi.autoView.suppressors = [];
+
+            loads = [];
+            AN.loadAsyncContent = startLoad;
+
+            timers = [];
+            window.setTimeout = function(callback, delayMs) {
+                timers.push({ callback: callback, delayMs: delayMs, cleared: false });
+                return timers.length;
+            };
+            window.clearTimeout = function(timerId) {
+                if (timers[timerId - 1]) {
+                    timers[timerId - 1].cleared = true;
+                }
+            };
+        });
+
+        hooks.afterEach(function() {
+            // Not to be restored into the real address bar.
+            Hi.autoView.originalUrl = null;
+            Hi.autoView.resetTransientState();
+            window.setTimeout = original.setTimeout;
+            window.clearTimeout = original.clearTimeout;
+            AN.loadAsyncContent = original.loadAsyncContent;
+            Hi.autoView.suppressors = original.suppressors;
+            Hi.autoView.lastInteractionTime = original.lastInteractionTime;
+            Hi.MAIN_AREA_SELECTOR = original.mainSelector;
+        });
+
+        QUnit.test('same URL restarts the revert timer without reloading', function(assert) {
+            suggest(URL_A, 30);
+            suggest(URL_A, 45);
+
+            assert.deepEqual(loadedUrls(), [URL_A], 'content loaded once');
+            assert.deepEqual(activeTimers().map(timer => timer.delayMs), [45000],
+                             'only the new duration is pending');
+            assert.true(Hi.autoView.isTransientView, 'still transient');
+            assert.true(isIndicatorShowing(), 'indicator still showing');
+        });
+
+        QUnit.test('different URL loads and keeps the original view as the revert target', function(assert) {
+            suggest(URL_A, 30);
+            suggest(URL_B, 20);
+
+            assert.deepEqual(loadedUrls(), [URL_A, URL_B], 'both views loaded');
+            assert.deepEqual(activeTimers().map(timer => timer.delayMs), [20000],
+                             'first revert timer replaced');
+            assert.strictEqual(Hi.autoView.originalContent, ORIGINAL_HTML, 'original view kept');
+            assert.true(isIndicatorShowing(), 'indicator still showing');
+        });
+
+        QUnit.test('returning to an earlier URL in the session loads it again', function(assert) {
+            suggest(URL_A, 30);
+            suggest(URL_B, 30);
+            suggest(URL_A, 30);
+
+            assert.deepEqual(loadedUrls(), [URL_A, URL_B, URL_A]);
+        });
+
+        QUnit.test('same URL loads again after a revert', function(assert) {
+            suggest(URL_A, 30);
+            Hi.autoView.originalUrl = null;
+            activeTimers()[0].callback();
+            assert.strictEqual(mainArea.innerHTML, ORIGINAL_HTML, 'reverted');
+            assert.false(isIndicatorShowing(), 'indicator removed');
+
+            suggest(URL_A, 30);
+            assert.deepEqual(loadedUrls(), [URL_A, URL_A]);
+        });
+
+        QUnit.test('same URL loads again once idle after a user interaction', function(assert) {
+            suggest(URL_A, 30);
+            Hi.autoView.recordInteraction();
+            assert.strictEqual(activeTimers().length, 0, 'interaction cancels the revert');
+            assert.false(isIndicatorShowing(), 'indicator removed');
+
+            suggest(URL_A, 30);
+            assert.deepEqual(loadedUrls(), [URL_A], 'ignored while the user is active');
+
+            Hi.autoView.lastInteractionTime = 0;
+            suggest(URL_A, 30);
+            assert.deepEqual(loadedUrls(), [URL_A, URL_A], 'loaded once idle');
+        });
+
+        QUnit.test('indicator waits for the view to load', function(assert) {
+            suggestWithoutLoading(URL_A, 30);
+            assert.false(isIndicatorShowing(), 'original view is still showing');
+
+            loads[0].finish();
+            assert.true(isIndicatorShowing(), 'shown with the view');
+        });
+
+        QUnit.test('load still pending at revert is canceled', function(assert) {
+            suggest(URL_A, 30);
+            suggestWithoutLoading(URL_B, 1);
+            Hi.autoView.originalUrl = null;
+            activeTimers()[0].callback();
+            loads[1].finish();
+
+            assert.true(loads[1].isAborted, 'canceled');
+            assert.strictEqual(mainArea.innerHTML, ORIGINAL_HTML, 'original view stays');
+            assert.false(isIndicatorShowing(), 'no indicator');
+        });
+
+        QUnit.test('load still pending at a user interaction is canceled', function(assert) {
+            suggestWithoutLoading(URL_A, 30);
+            Hi.autoView.recordInteraction();
+            loads[0].finish();
+
+            assert.strictEqual(mainArea.innerHTML, ORIGINAL_HTML, 'view in use stays');
+            assert.false(isIndicatorShowing(), 'no indicator');
+        });
+
+        QUnit.test('newer view cancels a pending load without ending the session', function(assert) {
+            suggestWithoutLoading(URL_A, 30);
+            suggestWithoutLoading(URL_B, 30);
+            loads[1].finish();
+            loads[0].finish();
+
+            assert.true(loads[0].isAborted, 'older load canceled');
+            assert.true(mainArea.innerHTML.includes(URL_B), 'newer view showing');
+            assert.true(Hi.autoView.isTransientView, 'still transient');
+            assert.strictEqual(activeTimers().length, 1, 'revert still pending');
+        });
+
+        QUnit.test('failed load returns to the original view', function(assert) {
+            suggestWithoutLoading(URL_A, 30);
+            Hi.autoView.originalUrl = null;
+            loads[0].fail();
+
+            assert.strictEqual(mainArea.innerHTML, ORIGINAL_HTML, 'original view');
+            assert.false(Hi.autoView.isTransientView, 'not transient');
+            assert.strictEqual(activeTimers().length, 0, 'no revert pending');
+        });
+    });
+
     // ===== ANTINODE LIFECYCLE ON REVERT TESTS =====
     QUnit.module('AutoView Revert Lifecycle', function(hooks) {
         let originalMainSelector;

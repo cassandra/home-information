@@ -31,6 +31,22 @@ Recorded clips have no quality choice.
 
 The Select button in the video panes' shared header opens a picker (`EntityVideoMultiPickerView`), pre-checked with what is shown. It goes to this view, or to the single-camera pane when one camera is chosen. A choice of two or more is kept per session (`ViewParameters.multi_stream_entity_ids`) for the side panel's Grid button (`EntityVideoGridView`), which redirects to this view's URL for that set, or for the first cameras when there is none.
 
+## Auto-View
+
+Auto-view temporarily switches idle consoles to the cameras that current alerts refer to, using the same URLs a user could open: the single-camera pane for one, the multi-stream view for more.
+
+The server decides what to show and until when. On every status poll, `StatusView` passes the unacknowledged alerts to `TransientViewManager`:
+
+- **Which cameras**: `AutoViewStreamRanker` takes every entity with a live feed whose own sensor is in any alarm of those alerts. They rank by alert priority, then newest alarm, and the first `ConsoleConstants.AUTO_VIEW_MAX_ENTITIES` are shown. It uses `ConsoleManager`'s cached camera list, so polls add no queries.
+- **When and how long**: a new alarm on a selected camera shows the selection for the full Auto View Duration setting, measured from when the server first sees the alarm. Any other change to the selection, such as an acknowledged alert, only updates a view that is still live and keeps its revert time.
+- **Delivery**: each console receives a suggestion at most once, with the seconds remaining.
+
+Each console then decides for itself in `auto-view.js`. It ignores suggestions unless it has been idle for 60 seconds and nothing suppresses them (see [Full-Screen Toggle](#full-screen-toggle)). A suggestion for the URL already showing only restarts the revert timer, so streams stay connected; this relies on the server always building the same URL for the same cameras. Any interaction ends the auto-view and leaves the console on the current view.
+
+While an auto-view is showing, an alert banner naming the cameras covers the video header (`video_interface_header.html`). The script only sets a class on the main area; the text is in the template, and CSS shows the banner.
+
+To try it without raising alarms, see [Development Data Injection](../testing/test-data-management.md#development-data-injection).
+
 ## Stream Types
 
 `VideoStreamType` (`hi/apps/entity/enums.py`) names the protocol of the endpoint at `source_url`, not how the browser plays it. `console/panes/entity_video_stream.html` dispatches on it:

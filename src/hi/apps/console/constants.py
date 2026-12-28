@@ -25,6 +25,9 @@ class ConsoleConstants:
     # each MJPEG stream holds one.
     MULTI_STREAM_MAX_ENTITIES = 6
 
+    # More tiles would be too small to make out from across the room.
+    AUTO_VIEW_MAX_ENTITIES = 4
+
     DEVICE_CAPABILITIES_COOKIE_NAME = 'hi_device_capabilities'
     DEVICE_CAPABILITIES_COOKIE_MAX_AGE_SECS = 10 * 365 * 24 * 60 * 60
 

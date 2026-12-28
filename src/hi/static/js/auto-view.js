@@ -12,6 +12,7 @@
         originalContent: null,
         originalUrl: null,
         transientUrls: [],
+        pendingRequest: null,
         suppressors: [],
 
         init: function() {
@@ -110,13 +111,18 @@
                 return;
             }
             
-            // If already in transient view, switch to new suggestion and reset timer
-            if (this.isTransientView) {
-                this.clearRevertTimer();
-                this.hideTransientViewIndicator();
+            // Reloading the view already showing would reconnect its streams.
+            if (this.isShowingTransientUrl(suggestion.url)) {
+                this.startRevertTimer(suggestion.durationSeconds);
+                return;
             }
             
             this.navigateToTransientView(suggestion);
+        },
+
+        isShowingTransientUrl: function(url) {
+            return this.isTransientView
+                && this.transientUrls[this.transientUrls.length - 1] === url;
         },
 
         shouldAutoSwitch: function(suggestion) {
@@ -146,7 +152,7 @@
             const durationSeconds = suggestion.durationSeconds;
             
             if (Hi.DEBUG) {
-                console.log(`Auto-switching to: ${url} for ${durationSeconds}s (reason: ${suggestion.triggerReason})`);
+                console.log(`Auto-switching to: ${url} for ${durationSeconds}s`);
             }
             
             // Store current content and URL for potential revert
@@ -164,13 +170,7 @@
             // Load content asynchronously using antinode pattern
             this.loadContentAsync(url);
             
-            // Set revert timer
-            this.revertTimer = setTimeout(() => {
-                this.revertToOriginalView();
-            }, durationSeconds * 1000);
-            
-            // Show visual indicator
-            this.showTransientViewIndicator(suggestion.triggerReason);
+            this.startRevertTimer(durationSeconds);
         },
 
         loadContentAsync: function(url) {
@@ -181,16 +181,38 @@
                 return;
             }
             
+            this.cancelPendingLoad();
             window.AN.loadAsyncContent({
                 url: url,
                 target: Hi.MAIN_AREA_SELECTOR,
                 mode: 'insert',  // Replace inner content, not the element itself
+                beforeSend: (xhr) => {
+                    this.pendingRequest = xhr;
+                },
+                success: () => {
+                    this.pendingRequest = null;
+                    this.showTransientViewIndicator();
+                },
                 error: (xhr, ajaxOptions, thrownError) => {
+                    if (xhr !== this.pendingRequest) {
+                        return; // Canceled
+                    }
+                    this.pendingRequest = null;
                     console.error(`Auto-view content loading error [${xhr.status}]: ${thrownError}`);
                     // Revert on error
                     this.revertToOriginalView();
                 }
             });
+        },
+
+        // A response arriving after its view is no longer wanted would replace
+        // whatever is showing by then, with nothing left to revert it.
+        cancelPendingLoad: function() {
+            const request = this.pendingRequest;
+            this.pendingRequest = null;
+            if (request) {
+                request.abort();
+            }
         },
 
         revertToOriginalView: function() {
@@ -202,6 +224,8 @@
                 console.log(`Reverting to original view and URL: ${this.originalUrl}`);
             }
             
+            this.hideTransientViewIndicator();
+
             // Restore original content through antinode so outgoing
             // transient widgets tear down via beforeContentRemoval and
             // restored content re-initializes via afterAsyncRender.
@@ -266,69 +290,25 @@
         },
 
         // ===== VISUAL INDICATORS =====
-        showTransientViewIndicator: function(reason) {
-            // Remove any existing indicator
-            this.hideTransientViewIndicator();
-            
-            // Add border/frame effect to main content area
-            const $mainContent = $(Hi.MAIN_AREA_SELECTOR);
-            $mainContent.addClass('auto-view-active');
-            
-            // Create corner badge with reason and subtle animation
-            const indicator = $(`
-                <div id="auto-view-indicator" class="auto-view-corner-badge">
-                    <div class="auto-view-badge-icon">↻</div>
-                    <div class="auto-view-badge-text">Auto-view: ${this.formatReason(reason)}</div>
-                </div>
-            `);
-            
-            // Portal approach: append to body and calculate position
-            $('body').append(indicator);
-            this.positionCornerBadge();
-            
-            // Reposition on window resize
-            $(window).on('resize.auto-view', () => {
-                this.positionCornerBadge();
-            });
+        // CSS shows the video header's alert banner in place of its usual
+        // content while this class is set. Set only once the view has loaded,
+        // as the view being replaced can have a banner naming other cameras.
+        showTransientViewIndicator: function() {
+            $(Hi.MAIN_AREA_SELECTOR).addClass('auto-view-active');
         },
 
         hideTransientViewIndicator: function() {
-            $('#auto-view-indicator').remove();
             $(Hi.MAIN_AREA_SELECTOR).removeClass('auto-view-active');
-            $(window).off('resize.auto-view');
-        },
-        
-        positionCornerBadge: function() {
-            const $indicator = $('#auto-view-indicator');
-            const $mainContent = $(Hi.MAIN_AREA_SELECTOR);
-            
-            if ($indicator.length && $mainContent.length) {
-                const mainRect = $mainContent[0].getBoundingClientRect();
-                
-                // Position in bottom-right corner of main content area, flush to boundary
-                $indicator.css({
-                    position: 'fixed',
-                    bottom: $(window).height() - mainRect.bottom,
-                    right: $(window).width() - mainRect.right,
-                    maxWidth: mainRect.width,
-                    zIndex: 9999
-                });
-            }
-        },
-        
-        formatReason: function(reason) {
-            // Convert technical reasons to user-friendly text
-            const reasonMap = {
-                'motion_alert': 'Motion Detected',
-                'security_alert': 'Security Alert',
-                'camera_alert': 'Camera Alert',
-                'sensor_alert': 'Sensor Alert'
-            };
-            
-            return reasonMap[reason] || reason.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
         },
 
         // ===== HELPER METHODS =====
+        startRevertTimer: function(durationSeconds) {
+            this.clearRevertTimer();
+            this.revertTimer = setTimeout(() => {
+                this.revertToOriginalView();
+            }, durationSeconds * 1000);
+        },
+
         clearRevertTimer: function() {
             if (this.revertTimer) {
                 clearTimeout(this.revertTimer);
@@ -338,6 +318,7 @@
 
         resetTransientState: function() {
             this.clearRevertTimer();
+            this.cancelPendingLoad();
             this.isTransientView = false;
             this.hideTransientViewIndicator();
             this.originalContent = null;

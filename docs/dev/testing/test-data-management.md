@@ -47,20 +47,30 @@ class EntitySyntheticData:
 
 ## Development Data Injection
 
-The development data injection system provides runtime mechanism to modify application behavior without code changes:
+The `dev_inject` command puts test data into the running dev server's responses without changing backend state or restarting it. Its one injection type, `transient_view`, replaces the auto-view suggestion in the `/api/status` response.
 
-```python
-# Example: Override /api/status endpoint for testing
-from hi.testing.dev_injection import DevInjectionManager
+Set `DEBUG_FORCE_TRANSIENT_VIEW_OVERRIDE = True` in `settings/development.py` (do not commit this), then from `src/`, with entity ids from your own database:
 
-manager = DevInjectionManager()
-manager.set_injection('DEBUG_FORCE_STATUS_RESPONSE', {
-    'transient_view': 'alert_active',
-    'alert_count': 5
-})
+```bash
+# One camera
+./manage.py dev_inject transient_view '{"url": "/console/entity/video/3", "durationSeconds": 20}'
+
+# Several cameras
+./manage.py dev_inject transient_view '{"url": "/console/entity/video-multi/3,7,12", "durationSeconds": 20}'
+
+# Send on every poll until cleared
+./manage.py dev_inject transient_view '{"url": "/console/entity/video/3", "durationSeconds": 20}' --persistent
+
+# The data argument is required, but ignored, for these
+./manage.py dev_inject transient_view '{}' --list
+./manage.py dev_inject transient_view '{}' --clear
 ```
 
-This allows testing specific scenarios without complex backend state setup.
+- **One console**: a one-time injection goes to the first console that polls, so close the others.
+- **Idle**: a console ignores suggestions until it has been idle for 60 seconds. To shorten that, run `Hi.autoView.IDLE_TIMEOUT_SECONDS = 2` in the browser's developer tools.
+- **Not covered**: the injected data bypasses the server's choice of cameras and timing. Test those with real alarms, such as from the [simulator](test-simulator.md), and with no override active.
+
+See `hi.testing.dev_injection.DevInjectionManager` for adding other injection types.
 
 ## Test Data Cleanup
 

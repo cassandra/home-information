@@ -3,7 +3,7 @@
     {% if video_sensor %}
     {% url 'console_entity_video_sensor_history' entity.id video_sensor.id as event_history_url %}
     {% endif %}
-    {% include "console/panes/video_interface_header.html" with title=entity.name header_class=entity.has_live_feed|yesno:"current-stream,bg-primary" active_tab=entity.has_live_view|yesno:"live," event_history_url=event_history_url shown_entity_ids=shown_entity_ids only %}
+    {% include "console/panes/video_interface_header.html" with title=entity.name header_class=entity.has_live_feed|yesno:"current-stream,bg-primary" active_tab=entity.has_live_view|yesno:"live," event_history_url=event_history_url shown_entity_ids=shown_entity_ids alert_subject=entity.name only %}
 
     {% integration_health_banner entity.integration_id "Live view may be stale or unavailable until the integration recovers." %}
 

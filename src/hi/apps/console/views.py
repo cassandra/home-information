@@ -29,6 +29,7 @@ from .device_capabilities import DeviceCapabilitiesCodec, DeviceCapabilitiesCook
 from .enums import VideoDispatchType
 from .unlock_throttle import UnlockThrottle
 from .video_stream_browsing_helper import VideoStreamBrowsingHelper
+from .view_url_utils import ViewUrlUtils
 
 
 class EntityVideoDispatchView( View, EntityViewMixin ):
@@ -103,11 +104,15 @@ class EntityVideoMultiView( HiGridView, ConsoleMixin ):
         if not entity_list:
             raise Http404( 'None of the requested cameras are available.' )
 
+        shown_entity_ids = [ entity.id for entity in entity_list ]
+        short_names = self.console_manager().get_camera_short_names( shown_entity_ids )
+
         request.view_parameters.view_type = ViewType.MULTI_ENTITY_VIDEO
         request.view_parameters.to_session( request )
         return {
             'entity_list': entity_list,
-            'shown_entity_ids': [ entity.id for entity in entity_list ],
+            'shown_entity_ids': shown_entity_ids,
+            'alert_subject': ', '.join( short_names ),
             'video_quality': VideoQuality.REDUCED,
         }
 
@@ -152,13 +157,10 @@ class EntityVideoMultiPickerView( HiModalView, ConsoleMixin ):
 
     def post( self, request, *args, **kwargs ):
         entity_ids = self._get_chosen_entity_ids( request )
-        if len( entity_ids ) < ConsoleConstants.MULTI_STREAM_MIN_ENTITIES:
-            url = reverse( 'console_entity_video', kwargs = { 'entity_id': entity_ids[0] } )
-        else:
+        if len( entity_ids ) >= ConsoleConstants.MULTI_STREAM_MIN_ENTITIES:
             request.view_parameters.multi_stream_entity_ids = entity_ids
             request.view_parameters.to_session( request )
-            url = reverse( 'console_entity_video_multi', kwargs = { 'entity_ids': entity_ids } )
-        return self.redirect_response( request, url )
+        return self.redirect_response( request, ViewUrlUtils.get_live_view_url( entity_ids ) )
 
     def _get_chosen_entity_ids( self, request ) -> List[ int ]:
         try:

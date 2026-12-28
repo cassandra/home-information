@@ -1,5 +1,7 @@
 import logging
 
+from unittest.mock import patch
+
 from hi.apps.console.console_manager import ConsoleManager
 from hi.apps.entity.models import Entity
 from hi.testing.base_test_case import BaseTestCase
@@ -88,3 +90,22 @@ class TestCameraControlDisplayList(BaseTestCase):
                           [ ( 'Attic Camera', 'Attic' ),
                             ( 'Garage Camera', 'Garage' ),
                             ( 'Porch Camera', 'Porch' ) ] )
+
+    def test_change_during_a_rebuild_is_not_cached_over( self ):
+        manager = ConsoleManager()
+        build = manager._build_camera_control_display_list
+
+        def build_while_camera_is_added():
+            display_list = build()
+            Entity.objects.create(
+                name = 'Porch',
+                entity_type_str = 'camera',
+                has_video_stream = True,
+            )
+            manager._invalidate_camera_control_cache()
+            return display_list
+
+        with patch.object( manager, '_build_camera_control_display_list', build_while_camera_is_added ):
+            manager.get_camera_control_display_list()
+
+        self.assertEqual( len( manager.get_camera_control_display_list() ), 1 )

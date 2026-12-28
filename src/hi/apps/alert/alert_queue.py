@@ -74,38 +74,6 @@ class AlertQueue:
                 continue
         return max_alert
 
-    def get_most_recent_alarm( self, since_datetime : datetime = None ):
-        """
-        Of all the alarms in all the alerts, return the most recent
-        one that is new than "since_datetime".  Original use of this routine
-        was to find a URL to switch to when automatically changing displays
-        based on alarms.
-        """
-        latest_alarm = None
-        
-        with self._active_alerts_lock:
-            if len(self._alert_list) < 1:
-                return None
-            
-            if since_datetime is None:
-                since_datetime = datetimeproxy.min()
-
-            latest_alarm_datetime = datetimeproxy.min()
-            for alert in self._alert_list:
-                if alert.is_acknowledged:
-                    continue
-                alarm = alert.get_latest_alarm()
-                if not alarm:
-                    continue
-                if alarm.timestamp <= since_datetime:
-                    continue
-                if alarm.timestamp >= latest_alarm_datetime:
-                    latest_alarm = alarm
-                    latest_alarm_datetime = alarm.timestamp
-                continue
-            
-        return latest_alarm
-    
     def add_alarm( self, alarm : Alarm ) -> Alert:
         if alarm.alarm_level == AlarmLevel.NONE:
             raise ValueError( f'Alarm not alert-worthy: {alarm}'  )

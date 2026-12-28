@@ -1,9 +1,19 @@
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict
 
 from django.urls import reverse
 
+from hi.apps.alert.alert_manager import AlertManager
+import hi.apps.common.datetimeproxy as datetimeproxy
+from hi.apps.config.settings_manager import SettingsManager
+from hi.apps.console.console_helper import ConsoleSettingsHelper
+from hi.apps.console.console_manager import ConsoleManager
 from hi.apps.console.constants import ConsoleConstants
+from hi.apps.console.settings import ConsoleSetting
+from hi.apps.console.tests.synthetic_data import AutoViewSyntheticData
+from hi.apps.console.transient_view_manager import TransientViewManager
+from hi.apps.console.view_url_utils import ViewUrlUtils
 from hi.testing.view_test_base import AsyncViewTestCase
 
 logging.disable(logging.CRITICAL)
@@ -127,3 +137,90 @@ class TestStatusView(AsyncViewTestCase):
         alert_data = data['alertData']
         self.assertIsInstance(alert_data, dict)
         # AlertData should be a dict (specific structure depends on AlertStatusData.to_dict())
+
+
+class TestStatusViewAutoView( AsyncViewTestCase ):
+    """ From an alarm reaching the alert queue to what each console is sent. """
+
+    DURATION_SECS = int( ConsoleSetting.AUTO_VIEW_DURATION.definition.initial_value )
+    SAVED_SET_SESSION_VAR = 'multi_stream_entity_ids'
+
+    def setUp( self ):
+        super().setUp()
+        for singleton_class in ( AlertManager,
+                                 ConsoleSettingsHelper,
+                                 SettingsManager,
+                                 TransientViewManager ):
+            singleton_class._instance = None
+            self.addCleanup( setattr, singleton_class, '_instance', None )
+            continue
+        # The singleton's camera cache outlives a test.
+        ConsoleManager()._invalidate_camera_control_cache()
+        self.addCleanup( ConsoleManager()._invalidate_camera_control_cache )
+        self.addCleanup( datetimeproxy.reset )
+        self.start_datetime = datetimeproxy.now()
+        self.porch = AutoViewSyntheticData.create_motion_sensor( 'Porch' )
+        self.garage = AutoViewSyntheticData.create_motion_sensor( 'Garage' )
+
+    def _raise_alarm( self, sensor ):
+        alarm = AutoViewSyntheticData.create_alarm(
+            sensors = [ sensor ],
+            timestamp = datetimeproxy.now(),
+        )
+        AlertManager().upsert_alarm( alarm )
+
+    def _poll( self, seconds : int, previous_timestamp : str = None ) -> Dict[ str, Any ]:
+        datetimeproxy.set( self.start_datetime + timedelta( seconds = seconds ))
+        response = self.async_get( reverse( 'api_status' ), {
+            'lastTimestamp': previous_timestamp or self.start_datetime.isoformat(),
+        })
+        self.assertSuccessResponse( response )
+        return response.json()
+
+    def _view_url( self, *sensors ):
+        return ViewUrlUtils.get_live_view_url(
+            sorted( sensor.entity_state.entity.id for sensor in sensors ) )
+
+    def test_new_alarm_is_delivered_by_the_same_poll( self ):
+        self._raise_alarm( self.porch )
+        first_poll = self._poll( seconds = 2 )
+        self.assertEqual( first_poll['transientViewSuggestion'], {
+            'url': self._view_url( self.porch ),
+            'durationSeconds': self.DURATION_SECS,
+        })
+        second_poll = self._poll( seconds = 4, previous_timestamp = first_poll['timestamp'] )
+        self.assertNotIn( 'transientViewSuggestion', second_poll )
+
+    def test_console_polling_later_reverts_at_the_same_time( self ):
+        self._raise_alarm( self.porch )
+        self._poll( seconds = 2 )
+        suggestion = self._poll( seconds = 12 )['transientViewSuggestion']
+        self.assertAlmostEqual( suggestion['durationSeconds'], self.DURATION_SECS - 10, delta = 1 )
+
+    def test_alarm_merged_into_existing_alert_adds_its_stream( self ):
+        self._raise_alarm( self.porch )
+        first_poll = self._poll( seconds = 2 )
+        self._raise_alarm( self.garage )
+        self.assertEqual( len( AlertManager().unacknowledged_alert_list ), 1 )
+
+        second_poll = self._poll( seconds = 4, previous_timestamp = first_poll['timestamp'] )
+        self.assertEqual( second_poll['transientViewSuggestion']['url'],
+                          self._view_url( self.porch, self.garage ) )
+
+    def test_acknowledged_alert_is_not_shown( self ):
+        self._raise_alarm( self.porch )
+        for alert in AlertManager().unacknowledged_alert_list:
+            AlertManager().acknowledge_alert( alert.id )
+            continue
+        self.assertNotIn( 'transientViewSuggestion', self._poll( seconds = 2 ) )
+
+    def test_suggested_view_opens_and_leaves_saved_grid_selection( self ):
+        session = self.client.session
+        session[self.SAVED_SET_SESSION_VAR] = [ 101, 102 ]
+        session.save()
+        self._raise_alarm( self.porch )
+        self._raise_alarm( self.garage )
+
+        suggestion = self._poll( seconds = 2 )['transientViewSuggestion']
+        self.assertSuccessResponse( self.async_get( suggestion['url'] ) )
+        self.assertEqual( self.client.session[self.SAVED_SET_SESSION_VAR], [ 101, 102 ] )
