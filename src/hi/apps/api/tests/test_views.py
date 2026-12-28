@@ -10,6 +10,7 @@ from hi.apps.config.settings_manager import SettingsManager
 from hi.apps.console.console_helper import ConsoleSettingsHelper
 from hi.apps.console.console_manager import ConsoleManager
 from hi.apps.console.constants import ConsoleConstants
+from hi.apps.console.settings import ConsoleSetting
 from hi.apps.console.tests.synthetic_data import AutoViewSyntheticData
 from hi.apps.console.transient_view_manager import TransientViewManager
 from hi.apps.console.view_url_utils import ViewUrlUtils
@@ -141,7 +142,7 @@ class TestStatusView(AsyncViewTestCase):
 class TestStatusViewAutoView( AsyncViewTestCase ):
     """ From an alarm reaching the alert queue to what each console is sent. """
 
-    DURATION_SECS = 30  # The setting's initial value
+    DURATION_SECS = int( ConsoleSetting.AUTO_VIEW_DURATION.definition.initial_value )
     SAVED_SET_SESSION_VAR = 'multi_stream_entity_ids'
 
     def setUp( self ):

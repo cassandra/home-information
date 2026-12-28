@@ -1,4 +1,5 @@
 import logging
+import threading
 from typing import Container, Dict, List, Optional
 from cachetools import TTLCache
 
@@ -49,6 +50,8 @@ class ConsoleManager( Singleton, SettingsMixin, SensorResponseMixin, WeatherMixi
             maxsize=self.CAMERA_CONTROL_CACHE_SIZE,
             ttl=self.CAMERA_CONTROL_CACHE_TTL_SECS
         )
+        self._camera_control_cache_lock = threading.Lock()  # TTLCache is not thread-safe.
+        self._camera_control_cache_generation = 0
         return
 
     def ensure_initialized(self):
@@ -94,14 +97,19 @@ class ConsoleManager( Singleton, SettingsMixin, SensorResponseMixin, WeatherMixi
         self.ensure_initialized()
         
         cache_key = 'camera_control_display_list'
-        cached_result = self._camera_control_cache.get(cache_key)
-        
+        with self._camera_control_cache_lock:
+            cached_result = self._camera_control_cache.get(cache_key)
+            generation = self._camera_control_cache_generation
+
         if cached_result is not None:
             return cached_result
         
         # Build fresh data
         display_data_list = self._build_camera_control_display_list()
-        self._camera_control_cache[cache_key] = display_data_list
+        with self._camera_control_cache_lock:
+            # Else invalidated during the build, which may have read old data.
+            if generation == self._camera_control_cache_generation:
+                self._camera_control_cache[cache_key] = display_data_list
         
         return display_data_list
 
@@ -115,6 +123,12 @@ class ConsoleManager( Singleton, SettingsMixin, SensorResponseMixin, WeatherMixi
         """What the multi-stream view shows for the given ids."""
         return self.get_camera_entities( entity_ids )[ : ConsoleConstants.MULTI_STREAM_MAX_ENTITIES ]
 
+    def get_camera_short_names( self, entity_ids : Container[ int ] ) -> List[ str ]:
+        """The camera button labels for the given ids, in display order."""
+        return [ display_data.short_name
+                 for display_data in self.get_camera_control_display_list()
+                 if display_data.entity.id in entity_ids ]
+
     def get_grid_entities( self, saved_entity_ids : Container[ int ] ) -> List[ Entity ]:
         """The saved set, or the first cameras when too few of it remain."""
         saved_entities = self.get_multi_stream_entities( saved_entity_ids )
@@ -126,7 +140,9 @@ class ConsoleManager( Singleton, SettingsMixin, SensorResponseMixin, WeatherMixi
 
     def _invalidate_camera_control_cache(self):
         """Invalidate cache when entity data changes."""
-        self._camera_control_cache.clear()
+        with self._camera_control_cache_lock:
+            self._camera_control_cache.clear()
+            self._camera_control_cache_generation += 1
         return
 
     def _build_camera_control_display_list(self) -> List[CameraControlDisplayData]:

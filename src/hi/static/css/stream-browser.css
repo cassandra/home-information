@@ -508,15 +508,13 @@
     border-bottom: 2px solid #e9ecef;
     padding: 0.75rem;
     margin: 0 -0.75rem 0.75rem -0.75rem;
+    position: relative;
 }
 
 /* Covers the header while auto-view shows cameras because of an alert, with
-   text sized to read from across the room. A touch dismisses it on contact,
-   so it stays in place while fading out to keep that same tap from landing
-   on a control underneath. */
-.video-interface-header {
-    position: relative;
-}
+   text sized to read from across the room. A touch dismisses it on contact
+   but clicks on release, so it stays in place, unseen, for long enough to
+   keep that same press from landing on a control underneath. */
 .video-alert-banner {
     position: absolute;
     inset: 0 0 -2px;  /* Also over the header's bottom border. */
@@ -531,7 +529,7 @@
     font-weight: 700;
     visibility: hidden;
     opacity: 0;
-    transition: opacity 0.4s, visibility 0.4s;
+    transition: opacity 0.4s, visibility 0s 1s;
 }
 .auto-view-active .video-alert-banner {
     visibility: visible;

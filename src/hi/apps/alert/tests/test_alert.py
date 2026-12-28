@@ -103,7 +103,7 @@ class TestAlert(BaseTestCase):
         self.assertIn(second_alarm, alert.alarm_list)
         
         # Latest alarm should be first in list (most recent)
-        self.assertEqual(alert.get_latest_alarm(), second_alarm)
+        self.assertEqual(alert.alarm_list[0], second_alarm)
         return
 
     def test_alert_upsert_alarm_skips_duplicate_source_alarm_id(self):

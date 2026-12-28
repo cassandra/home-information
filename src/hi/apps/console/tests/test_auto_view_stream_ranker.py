@@ -3,7 +3,7 @@ from typing import List
 
 from hi.apps.alert.alert import Alert
 from hi.apps.alert.enums import AlarmLevel
-from hi.apps.console.auto_view_stream_selector import AutoViewStreamSelector
+from hi.apps.console.auto_view_stream_ranker import AutoViewStream, AutoViewStreamRanker
 from hi.apps.console.console_manager import ConsoleManager
 from hi.apps.entity.models import Entity
 from hi.apps.sense.models import Sensor
@@ -12,7 +12,7 @@ from hi.testing.base_test_case import BaseTestCase
 from .synthetic_data import AutoViewSyntheticData
 
 
-class TestAutoViewStreamSelector( BaseTestCase ):
+class TestAutoViewStreamRanker( BaseTestCase ):
 
     T0 = datetime( 2026, 12, 2, 12, 0, 0, tzinfo = timezone.utc )
 
@@ -35,8 +35,12 @@ class TestAutoViewStreamSelector( BaseTestCase ):
     def _alert( self, *sensors : Sensor, **kwargs ) -> Alert:
         return Alert( self._alarm( *sensors, **kwargs ) )
 
+    def _get_ranked_streams( self, alert_list : List[ Alert ] ) -> List[ AutoViewStream ]:
+        return AutoViewStreamRanker.get_ranked_streams(
+            AutoViewStreamRanker.get_entity_alarm_ranks( alert_list ) )
+
     def _assert_ranked( self, alert_list : List[ Alert ], expected : List[ Sensor ] ):
-        stream_list = AutoViewStreamSelector.get_ranked_streams( alert_list )
+        stream_list = self._get_ranked_streams( alert_list )
         self.assertEqual( [ stream.entity_id for stream in stream_list ],
                           [ sensor.entity_state.entity.id for sensor in expected ] )
 
@@ -57,14 +61,14 @@ class TestAutoViewStreamSelector( BaseTestCase ):
         self._assert_ranked( [ alert ], expected = [ self.garage, self.yard, self.porch ] )
 
     def test_every_sensor_in_an_alarm_counts( self ):
-        stream_list = AutoViewStreamSelector.get_ranked_streams(
+        stream_list = self._get_ranked_streams(
             [ self._alert( self.porch, self.garage ) ] )
         self.assertEqual( { stream.entity_id for stream in stream_list },
                           { self.porch.entity_state.entity.id, self.garage.entity_state.entity.id } )
 
     def test_entity_in_several_alerts_takes_highest_priority_and_newest_alarm( self ):
         second_porch_sensor = AutoViewSyntheticData.add_motion_sensor( self.porch.entity_state.entity )
-        stream_list = AutoViewStreamSelector.get_ranked_streams([
+        stream_list = self._get_ranked_streams([
             self._alert( self.porch, seconds = 0, level = AlarmLevel.CRITICAL ),
             self._alert( self.porch, seconds = 40, level = AlarmLevel.INFO ),
             self._alert( second_porch_sensor, seconds = 90, level = AlarmLevel.INFO ),
@@ -103,7 +107,7 @@ class TestAutoViewStreamSelector( BaseTestCase ):
 
     def test_status_polls_do_not_query_once_cameras_are_cached( self ):
         alert_list = [ self._alert( self.porch, self.garage ), self._alert( self.yard, self.garage ) ]
-        AutoViewStreamSelector.get_ranked_streams( alert_list )
+        self._get_ranked_streams( alert_list )
         with self.assertNumQueries( 0 ):
-            stream_list = AutoViewStreamSelector.get_ranked_streams( alert_list )
+            stream_list = self._get_ranked_streams( alert_list )
         self.assertEqual( len( stream_list ), 3 )

@@ -104,12 +104,15 @@ class EntityVideoMultiView( HiGridView, ConsoleMixin ):
         if not entity_list:
             raise Http404( 'None of the requested cameras are available.' )
 
+        shown_entity_ids = [ entity.id for entity in entity_list ]
+        short_names = self.console_manager().get_camera_short_names( shown_entity_ids )
+
         request.view_parameters.view_type = ViewType.MULTI_ENTITY_VIDEO
         request.view_parameters.to_session( request )
         return {
             'entity_list': entity_list,
-            'shown_entity_ids': [ entity.id for entity in entity_list ],
-            'entity_names': ', '.join( entity.name for entity in entity_list ),
+            'shown_entity_ids': shown_entity_ids,
+            'alert_subject': ', '.join( short_names ),
             'video_quality': VideoQuality.REDUCED,
         }
 

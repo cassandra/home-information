@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 from hi.apps.alert.alert import Alert
 
@@ -15,7 +15,7 @@ class AlarmRank:
     latest_datetime  : datetime
 
     @property
-    def sort_key( self ):
+    def sort_key( self ) -> Tuple[ int, datetime ]:
         return ( self.priority, self.latest_datetime )
 
     def merge( self, other : 'AlarmRank' ) -> 'AlarmRank':
@@ -32,33 +32,15 @@ class AutoViewStream:
     alarm_rank  : AlarmRank
 
 
-class AutoViewStreamSelector:
+class AutoViewStreamRanker:
     """
     Finds the live feeds that alerts refer to. A feed belongs to the entity
     whose sensor is in an alarm; alarms from anything else are ignored.
     """
 
-    @classmethod
-    def get_ranked_streams( cls, alert_list : List[ Alert ] ) -> List[ AutoViewStream ]:
-        """
-        One per entity, highest priority first, then newest alarm first.
-        Runs on every status poll, so relies on the cached camera list
-        instead of querying.
-        """
-        entity_id_to_rank = cls._get_entity_ranks( alert_list )
-        if not entity_id_to_rank:
-            return []
-
-        stream_list = [
-            AutoViewStream( entity_id = entity.id, alarm_rank = entity_id_to_rank[entity.id] )
-            for entity in ConsoleManager().get_camera_entities( entity_id_to_rank )
-            if entity.has_live_feed
-        ]
-        stream_list.sort( key = lambda stream : stream.alarm_rank.sort_key, reverse = True )
-        return stream_list
-
     @staticmethod
-    def _get_entity_ranks( alert_list : List[ Alert ] ) -> Dict[ int, AlarmRank ]:
+    def get_entity_alarm_ranks( alert_list : List[ Alert ] ) -> Dict[ int, AlarmRank ]:
+        """ By entity id, for every entity in an alarm, with or without a feed. """
         entity_id_to_rank = dict()
         for alert in alert_list:
             for alarm in alert.alarm_list:
@@ -76,3 +58,21 @@ class AutoViewStreamSelector:
                 continue
             continue
         return entity_id_to_rank
+
+    @staticmethod
+    def get_ranked_streams( entity_id_to_rank : Dict[ int, AlarmRank ] ) -> List[ AutoViewStream ]:
+        """
+        The entities with a live feed, highest priority first, then newest
+        alarm first. Runs on every status poll, so relies on the cached
+        camera list instead of querying.
+        """
+        if not entity_id_to_rank:
+            return []
+
+        stream_list = [
+            AutoViewStream( entity_id = entity.id, alarm_rank = entity_id_to_rank[entity.id] )
+            for entity in ConsoleManager().get_camera_entities( entity_id_to_rank )
+            if entity.has_live_feed
+        ]
+        stream_list.sort( key = lambda stream : stream.alarm_rank.sort_key, reverse = True )
+        return stream_list

@@ -12,6 +12,7 @@
         originalContent: null,
         originalUrl: null,
         transientUrls: [],
+        pendingRequest: null,
         suppressors: [],
 
         init: function() {
@@ -170,8 +171,6 @@
             this.loadContentAsync(url);
             
             this.startRevertTimer(durationSeconds);
-            
-            this.showTransientViewIndicator();
         },
 
         loadContentAsync: function(url) {
@@ -182,16 +181,38 @@
                 return;
             }
             
+            this.cancelPendingLoad();
             window.AN.loadAsyncContent({
                 url: url,
                 target: Hi.MAIN_AREA_SELECTOR,
                 mode: 'insert',  // Replace inner content, not the element itself
+                beforeSend: (xhr) => {
+                    this.pendingRequest = xhr;
+                },
+                success: () => {
+                    this.pendingRequest = null;
+                    this.showTransientViewIndicator();
+                },
                 error: (xhr, ajaxOptions, thrownError) => {
+                    if (xhr !== this.pendingRequest) {
+                        return; // Canceled
+                    }
+                    this.pendingRequest = null;
                     console.error(`Auto-view content loading error [${xhr.status}]: ${thrownError}`);
                     // Revert on error
                     this.revertToOriginalView();
                 }
             });
+        },
+
+        // A response arriving after its view is no longer wanted would replace
+        // whatever is showing by then, with nothing left to revert it.
+        cancelPendingLoad: function() {
+            const request = this.pendingRequest;
+            this.pendingRequest = null;
+            if (request) {
+                request.abort();
+            }
         },
 
         revertToOriginalView: function() {
@@ -203,6 +224,8 @@
                 console.log(`Reverting to original view and URL: ${this.originalUrl}`);
             }
             
+            this.hideTransientViewIndicator();
+
             // Restore original content through antinode so outgoing
             // transient widgets tear down via beforeContentRemoval and
             // restored content re-initializes via afterAsyncRender.
@@ -268,8 +291,8 @@
 
         // ===== VISUAL INDICATORS =====
         // CSS shows the video header's alert banner in place of its usual
-        // content while this class is set. On the main area rather than the
-        // header, because the view's content has yet to load.
+        // content while this class is set. Set only once the view has loaded,
+        // as the view being replaced can have a banner naming other cameras.
         showTransientViewIndicator: function() {
             $(Hi.MAIN_AREA_SELECTOR).addClass('auto-view-active');
         },
@@ -295,6 +318,7 @@
 
         resetTransientState: function() {
             this.clearRevertTimer();
+            this.cancelPendingLoad();
             this.isTransientView = false;
             this.hideTransientViewIndicator();
             this.originalContent = null;

@@ -693,6 +693,12 @@ class VideoPaneTestCase( AsyncViewTestCase ):
         re.DOTALL,
     )
 
+    def _get_alert_banner( self, url : str ) -> str:
+        match = re.search( r'<div class="video-alert-banner">(.*?)</div>',
+                           self._get_main_html( url ), re.DOTALL )
+        self.assertIsNotNone( match )
+        return match.group( 1 )
+
     def _get_main_html( self, url : str ) -> str:
         response = self.async_get( url )
         self.assertSuccessResponse( response )
@@ -745,6 +751,9 @@ class TestVideoInterfaceHeader( VideoPaneTestCase ):
             'Live': ( 'active', None ),
             'Event History': ( '', self._event_history_url( self.entity, sensor )),
         })
+
+    def test_live_view_has_alert_banner_naming_the_camera( self ):
+        self.assertIn( self.entity.name, self._get_alert_banner( self._live_url( self.entity )))
 
     def test_live_view_without_timeline_disables_event_history( self ):
         self.assertEqual( self._get_tabs( self._live_url( self.entity )), {
@@ -882,7 +891,7 @@ class TestEntityVideoMultiView( CameraListTestCase ):
     def test_alert_banner_names_the_cameras_in_tile_order( self ):
         url = self._multi_url( [ self.porch.id, self.attic.id ] )
 
-        self.assertIn( f'{self.attic.name}, {self.porch.name}', self._get_main_html( url ))
+        self.assertIn( 'Attic, Porch', self._get_alert_banner( url ))
 
     def test_header_disables_event_history( self ):
         url = self._multi_url( [ self.attic.id, self.porch.id ] )

@@ -12,6 +12,7 @@ from hi.apps.console.settings import ConsoleSetting
 from hi.apps.console.transient_models import TransientViewSuggestion
 from hi.apps.console.transient_view_manager import TransientViewManager
 from hi.apps.console.view_url_utils import ViewUrlUtils
+from hi.apps.entity.models import Entity
 from hi.apps.sense.models import Sensor
 from hi.testing.base_test_case import BaseTestCase
 
@@ -60,7 +61,7 @@ class TestTransientViewManager( BaseTestCase ):
                  *alerts  : Alert ) -> Optional[ TransientViewSuggestion ]:
         """ The suggestion this creates, if any, as a console polling now sees it. """
         datetimeproxy.set( self._at( seconds ) )
-        self.manager.update_from_alerts( list( alerts ) )
+        self.manager.update_from_alerts( lambda: list( alerts ) )
         return self.manager.get_suggestion_created_between(
             after = self._at( seconds ) - timedelta( seconds = 1 ),
             up_to = datetimeproxy.now(),
@@ -158,6 +159,16 @@ class TestTransientViewManager( BaseTestCase ):
         alerts = [ self._alert( sensor, idx ) for idx, sensor in enumerate( self.sensors ) ]
         self._update( 10, *alerts )
         self.assertIsNone( self._update( 60, *alerts[ : -1 ] ) )
+
+    def test_camera_that_becomes_available_again_is_not_a_new_alarm( self ):
+        alert = self._alert( self.porch, 0 )
+        self._update( 0, alert )
+        for seconds, is_disabled in ( ( 60, True ), ( 70, False ) ):
+            Entity.objects.filter( id = self.porch.entity_state.entity_id ).update(
+                is_disabled = is_disabled )
+            ConsoleManager()._invalidate_camera_control_cache()
+            self.assertIsNone( self._update( seconds, alert ) )
+            continue
 
     # Setting
 

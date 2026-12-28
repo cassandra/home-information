@@ -147,11 +147,6 @@ class Alert:
         self._latest_alarms.appendleft( alarm )
         return True
         
-    def get_latest_alarm(self) -> Alarm:
-        if len(self._latest_alarms) > 0:
-            return self._latest_alarms[0]
-        return None
-    
     def to_notification_item(self):
         # NotificationItem.signature is the notify-side dedup key
         # (string). AlarmSignature.__str__ produces a stable, unique

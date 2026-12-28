@@ -58,9 +58,13 @@ class StatusView( View,
             
         # Before taking the response time, so that a suggestion this creates
         # is delivered in this response rather than the next.
-        TransientViewManager().update_from_alerts(
-            alert_list = self.alert_manager().unacknowledged_alert_list,
-        )
+        try:
+            TransientViewManager().update_from_alerts(
+                get_alert_list = lambda: self.alert_manager().unacknowledged_alert_list,
+            )
+        except Exception:
+            # Consoles still need the rest of the status, alerts above all.
+            logger.exception( 'Problem updating auto-view.' )
 
         server_start_datetime = self.settings_manager().get_server_start_datetime()
         server_datetime = datetimeproxy.now()

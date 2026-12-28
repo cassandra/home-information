@@ -37,9 +37,9 @@ Auto-view temporarily switches idle consoles to the cameras that current alerts 
 
 The server decides what to show and until when. On every status poll, `StatusView` passes the unacknowledged alerts to `TransientViewManager`:
 
-- **Which cameras**: `AutoViewStreamSelector` takes every entity with a live feed whose own sensor is in any alarm of those alerts. They rank by alert priority, then newest alarm, and the first `ConsoleConstants.AUTO_VIEW_MAX_ENTITIES` are shown. It uses `ConsoleManager`'s cached camera list, so polls add no queries.
+- **Which cameras**: `AutoViewStreamRanker` takes every entity with a live feed whose own sensor is in any alarm of those alerts. They rank by alert priority, then newest alarm, and the first `ConsoleConstants.AUTO_VIEW_MAX_ENTITIES` are shown. It uses `ConsoleManager`'s cached camera list, so polls add no queries.
 - **When and how long**: a new alarm on a selected camera shows the selection for the full Auto View Duration setting, measured from when the server first sees the alarm. Any other change to the selection, such as an acknowledged alert, only updates a view that is still live and keeps its revert time.
-- **Delivery**: each console receives a suggestion once, with the seconds remaining.
+- **Delivery**: each console receives a suggestion at most once, with the seconds remaining.
 
 Each console then decides for itself in `auto-view.js`. It ignores suggestions unless it has been idle for 60 seconds and nothing suppresses them (see [Full-Screen Toggle](#full-screen-toggle)). A suggestion for the URL already showing only restarts the revert timer, so streams stay connected; this relies on the server always building the same URL for the same cameras. Any interaction ends the auto-view and leaves the console on the current view.
 
